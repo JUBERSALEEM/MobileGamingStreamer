@@ -10,14 +10,27 @@ set -u
 HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${1:-/home/user/MobileGamingStreamer}"
 cd "$REPO" || exit 2
+REPO="$(pwd -P)"
 
-DIST="${MGS_KOTLIN_TOOLS:-/usr/local/lib/python3.11/dist-packages}"
+DIST="${MGS_KOTLIN_TOOLS:-$REPO/.cache/kotlin-tools}"
 JAVA="$DIST/jdk4py/java-runtime/bin/java"
-KJAR="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)"
-STDLIB="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-*.jar | tr ' ' '\n' | grep -v sources | head -1)"
+shopt -s nullglob
+kernels=("$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)
+stdlibs=()
+for jar in "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-[0-9]*.jar; do
+    [[ "$jar" == *-sources.jar || "$jar" == *-javadoc.jar ]] || stdlibs+=("$jar")
+done
+shopt -u nullglob
+if [[ ! -x "$JAVA" || ${#kernels[@]} -eq 0 || ${#stdlibs[@]} -eq 0 ]]; then
+    echo "Missing local JVM/Kotlin compiler at $DIST; set MGS_KOTLIN_TOOLS. No checks executed." >&2
+    exit 2
+fi
+KJAR="${kernels[0]}"
+STDLIB="${stdlibs[0]}"
 KOTLINC=( "$JAVA" -Xmx3g --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
 
-OUT="$HARNESS_DIR/out"
+# Isolate this destructive build directory from the other focused harnesses.
+OUT="$HARNESS_DIR/out/broad"
 MAIN_CLASSES="$OUT/main-classes"
 TEST_CLASSES="$OUT/test-classes"
 rm -rf "$OUT"

@@ -115,6 +115,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     // separate, necessary recovery observation after that batch returns.
     private data class WorkloadCeiling(val fps: Int, val slots: Int)
     private val uncertainWorkload = mutableMapOf<String, WorkloadCeiling>()
+    // A higher pacing ceiling is a bounded trial, not a committed configuration.
+    // Only post-command codec cadence consistent with the target clears it.
+    // On timeout restore the previous lower render ceiling, not an inferred
+    // codec setting. Low-demand content can make a trial inconclusive.
+    private data class FpsRecoveryTrial(val previousFps: Int, val targetFps: Int, val appliedAtMs: Long)
+    private val fpsRecoveryTrials = mutableMapOf<String, FpsRecoveryTrial>()
+    private val fpsRecoveryTimeoutMs = 20_000L
 
     private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean,
         independentAuto: Boolean = false): Long? {
@@ -668,6 +675,18 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             throw error
         }
         val appliedAt = clock().coerceAtLeast(now)
+        fpsRecoveryTrials.keys.retainAll(plan.groups.keys)
+        plan.groups.forEach { (id, next) ->
+            val old = appliedWorkloadGroups[id]
+            val trial = fpsRecoveryTrials[id]
+            if (trial != null && next.commandedFps <= trial.previousFps) {
+                // Start cooldown only after the render-owner callback returns.
+                fpsRecoveryTrials.remove(id)
+                groupRecoveryMs[id] = appliedAt
+            } else if (old != null && next.commandedFps > old.commandedFps) {
+                fpsRecoveryTrials[id] = FpsRecoveryTrial(old.commandedFps, next.commandedFps, appliedAt)
+            }
+        }
         fpsOutputEffect.retain(plan.groups.keys)
         val previouslyFailed = fpsOutputEffect.snapshot().filterValues { it.state == FpsOutputEffect.State.APPLICATION_FAILED }.keys
         plan.groups.filterKeys { it in fpsChanges || it in previouslyFailed }.forEach { (id, group) ->
@@ -812,6 +831,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         sameTimeGroupConflict = false
         val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
+        fpsRecoveryTrials.keys.retainAll(currentIds)
+        // A fresh, continuous in-band codec window is consistency evidence,
+        // not causal proof or receiver playback. Missing/sparse output remains
+        // inconclusive until timeout, then the owner re-applies the lower cap.
+        val effects = fpsOutputEffect.snapshot()
+        fpsRecoveryTrials.entries.removeAll { (id, trial) ->
+            effects[id]?.let { effect -> effect.targetFps == trial.targetFps &&
+                effect.appliedAtMs >= trial.appliedAtMs && effect.state == FpsOutputEffect.State.OUTPUT_WITHIN_BAND &&
+                effect.outputAtMs?.let { at -> age(now, at)?.let { it <= 5_000 } == true } == true } == true
+        }
         val removed = latestGroups.orEmpty().map { it.id }.filter { it !in currentIds }
         // IDs may be reused by a newly constructed output. A pending command
         // from before its disappearance must never become actionable again.
@@ -861,11 +890,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 old.commandedSlots
             } else slots
             val ceiling = uncertainWorkload[input.id]
-            val safeFps = ceiling?.let { minOf(fps, it.fps) } ?: fps
+            val trial = fpsRecoveryTrials[input.id]
+            val rollback = trial != null && age(now, trial.appliedAtMs)?.let { it >= fpsRecoveryTimeoutMs } == true
+            val capped = ceiling?.let { minOf(fps, it.fps) } ?: fps
+            val safeFps = if (rollback) minOf(capped, checkNotNull(trial).previousFps) else capped
             val safeSlots = ceiling?.let { minOf(limitedSlots, it.slots) } ?: limitedSlots
             if (ceiling != null) rejected += "${input.id}: partial pacing application; reapply a conservative setting before recovery"
+            if (rollback) rejected += "${input.id}: FPS increase unverified; rollback to prior pacing ceiling"
             input.id to GroupPlan(requested, recommended, safeFps, slots, safeSlots,
-                if (ceiling != null) "Partial owner application; conservative reapplication required"
+                if (rollback) "FPS increase unverified; rollback to prior pacing ceiling"
+                else if (ceiling != null) "Partial owner application; conservative reapplication required"
                 else if (fps != recommended || limitedSlots != slots) "Recovery held by coordination" else "Existing safety policy recommendation accepted")
         }
         return build(now, groups = groups, rejected = rejected, reason = "Encoder and rendering workload arbitration")

@@ -175,3 +175,114 @@ class SharedForceRenderEffectIntegrationTest {
         }
     }
 }
+
+/** Exercises the real coordinator and the same in-memory render clock used by
+ * production. Encoded cadence is injected; it is not real codec/device proof. */
+class FpsRecoveryRollbackIntegrationTest {
+    private class Rig(private val shared: Boolean = false) {
+        val asi = AsiCoordinator()
+        val clock = OutputFrameClock(60)
+        val id = if (shared) "shared" else "a"
+        val sample = AsiCoordinator.WorkloadSample(id, 60, 1000, false, sharesNetworkEncoder = shared)
+        var target = 60
+        var forceTarget = 60
+        fun tick(time: Long, frames: Long, apply: Boolean = true): AsiCoordinator.WorkloadEvaluation {
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(time, if (time == 0L) 4 else 0, time, if (time == 0L) .95f else .2f, time)
+            if (shared) asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+                4_000_000, 4_000_000, null, "local progress", healthy = true))
+            else asi.observeIndependentTransport("a", time, true, false, true)
+            val cadence = if (time == 0L) null else EncoderCadenceTracker.Observation(time, 2_000, frames, frames / 2.0)
+            val e = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true,
+                AudioEncodedProgress.State.LOCAL_PROGRESS)
+            if (apply) assertTrue(asi.executeWorkload(e, { time }) {
+                target = OutputPacingActuation.apply(clock, it.plan.groups.getValue(id))
+            })
+            if (apply && shared && target != forceTarget) {
+                assertTrue(asi.executeSharedForceRender(asi.sessionId, target, forceTarget, { time }) { forceTarget = target })
+                assertTrue(asi.reportSharedForceRender(asi.sessionId, target, time, true))
+            }
+            return e
+        }
+        fun increase() {
+            tick(0, 0)
+            assertEquals(15, target)
+            for (time in 1_000L..121_000L step 2_000L) tick(time, 30)
+            assertEquals(30, target)
+        }
+    }
+    @Test fun unverifiedFpsIncreaseActuallyReturnsClockToPreviousSafeTarget() {
+        val r = Rig(); r.increase()
+        for (time in 123_000L..139_000L step 2_000L) r.tick(time, 30)
+        assertEquals(30, r.target)
+        val rollback = r.tick(141_000, 30)
+        assertEquals(15, rollback.plan.groups.getValue("a").commandedFps)
+        assertEquals(15, r.target)
+        assertTrue(rollback.plan.groups.getValue("a").reason.contains("rollback", ignoreCase = true))
+        for (time in 143_000L..151_000L step 2_000L) r.tick(time, 30)
+        assertEquals(15, r.target) // cooldown; no oscillating immediate retry
+    }
+    @Test fun consistentPostIncreaseCadenceDoesNotTriggerTimeoutRollback() {
+        val r = Rig(); r.increase()
+        for (time in 123_000L..145_000L step 2_000L) r.tick(time, 60)
+        assertEquals(30, r.target)
+    }
+    @Test fun retiredSessionCannotExecutePendingRollback() {
+        val r = Rig(); r.increase()
+        for (time in 123_000L..139_000L step 2_000L) r.tick(time, 30)
+        val rollback = r.tick(141_000, 30, apply = false)
+        assertEquals(15, rollback.plan.groups.getValue("a").commandedFps)
+        r.asi.retire()
+        var applied = false
+        assertFalse(r.asi.executeWorkload(rollback, { 141_000 }) { applied = true })
+        assertFalse(applied)
+    }
+    @Test fun sharedRollbackAlsoReappliesTheRealForceRenderOwner() {
+        val r = Rig(shared = true); r.increase()
+        assertEquals(30, r.forceTarget)
+        for (time in 123_000L..141_000L step 2_000L) r.tick(time, 30)
+        assertEquals(15, r.target)
+        assertEquals(15, r.forceTarget)
+    }
+    @Test fun partialRollbackFailureRequiresConservativeRetry() {
+        val r = Rig(); r.increase()
+        for (time in 123_000L..139_000L step 2_000L) r.tick(time, 30)
+        val rollback = r.tick(141_000, 30, apply = false)
+        try {
+            r.asi.executeWorkload(rollback, { 141_000 }) {
+                r.target = OutputPacingActuation.apply(r.clock, it.plan.groups.getValue("a"))
+                throw IllegalStateException("partial owner batch")
+            }
+            throw AssertionError("expected failure")
+        } catch (_: IllegalStateException) { }
+        assertEquals(FpsOutputEffect.State.APPLICATION_FAILED, r.asi.snapshot().fpsOutputEffects.getValue("a").state)
+        r.tick(143_000, 30)
+        assertEquals(15, r.target)
+        assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, r.asi.snapshot().fpsOutputEffects.getValue("a").state)
+    }
+
+    @Test fun oneUnverifiedGroupRollsBackWithoutReducingVerifiedSibling() {
+        val asi = AsiCoordinator()
+        val clocks = mapOf("a" to OutputFrameClock(60), "b" to OutputFrameClock(60))
+        val targets = mutableMapOf("a" to 60, "b" to 60)
+        fun tick(time: Long, aFrames: Long, bFrames: Long) {
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(time, if (time == 0L) 4 else 0, time, if (time == 0L) .95f else .2f, time)
+            val samples = listOf("a" to aFrames, "b" to bFrames).map { (id, frames) ->
+                asi.observeIndependentTransport(id, time, true, false, true)
+                AsiCoordinator.WorkloadSample(id, 60, 1000, false,
+                    encodedCadence = if (time == 0L) null else EncoderCadenceTracker.Observation(time, 2_000, frames, frames / 2.0))
+            }
+            val evaluation = asi.evaluateWorkload(time, samples, true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            assertTrue(asi.executeWorkload(evaluation, { time }) { plan ->
+                for (id in clocks.keys) targets[id] = OutputPacingActuation.apply(clocks.getValue(id), plan.plan.groups.getValue(id))
+            })
+        }
+        tick(0, 0, 0)
+        for (time in 1_000L..121_000L step 2_000L) tick(time, 30, 30)
+        assertEquals(30, targets.getValue("a")); assertEquals(30, targets.getValue("b"))
+        for (time in 123_000L..141_000L step 2_000L) tick(time, 30, 60)
+        assertEquals(15, targets.getValue("a")); assertEquals(30, targets.getValue("b"))
+    }
+
+}
