@@ -7,6 +7,19 @@ SRC = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
 
 
 class AsiSafetyWiring(unittest.TestCase):
+    def test_failed_auto_increase_reports_restore_on_live_owners(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        tick = service.split('private fun tickGovernor(', 1)[1].split('private fun', 1)[0]
+        self.assertIn('val commandId = plan.bitrate?.commandId', tick)
+        self.assertIn('asi.executeBitrate(', tick)
+        self.assertIn('asi.failedBitrateMessage("shared", it)', tick)
+        dual = (SRC / 'capture/DualOutputEngine.kt').read_text()
+        tick = dual.split('fun tickSmartAuto(', 1)[1].split('data class ManualBitrateResult', 1)[0]
+        self.assertEqual(2, tick.count('outputs[member.id] === output'))
+        for name in ('IndependentSmartAuto.kt', 'SharedEncoderSmartAuto.kt'):
+            source = (SRC / 'capture' / name).read_text()
+            self.assertIn('asi.failedBitrateMessage(id, commandId)', source)
+
     def test_thermal_status_is_read_not_heartbeat_refreshed_from_cached_callback(self):
         text = (SRC / 'capture/ThermalWorkloadMonitor.kt').read_text()
         sample = text.split('fun sample()', 1)[1].split('fun stop()', 1)[0]

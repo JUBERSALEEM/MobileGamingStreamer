@@ -69,6 +69,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val commandedBps: Int?, val result: String, val reason: String, val commandId: Long? = null)
     data class BitrateEvidence(val commandId: Long, val targetBps: Int, val source: String,
         val submittedAtMs: Long, val output: EncoderOutputEvidence.Window? = null)
+    /** Best-effort restore after a failed automatic increase; neither return value is codec readback. */
+    data class BitrateRestore(val commandId: Long, val previousBps: Int, val setterReturned: Boolean)
     /** Per-codec local transport pressure, not receiver health or spare capacity. */
     data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean,
         val queuePressure: Boolean, val transportProgress: Boolean?)
@@ -95,7 +97,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val bitrateOutputEffects: Map<String, BitrateOutputEffect.Evidence> = emptyMap(),
         /** Latest per-group local codec windows; observational, not actuator proof. */
         val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap(),
-        val audioLegs: AudioLegs? = null)
+        val audioLegs: AudioLegs? = null,
+        val bitrateRestores: Map<String, BitrateRestore> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -151,6 +154,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Invalidate pending commands before resource teardown or replacement. */
     @Synchronized fun retire() { retired = true; pending.clear() }
     @Synchronized fun isBitrateTargetUncertain(group: String): Boolean = group in uncertainBitrateGroups
+    @Synchronized fun failedBitrateMessage(group: String, commandId: Long): String {
+        val restore = prior.bitrateRestores[group]?.takeIf { it.commandId == commandId }
+        return when {
+            restore == null -> "Adjustment rejected, expired or failed; actual codec target may be unknown"
+            restore.setterReturned -> "Automatic increase failed; previous target resubmitted, but codec target remains unknown"
+            else -> "Automatic increase and previous-target restoration failed; codec target remains unknown"
+        }
+    }
 
     /** Execute on the codec owner's control thread. Check identity, freshness and
      * current safety state immediately before the setter, under the arbitration
@@ -200,8 +211,25 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             }
             return false
         }
+        prior = prior.copy(bitrateRestores = prior.bitrateRestores - group)
         val succeeded = try { setter(command.target) } catch (_: Exception) { false }
-        // Even a failed setter may have changed vendor state before throwing.
+        // A failed increase can have taken effect before throwing. Restoring the
+        // lower prior submission is conservative, but only while the original
+        // owner and destination validation still holds. Never raise the target
+        // after a failed decrease, or restore from an already-unknown baseline.
+        // Setter return is not readback: failure still leaves the group uncertain.
+        if (!succeeded && !command.manual && !uncertain && command.previous > 0 &&
+            command.target > command.previous && !retired) {
+            val ownerValid = try { validate() } catch (_: Exception) { false }
+            val restoreAt = clock()
+            if (ownerValid && !retired && pending[group] == null && restoreAt >= checkedAt &&
+                restoreAt - command.issuedMs <= 15_000) {
+                val restored = try { setter(command.previous) } catch (_: Exception) { false }
+                prior = prior.copy(bitrateRestores = prior.bitrateRestores +
+                    (group to BitrateRestore(command.id, command.previous, restored)))
+            }
+        }
+        // Even a failed setter or a returned restore may have left vendor state unknown.
         localQualification.reset()
         val completedAt = clock().coerceAtLeast(checkedAt)
         if (succeeded) {
@@ -455,7 +483,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
             audioState, audioAtMs, audioProtection.limited, automaticWorkload,
-            workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput, prior.audioLegs).also {
+            workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput, prior.audioLegs,
+            prior.bitrateRestores).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -863,7 +892,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         captureHealthy = captureOk
         latestGroups = inputs.toList()
         prior = prior.copy(observedCodecOutput = prior.observedCodecOutput.filterKeys { it in currentIds },
-            executedBitrates = prior.executedBitrates.filterKeys { it !in removed })
+            executedBitrates = prior.executedBitrates.filterKeys { it !in removed },
+            bitrateRestores = prior.bitrateRestores.filterKeys { it !in removed })
         groupsAtMs = now
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())

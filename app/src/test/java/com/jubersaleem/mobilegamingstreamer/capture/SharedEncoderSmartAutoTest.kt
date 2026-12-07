@@ -63,6 +63,35 @@ class SharedEncoderSmartAutoTest {
         assertEquals(listOf(6_000_000, 6_900_000), sent)
     }
 
+    @Test fun sharedAutoFailedIncreaseRestoresOnceAndReportsUnknown() {
+        val asi = AsiCoordinator(); val auto = SharedEncoderSmartAuto(asi); val sent = mutableListOf<Int>()
+        var applied = 8_000_000; var message = ""
+        for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val result = auto.tick("a", n * 5_000L, members(n, true, true), o(n, true).codec,
+                8_000_000, applied, "1080p", 30, true) { sent += it; true }
+            if (result.submitted) applied = result.target!!
+        }
+        for (n in 5..30) {
+            val now = n * 5_000L
+            asi.observeMemory(now, false); asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(now, 0, now, .2f, now)
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val sample = o(n, false).copy(bytes = 2_500_000L + (n - 4L) * 3_750_000L, droppedVideo = 4)
+            val current = listOf(SharedEncoderSmartAuto.Member("a", sample), SharedEncoderSmartAuto.Member("b", sample))
+            val result = auto.tick("a", now, current, sample.codec, 8_000_000, applied, "1080p", 30, true,
+                validate = { auto.clearForIncrease("a", now, current) }) { target ->
+                sent += target; target == 6_000_000
+            }
+            if (result.notify && asi.isBitrateTargetUncertain("a")) message = result.reason
+        }
+        assertEquals(listOf(6_000_000, 6_900_000, 6_000_000), sent)
+        assertEquals(6_000_000, applied)
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertTrue(message.contains("previous target resubmitted"))
+        assertTrue(message.contains("remains unknown"))
+    }
+
     @Test fun missingReconnectAndMembershipChangesRebaselineBeforeActuation() {
         val asi = AsiCoordinator(); val auto = SharedEncoderSmartAuto(asi); var calls = 0
         for (n in 0..3) auto.tick("a", n * 5_000L, members(n, true, true), o(n, true).codec,

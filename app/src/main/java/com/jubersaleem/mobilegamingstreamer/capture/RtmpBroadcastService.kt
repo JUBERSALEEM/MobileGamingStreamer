@@ -1485,7 +1485,8 @@ class RtmpBroadcastService : Service() {
         val command = plan.bitrate?.commandedBps
         if (command != null) {
             val previous = appliedBitrateBps
-            val submitted = plan.bitrate?.commandId?.let { id ->
+            val commandId = plan.bitrate?.commandId
+            val submitted = commandId?.let { id ->
                 asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
                     validate = {
                         val latest = SharedNetworkHealth.assess(SystemClock.elapsedRealtime(), sharedNetworkDestinations())
@@ -1502,7 +1503,8 @@ class RtmpBroadcastService : Service() {
                     }) { target -> applyEncoderBitrate(target, manual = false) }
             } == true
             abrLastProof = if (submitted) "shared encoder auto ${previous / 1000}→${command / 1000} kbps · affects all destinations · $reason (setter returned; output unverified)"
-                else "Automatic bitrate adjustment rejected, expired or failed; actual target may be unknown"
+                else commandId?.let { asi.failedBitrateMessage("shared", it) }
+                    ?: "Automatic bitrate adjustment has no command identity; no target submitted"
             if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
             abrLastProofMs = nowMs
             update(currentMessage)

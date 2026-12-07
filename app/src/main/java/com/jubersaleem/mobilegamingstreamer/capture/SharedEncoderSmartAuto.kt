@@ -109,6 +109,6 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val success = asi.executeBitrate(clock(), id, commandId, clock, validate = { validate(target) }, setter = retune)
         return IndependentSmartAuto.Outcome(target, success, if (success)
             "Shared encoder target affects ${members.size} destinations · ${decision.reason} · setter returned; output unverified"
-            else "Shared target rejected, expired or failed; actual codec target unknown if the setter failed", notify = true)
+            else asi.failedBitrateMessage(id, commandId), notify = true)
     }
 }

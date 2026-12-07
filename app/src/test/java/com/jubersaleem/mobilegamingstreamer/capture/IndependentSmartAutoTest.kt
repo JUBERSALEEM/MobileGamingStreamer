@@ -146,6 +146,36 @@ class IndependentSmartAutoTest {
         assertEquals(listOf(6_000_000, 6_900_000), submitted)
     }
 
+    @Test fun realAutoRecoveryFailureResubmitsPreviousTargetAndHoldsUnknown() {
+        val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
+        var target = 8_000_000; val calls = mutableListOf<Int>()
+        for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val result = auto.tick("a", n * 5_000L, observation(n), 8_000_000, target, "1080p", 30, true) {
+                calls += it; true
+            }
+            if (result.submitted) target = result.target!!
+        }
+        var message = ""
+        for (n in 5..30) {
+            val now = n * 5_000L
+            asi.observeMemory(now, false); asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(now, 0, now, .2f, now)
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val sample = observation(n, pressure = false).copy(bytes = 2_500_000L + (n - 4L) * 3_750_000L, droppedVideo = 4)
+            val result = auto.tick("a", now, sample, 8_000_000, target, "1080p", 30, true) {
+                calls += it
+                it == 6_000_000
+            }
+            if (result.notify && asi.isBitrateTargetUncertain("a")) message = result.reason
+        }
+        assertEquals(listOf(6_000_000, 6_900_000, 6_000_000), calls)
+        assertEquals(6_000_000, target)
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertTrue(message.contains("previous target resubmitted"))
+        assertTrue(message.contains("remains unknown"))
+    }
+
     @Test fun healthyRecoveryNeedsFreshDeviceAndEncoderSafety() {
         val asi = AsiCoordinator()
         var last: AsiCoordinator.ManualBitratePlan? = null

@@ -686,7 +686,7 @@ internal class DualOutputEngine(
                         }
                         val increasing = target > manualBitrateTargets.getValue(member.id)
                         val at = android.os.SystemClock.elapsedRealtime()
-                        !released.get() && running.get() && groupAlive(member.id) && matching &&
+                        !released.get() && running.get() && outputs[member.id] === output && groupAlive(member.id) && matching &&
                             if (increasing) sharedEncoderAuto.clearForIncrease(member.id, at, current)
                             else sharedEncoderAuto.clearForDecrease(member.id, at, current)
                     }) { target -> output.setVideoBitrate(target) }
@@ -704,7 +704,7 @@ internal class DualOutputEngine(
                         captureHealthName == "RUNNING")
                     val increasing = target > manualBitrateTargets.getValue(member.id)
                     val at = android.os.SystemClock.elapsedRealtime()
-                    !released.get() && running.get() && current?.live == true && current.captureHealthy &&
+                    !released.get() && running.get() && outputs[member.id] === output && current?.live == true && current.captureHealthy &&
                         observation != null && current.generation == observation.generation &&
                         if (increasing) independentAuto.clearForIncrease(member.id, at, current)
                         else independentAuto.clearForDecrease(member.id, at, current)

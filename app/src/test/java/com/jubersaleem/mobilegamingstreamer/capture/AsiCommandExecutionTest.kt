@@ -70,6 +70,71 @@ class AsiCommandExecutionTest {
         assertTrue(asi.nextSession().snapshot().uncertainBitrateGroups.isEmpty())
     }
 
+    private fun sharedIncrease(asi: AsiCoordinator): Long {
+        asi.observeMemory(1, false); asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(1, 0, 1, .2f, 1)
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        return checkNotNull(asi.updateNetwork(2, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.UP,
+            8_000_000, 4_000_000, 4_600_000, "probe", healthy = true)).bitrate?.commandId)
+    }
+
+    @Test fun failedAutomaticIncreaseBestEffortRestoresLowerSubmissionButStaysUnknown() {
+        val asi = AsiCoordinator(); val id = sharedIncrease(asi); val calls = mutableListOf<Int>()
+        assertFalse(asi.executeBitrate(2, "shared", id, validate = { true }) { target ->
+            calls += target
+            target == 4_000_000
+        })
+        assertEquals(listOf(4_600_000, 4_000_000), calls)
+        assertTrue(asi.isBitrateTargetUncertain("shared"))
+        assertEquals(AsiCoordinator.BitrateRestore(id, 4_000_000, true), asi.snapshot().bitrateRestores["shared"])
+        assertTrue(asi.failedBitrateMessage("shared", id).contains("remains unknown"))
+        assertFalse(asi.snapshot().recoveryEligible)
+    }
+
+    @Test fun restoreIsSkippedWhenOwnerChangesOrCommandExpiresDuringFailure() {
+        for (expired in listOf(false, true)) {
+            val asi = AsiCoordinator(); val id = sharedIncrease(asi)
+            var valid = true; var time = 2L; val calls = mutableListOf<Int>()
+            assertFalse(asi.executeBitrate(2, "shared", id, clock = { time }, validate = { valid }) { target ->
+                calls += target
+                if (expired) time = 20_000 else valid = false
+                false
+            })
+            assertEquals(listOf(4_600_000), calls)
+            assertTrue(asi.isBitrateTargetUncertain("shared"))
+            assertEquals(null, asi.snapshot().bitrateRestores["shared"])
+        }
+    }
+
+    @Test fun unsuccessfulRestoreAndReentrantRetirementStayUncertain() {
+        for (retire in listOf(false, true)) {
+            val asi = AsiCoordinator(); val id = sharedIncrease(asi); val calls = mutableListOf<Int>()
+            assertFalse(asi.executeBitrate(2, "shared", id) { target ->
+                calls += target
+                if (retire) asi.retire()
+                false
+            })
+            assertEquals(if (retire) listOf(4_600_000) else listOf(4_600_000, 4_000_000), calls)
+            assertTrue(asi.isBitrateTargetUncertain("shared"))
+            if (!retire) {
+                assertEquals(false, asi.snapshot().bitrateRestores["shared"]?.setterReturned)
+                assertTrue(asi.failedBitrateMessage("shared", id).contains("restoration failed"))
+            }
+        }
+    }
+
+    @Test fun failedAutomaticDecreaseDoesNotRestoreHigherTarget() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        val id = checkNotNull(asi.updateNetwork(2, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN,
+            8_000_000, 4_000_000, 3_000_000, "pressure")).bitrate?.commandId)
+        val calls = mutableListOf<Int>()
+        assertFalse(asi.executeBitrate(2, "shared", id) { target -> calls += target; false })
+        assertEquals(listOf(3_000_000), calls)
+        assertTrue(asi.isBitrateTargetUncertain("shared"))
+        assertEquals(null, asi.snapshot().bitrateRestores["shared"])
+    }
+
     @Test fun failedGroupDoesNotStopAnIndependentSiblingAndSharedAutoIsFenced() {
         val asi = AsiCoordinator()
         val a = request(asi, 0)
