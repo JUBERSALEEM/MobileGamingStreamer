@@ -112,11 +112,14 @@ class CaptureRecoveryWiring(unittest.TestCase):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         for method, end in [('extraOutputStatuses', 'primaryOutputStatus'),
                             ('primaryOutputStatus', 'secondaryOutputStatus'),
-                            ('secondaryOutputStatus', 'Fail the PRIMARY'),
-                            ('dualOutputStatuses', 'currentOutputAggregate')]:
+                            ('secondaryOutputStatus', 'Fail the PRIMARY')]:
             body = service.split('private fun ' + method, 1)[1].split(end, 1)[0]
             self.assertIn('CaptureOutputHealth.present(DeliveryHealth.present(', body)
             self.assertIn('captureState.phase', body)
+        dual = service.split('private fun dualOutputStatuses', 1)[1].split('currentOutputAggregate', 1)[0]
+        self.assertIn('DeliveryHealth.present(', dual)
+        self.assertIn('AudioDeliveryHealth.present(video,', dual)
+        self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', dual)
         publish = service.split('private fun publishState(', 1)[1].split('private fun notification(', 1)[0]
         self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)', publish)
         self.assertIn('captureInterrupted -> "PARTIAL"', publish)

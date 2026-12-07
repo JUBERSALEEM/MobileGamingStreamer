@@ -91,7 +91,8 @@ class RtmpSender(
                 val avc = flvPacket.buffer.firstOrNull()?.toInt()?.and(15) == 7
                 val packetType = flvPacket.buffer.getOrNull(1)?.toInt()
                 size = successfulPacketWrite(deliveryStats, true, avc && packetType == 0,
-                  avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1, generation) {
+                  avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1, generation,
+                  mediaPtsUs = if (avc && packetType == 1) mediaFrame?.info?.timestamp else null) {
                   commandsManager.sendVideoPacket(flvPacket, socket).toLong()
                 }
                 if (isEnableLogs) {
@@ -101,7 +102,10 @@ class RtmpSender(
             } else {
               audioFramesSent.incrementAndGet()
               socket?.let { socket ->
-                size = successfulPacketWrite(deliveryStats, false, generation = generation) {
+                val aac = flvPacket.buffer.firstOrNull()?.toInt()?.and(0xf0) == 0xa0
+                val raw = flvPacket.buffer.getOrNull(1)?.toInt() == 1
+                size = successfulPacketWrite(deliveryStats, false, generation = generation,
+                  mediaPtsUs = if (aac && raw) mediaFrame?.info?.timestamp else null) {
                   commandsManager.sendAudioPacket(flvPacket, socket).toLong()
                 }
                 if (isEnableLogs) {

@@ -14,10 +14,13 @@ def function(text, signature, next_signature):
 
 
 class MultistreamHardening(unittest.TestCase):
-    def test_audio_fanout_uses_a_snapshot_and_independent_cursor(self):
+    def test_audio_fanout_uses_selected_destinations_and_independent_cursor(self):
         callback = function(ENGINE, "override fun getAudioData(", "override fun onAudioFormat")
-        self.assertIn("for (pipeline in snapshot())", callback)
+        self.assertIn("AudioDestinationFanout.deliver(inputs,", callback)
+        self.assertIn("state.byId(input.id)?.state?.isTransportUp", callback)
+        self.assertIn("outputs[input.id]?.sendAudio(audioBuffer, info)", callback)
         self.assertNotIn("for (pipeline in pipelines)", callback)
+        self.assertNotIn("for (pipeline in snapshot())", callback)
         self.assertIn("buffer.duplicate(), frameInfo", PIPELINE)
         self.assertIn("set(info.offset, info.size, info.presentationTimeUs, info.flags)", PIPELINE)
 

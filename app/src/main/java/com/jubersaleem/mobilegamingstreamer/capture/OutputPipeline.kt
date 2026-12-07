@@ -85,7 +85,8 @@ class OutputPipeline(
     private val audioSampleRate: Int = 48_000,
     private val audioStereo: Boolean = true,
     val diagnosticLane: Int = 1,
-    private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null
+    private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null,
+    private val lineageSessionId: Long
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
     interface TransportListener {
@@ -178,6 +179,26 @@ class OutputPipeline(
     // This is codec-owned rather than destination-owned. A group leader's
     // transport may retire while its encoder still feeds surviving siblings.
     private val encoderOutputCounter = EncoderOutputCounter()
+    // Shared-encoder children use their leader's tracker and allocate no ring.
+    private val frameLineage by lazy { VideoFrameLineage(lineageSessionId) }
+    private fun lineage(): VideoFrameLineage = encoderParent?.lineage() ?: frameLineage
+    internal fun offerLineage(ptsNs: Long, captureGeneration: Long, captureSequence: Long, producerTimestampNs: Long): Boolean =
+        lineage().offer(ptsNs, captureGeneration, captureSequence, producerTimestampNs)
+    internal fun renderedLineage(ptsNs: Long, sampledScreen: Boolean) = lineage().rendered(ptsNs, sampledScreen)
+    internal fun cancelLineage(ptsNs: Long) = lineage().cancel(ptsNs)
+    internal fun presentedLineage(ptsNs: Long) = lineage().presented(ptsNs)
+    internal fun lineageMatch(captureGeneration: Long, nowMs: Long): VideoFrameLineage.Match? {
+        val (ownerGeneration, client) = synchronized(transportLock) {
+            if (closed || suspended) return null
+            generation to activeClient
+        }
+        val stats = client.deliveryStats.readinessSnapshot()
+        val match = lineage().match(captureGeneration, stats, nowMs) ?: return null
+        return synchronized(transportLock) {
+            if (!closed && !suspended && generation == ownerGeneration && activeClient === client &&
+                client.deliveryStats.isCurrent(stats.generation)) match else null
+        }
+    }
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot =
         encoderParent?.encodedOutputSnapshot() ?: encoderOutputCounter.snapshot()
 
@@ -411,12 +432,14 @@ class OutputPipeline(
 
     /** Avoid returning the previous client's diagnostics if a transport swap
      * races the bounded rate-window scan. No socket I/O under transportLock. */
-    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
+    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(true)
+    internal fun deliveryReadinessSnapshot(): com.pedro.rtmp.rtmp.DiveryStats.Snapshot? = currentDeliverySnapshot(false)
+    private fun currentDeliverySnapshot(includeRates: Boolean): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         return TransportSnapshotFence.capture(
             owner = { synchronized(transportLock) {
                 if (closed || suspended) null else generation to activeClient
             } },
-            read = { it.deliveryStats.snapshot() },
+            read = { if (includeRates) it.deliveryStats.snapshot() else it.deliveryStats.readinessSnapshot() },
             current = { ownerGeneration, client, snapshot -> synchronized(transportLock) {
                 !closed && !suspended && generation == ownerGeneration && activeClient === client &&
                     client.deliveryStats.isCurrent(snapshot.generation)
@@ -562,6 +585,7 @@ class OutputPipeline(
                                     // the first frame; that path sends them.
                                 } else {
                                     encoderOutputCounter.record(info.size, info.presentationTimeUs)
+                                    frameLineage.encoded(info.presentationTimeUs)
                                     fanout { member -> member.acceptEncoded(buffer.duplicate(), info) }
                                 }
                             }

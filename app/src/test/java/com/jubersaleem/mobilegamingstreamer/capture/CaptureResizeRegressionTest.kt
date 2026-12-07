@@ -26,7 +26,9 @@ class CaptureResizeRegressionTest {
         assertTrue(engine.contains("captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival))"))
         // Preserve resize-to-watchdog wiring, but assert the corrected semantics:
         // the former literal required unconditional renewal of a missing-frame wait.
-        assertTrue(engine.contains("if (applyPendingCaptureSize()) {\n                freshness.resized(android.os.SystemClock.elapsedRealtime()"))
+        val resizeHandling = engine.substringAfter("if (applyPendingCaptureSize()) {").substringBefore("// 1. Wait")
+        assertTrue(resizeHandling.contains("captureProvenanceKnown = false"))
+        assertTrue(resizeHandling.contains("freshness.resized(android.os.SystemClock.elapsedRealtime()"))
         val freshness = CaptureFreshnessDeadline(0)
         freshness.acquired()
         freshness.resized(100)

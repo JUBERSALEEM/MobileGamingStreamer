@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RTMP-only patch: report EOF/terminal status, generation-gate queued callbacks, observe successful per-media writes. All packetizers/protocol unchanged.",
+  "purpose": "Pinned RTMP-only patch: report EOF/terminal status, generation-gate queued callbacks, observe successful per-media writes and retain original AAC/AVC media timestamps at that boundary. All packetizers/protocol unchanged.",
   "files": [
     {
       "path": "com/pedro/rtmp/amf/AmfBoolean.kt",
@@ -242,7 +242,7 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
       "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
-      "localSha256": "034ae617e572927326d951935f6fe467d097522a4efdeb02bd9b70df262c63e5"
+      "localSha256": "240ace1e9b2b7641ad3ebc582ebee055eefed8394f433d9e3044bbad5c1c7c26"
     },
     {
       "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",

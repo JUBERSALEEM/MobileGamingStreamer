@@ -16,7 +16,11 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         self.assertIn('if (group.size > 1)', tick)
         self.assertIn('sharedEncoderAuto.tick(', tick)
         self.assertIn('sharedEncoderAuto.clearForIncrease(', tick)
-        self.assertIn('output.smartAutoObservation(', tick)
+        self.assertIn('autoObservation(member.id, output)', tick)
+        observe = engine.split('private fun autoObservation(', 1)[1].split('private fun sharedAutoMembers(', 1)[0]
+        self.assertIn('output.smartAutoObservation(', observe)
+        self.assertIn('output.lineageMatch(', observe)
+        self.assertIn('audio.state == OutputAggregate.OutputState.LIVE', observe)
         group = (CAP / 'SharedEncoderSmartAuto.kt').read_text()
         self.assertIn('asi.evaluateIndependentNetwork(', group)
         self.assertIn('asi.executeBitrate(', group)

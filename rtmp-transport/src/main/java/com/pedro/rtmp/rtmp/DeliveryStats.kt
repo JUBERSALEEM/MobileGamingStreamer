@@ -9,7 +9,10 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     val videoPackets: Long, val audioPackets: Long, val videoBytes: Long, val audioBytes: Long,
     val lastVideoMs: Long?, val lastAudioMs: Long?, val avcConfig: Boolean, val keyframe: Boolean,
     val video5: Rate = Rate(), val video30: Rate = Rate(), val audio5: Rate = Rate(), val audio30: Rate = Rate(),
-    val failure: Event? = null, val failureMs: Long? = null)
+    val failure: Event? = null, val failureMs: Long? = null,
+    /** Source codec timestamps on actual data writes, not RTMP millisecond timestamps or receiver evidence. */
+    val lastVideoMediaPtsUs: Long? = null, val lastVideoMediaMs: Long? = null,
+    val lastAudioMediaPtsUs: Long? = null, val lastAudioMediaMs: Long? = null)
   private var value = Snapshot(0, Event.IDLE, 0, 0, 0, 0, 0, null, null, false, false)
   private val times = LongArray(8192)
   private val sizes = LongArray(8192)
@@ -20,8 +23,9 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
   @Synchronized fun eventIfCurrent(generation: Long, event: Event) {
     if (value.generation == generation) event(event)
   }
-  @Synchronized fun writtenIfCurrent(generation: Long, video: Boolean, bytes: Long, config: Boolean, keyframe: Boolean) {
-    if (value.generation == generation) written(video, bytes, config, keyframe)
+  @Synchronized fun writtenIfCurrent(generation: Long, video: Boolean, bytes: Long, config: Boolean, keyframe: Boolean,
+    mediaPtsUs: Long? = null) {
+    if (value.generation == generation) written(video, bytes, config, keyframe, mediaPtsUs)
   }
   @Synchronized fun generation(): Long = value.generation
   /** Cheap current-generation state without scanning rate-history rings. */
@@ -40,14 +44,20 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
       failure = if (failure) event else value.failure, failureMs = if (failure) clockMs() else value.failureMs)
   }
   /** Invoke only AFTER successful socket write, never on dequeue/queue admission. */
-  @Synchronized fun written(video: Boolean, bytes: Long, config: Boolean = false, keyframe: Boolean = false) {
+  @Synchronized fun written(video: Boolean, bytes: Long, config: Boolean = false, keyframe: Boolean = false,
+    mediaPtsUs: Long? = null) {
     if (bytes <= 0) return
     val now = clockMs()
+    val pts = mediaPtsUs?.takeIf { it >= 0 && !config }
     times[head] = now; sizes[head] = bytes; kinds[head] = video
     head = (head + 1) % times.size; count = minOf(count + 1, times.size)
     value = if (video) value.copy(videoPackets = value.videoPackets + 1, videoBytes = value.videoBytes + bytes,
-      lastVideoMs = now, avcConfig = value.avcConfig || config, keyframe = value.keyframe || keyframe)
-    else value.copy(audioPackets = value.audioPackets + 1, audioBytes = value.audioBytes + bytes, lastAudioMs = now)
+      lastVideoMs = now, avcConfig = value.avcConfig || config, keyframe = value.keyframe || keyframe,
+      lastVideoMediaPtsUs = pts ?: value.lastVideoMediaPtsUs,
+      lastVideoMediaMs = if (pts != null) now else value.lastVideoMediaMs)
+    else value.copy(audioPackets = value.audioPackets + 1, audioBytes = value.audioBytes + bytes, lastAudioMs = now,
+      lastAudioMediaPtsUs = pts ?: value.lastAudioMediaPtsUs,
+      lastAudioMediaMs = if (pts != null) now else value.lastAudioMediaMs)
   }
   /** One newest-first pass supplies both media types and windows. */
   private class WindowAccumulator {
@@ -119,11 +129,12 @@ object PublishStatus {
 
 /** The production socket-write accounting boundary, also exercised by deterministic failure injection. */
 inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: Boolean = false,
-  keyframe: Boolean = false, generation: Long = stats.generation(), write: () -> Long): Long {
+  keyframe: Boolean = false, generation: Long = stats.generation(), mediaPtsUs: Long? = null,
+  write: () -> Long): Long {
   if (!stats.isCurrent(generation)) throw java.util.concurrent.CancellationException("Retired transport generation")
   try {
     val bytes = write()
-    stats.writtenIfCurrent(generation, video, bytes, config, keyframe)
+    stats.writtenIfCurrent(generation, video, bytes, config, keyframe, mediaPtsUs)
     return bytes
   } catch (error: Exception) {
     if (error !is java.util.concurrent.CancellationException) stats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)

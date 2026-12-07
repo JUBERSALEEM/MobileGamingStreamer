@@ -174,6 +174,13 @@ internal class DualOutputEngine(
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
     private val videoTimestampEvidence = HashMap<String, VideoTimestampEvidence>()
     private val audioProgress = AudioEncodedProgress()
+    // Preserve the original requirement even if a replacement input fails.
+    val audioRequired = audioSource != null
+    private val audioInputGeneration = java.util.concurrent.atomic.AtomicLong(1)
+    @Volatile private var audioHealthEvidence: AudioDeliveryHealth.Evidence? = null
+    fun audioEvidence(): AudioDeliveryHealth.Evidence? = audioHealthEvidence?.takeIf {
+        audioSource != null && it.sourceGeneration == audioInputGeneration.get()
+    }
     // Render-thread counters: demand, accepted mailbox handoffs, and applied pacing.
     private val workloadOffers = HashMap<String, Long>()
     private val workloadSubmissions = HashMap<String, Long>()
@@ -227,7 +234,13 @@ internal class DualOutputEngine(
                     it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow)
         }
         val audio = audioProgress.sample(now, audioSampleRate)
-        val captureAudio = audioInputProgress(audioSource, now)
+        val audioEpoch = audioInputGeneration.get()
+        val audioInput = audioSource
+        val observedCaptureAudio = audioInputProgress(audioInput, now)
+        val captureAudio = if (audioInput != null && audioSource === audioInput && audioInputGeneration.get() == audioEpoch)
+            observedCaptureAudio else null
+        audioHealthEvidence = if (captureAudio != null)
+            AudioDeliveryHealth.Evidence(now, captureAudio, audio.state, audioEpoch) else null
         val combinedAudio = combinedLocalAudio(captureAudio, audio.state)
         val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio,
             AsiCoordinator.AudioLegs(now, captureAudio, audio.state))
@@ -412,19 +425,14 @@ internal class DualOutputEngine(
             if (released.get()) return
             if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
                 audioProgress.record(info.size, info.presentationTimeUs)
-            // Same buffer to every live transport; each client clones it
-            // into its own queue (RootEncoder 2.8.1 BaseSender).
-            for (pipeline in snapshot()) {
-                val lifecycle = state.byId(pipeline.id)
-                // Only a connected transport takes audio. A recovering output has
-                // no socket, and queueing into it would grow memory during an outage.
-                if (lifecycle == null || !lifecycle.state.isTransportUp) continue
-                try {
-                    pipeline.output.sendAudio(audioBuffer, info)
-                } catch (error: Exception) {
-                    audioDeliveryFailed(pipeline.id, error)
-                }
-            }
+            // `pipelines` contains encoder-group leaders, not destinations.
+            // Iterate the selected destination identities so every connected
+            // shared-encoder member receives AAC, even if its leader has failed.
+            // Each transport clones the buffer into its own bounded queue.
+            AudioDestinationFanout.deliver(inputs,
+                eligible = { input -> state.byId(input.id)?.state?.isTransportUp == true },
+                send = { input -> outputs[input.id]?.sendAudio(audioBuffer, info) },
+                failed = { input, error -> audioDeliveryFailed(input.id, error) })
         }
 
         override fun onAudioFormat(mediaFormat: android.media.MediaFormat) {
@@ -448,6 +456,16 @@ internal class DualOutputEngine(
     fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         return synchronized(stateLock) { outputs[id] }?.deliverySnapshot()
+    }
+
+    /** Local same-PTS capture→codec→socket correlation, not receiver playback. */
+    fun videoLineage(slot: Int, nowMs: Long): VideoFrameLineage.Match? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = outputs[id] ?: return null
+        val epoch = captureGeneration.get()
+        val match = output.lineageMatch(epoch, nowMs) ?: return null
+        return if (!released.get() && running.get() && !captureSuspended &&
+            captureGeneration.get() == epoch && outputs[id] === output) match else null
     }
 
     fun diagnosticSentFrames(slot: Int): Long? {
@@ -659,10 +677,22 @@ internal class DualOutputEngine(
     private val sharedEncoderAuto = SharedEncoderSmartAuto(asi)
     private var nextAutoBitrateTickMs = 0L
 
+    private fun autoObservation(id: String, output: OutputPipeline?): IndependentSmartAuto.Observation? {
+        output ?: return null
+        val epoch = captureGeneration.get()
+        val nowSocket = System.nanoTime() / 1_000_000
+        val matched = output.lineageMatch(epoch, nowSocket) != null &&
+            captureGeneration.get() == epoch && outputs[id] === output && !captureSuspended
+        val audio = AudioDeliveryHealth.present(OutputAggregate.OutputStatus(id, OutputAggregate.OutputState.LIVE),
+            audioRequired, audioEvidence(), output.deliveryReadinessSnapshot(),
+            android.os.SystemClock.elapsedRealtime(), nowSocket)
+        return output.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE && matched &&
+            audio.state == OutputAggregate.OutputState.LIVE, captureHealthName == "RUNNING")
+    }
+
     private fun sharedAutoMembers(group: List<EncoderGroupPlan.Member>): List<SharedEncoderSmartAuto.Member> =
         group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { member ->
-            SharedEncoderSmartAuto.Member(member.id, outputs[member.id]?.smartAutoObservation(
-                state.byId(member.id)?.state == PipelineState.LIVE, captureHealthName == "RUNNING"))
+            SharedEncoderSmartAuto.Member(member.id, autoObservation(member.id, outputs[member.id]))
         }
 
     /** Service heartbeat: group-aware decisions, one codec setter per group. */
@@ -694,14 +724,12 @@ internal class DualOutputEngine(
                 if (outcome.notify) results[member.id] = outcome
                 continue
             }
-            val observation = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
-                captureHealthName == "RUNNING")
+            val observation = autoObservation(member.id, output)
             val outcome = independentAuto.tick(member.id, now, observation,
                 requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
                 member.profile.quality, member.profile.fps, enabled,
                 clock = { android.os.SystemClock.elapsedRealtime() }, validate = { target ->
-                    val current = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
-                        captureHealthName == "RUNNING")
+                    val current = autoObservation(member.id, output)
                     val increasing = target > manualBitrateTargets.getValue(member.id)
                     val at = android.os.SystemClock.elapsedRealtime()
                     !released.get() && running.get() && outputs[member.id] === output && current?.live == true && current.captureHealthy &&
@@ -744,8 +772,7 @@ internal class DualOutputEngine(
                 val increasing = previous != null && (target > previous || asi.isBitrateTargetUncertain(id))
                 val networkClear = if (!increasing) true else if (group.size > 1) sharedEncoderAuto.clearForIncrease(
                     id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group)) else {
-                    val current = outputs[id]?.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE,
-                        captureHealthName == "RUNNING")
+                    val current = autoObservation(id, outputs[id])
                     independentAuto.clearForIncrease(id, android.os.SystemClock.elapsedRealtime(), current)
                 }
                 previous != null && !released.get() && running.get() && groupAlive(id) && networkClear && outputs[id] != null
@@ -785,7 +812,8 @@ internal class DualOutputEngine(
             audioSampleRate = audioSampleRate,
             audioStereo = audioStereo,
             diagnosticLane = inputs.indexOf(input) + 1,
-            onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) }
+            onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) },
+            lineageSessionId = asi.sessionId
         )
 
         val leader = groupFor(input.id).first().id
@@ -823,6 +851,7 @@ internal class DualOutputEngine(
         val presentation = try {
             IsolatedEncoderSurface(eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface, outW, outH,
                 onPresented = { pts ->
+                    output.presentedLineage(pts)
                     Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
                 }, onFailure = {
                     for (member in groupFor(input.id)) failOutput(member.id, FailureReason.INTERNAL)
@@ -1115,6 +1144,9 @@ internal class DualOutputEngine(
      * SurfaceTexture abandons its BufferQueue, so an old delayed notification
      * cannot be mistaken for a frame from a newly authorized producer. */
     private fun replaceCaptureSurface(width: Int, height: Int) {
+        // Every new SurfaceTexture/queue is a new capture producer epoch, even
+        // when dimensions are unchanged (reattach or recovery rebind).
+        captureGeneration.incrementAndGet()
         val oldTexture = surfaceTexture
         synchronized(frameAvailableLock) {
             surfaceTexture = null
@@ -1153,6 +1185,7 @@ internal class DualOutputEngine(
         val result = captureCommands.submit {
             if (!running.get() || released.get()) false else {
                 hasLatchedFrame = false
+                captureGeneration.incrementAndGet()
                 synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
                 captureHealthName = "INTERRUPTED"
                 capturedContentVisible = null
@@ -1209,6 +1242,9 @@ internal class DualOutputEngine(
         var reportedProjection: Any? = null
         var lastRejectedCaptureEventMs = Long.MIN_VALUE
         var lastPtsNs = 0L
+        var acceptedCaptureSequence = 0L
+        var acceptedProducerTimestampNs = 0L
+        var captureProvenanceKnown = false
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = HashMap<String, OutputFrameClock>()
         val continuousOutputs = HashSet<String>()
@@ -1224,12 +1260,14 @@ internal class DualOutputEngine(
                 frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
                 captureCadence.reset()
                 hasLatchedFrame = false
+                captureProvenanceKnown = false
             }
             if (captureSuspended) {
                 synchronized(frameAvailableLock) { if (running.get() && captureSuspended) frameAvailableLock.wait(100) }
                 continue
             }
             if (applyPendingCaptureSize()) {
+                captureProvenanceKnown = false
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
                 resizeRecovery.resized()
                 frameHealth.resizing()
@@ -1302,6 +1340,9 @@ internal class DualOutputEngine(
                 if (frameHealth.acquired(texture.timestamp, android.os.SystemClock.elapsedRealtime(),
                         captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival)))) {
                     captureCadence.acquired()
+                    acceptedCaptureSequence++
+                    acceptedProducerTimestampNs = texture.timestamp
+                    captureProvenanceKnown = true
                     if (!hasLatchedFrame) {
                         captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
                         captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
@@ -1318,6 +1359,7 @@ internal class DualOutputEngine(
                         }
                     }
                 } else {
+                    captureProvenanceKnown = false
                     // Release a queued old buffer so the producer can resume. It
                     // cannot satisfy the fresh-frame deadline or feed an encoder.
                     val rejectedAt = android.os.SystemClock.elapsedRealtime()
@@ -1389,15 +1431,28 @@ internal class DualOutputEngine(
                 workloadOffers[pipeline.id] = (workloadOffers[pipeline.id] ?: 0L) + 1
                 // Composition stays on its single owner. The codec window is NEVER
                 // current here; bounded immutable RGBA slots cross to its EGL worker.
+                var offered = false
+                var submitted = false
                 try {
                     EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
-                    if (pipeline.presentation.submit(ptsNs) { drawPipeline(pipeline) }) {
+                    offered = pipeline.output.offerLineage(ptsNs, captureGeneration.get(),
+                        if (captureProvenanceKnown) acceptedCaptureSequence else 0,
+                        if (captureProvenanceKnown) acceptedProducerTimestampNs else -1)
+                    submitted = pipeline.presentation.submit(ptsNs) {
+                        val drawn = drawPipeline(pipeline)
+                        if (drawn && offered) pipeline.output.renderedLineage(ptsNs,
+                            referenceContext == null || sceneRenderer.sampledScreen)
+                        drawn
+                    }
+                    if (submitted) {
                         workloadSubmissions[pipeline.id] = (workloadSubmissions[pipeline.id] ?: 0L) + 1
                         drewAny = true
                     }
                 } catch (error: Exception) {
                     failOutput(pipeline.id, FailureReason.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
+                } finally {
+                    if (offered && !submitted) pipeline.output.cancelLineage(ptsNs)
                 }
             }
             if (drewAny) {
@@ -1456,7 +1511,6 @@ internal class DualOutputEngine(
         // identity fence rejects any old callbacks already in flight.
         hasLatchedFrame = false
         synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
-        captureGeneration.incrementAndGet()
         captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
         try {
             capture.setSurface(null)
@@ -1592,6 +1646,8 @@ internal class DualOutputEngine(
     }
 
     private fun stopAudio() = synchronized(audioLifecycleLock) {
+        audioInputGeneration.incrementAndGet()
+        audioHealthEvidence = null
         val steps = CleanupSteps()
         if (audioOwned) {
             audioOwned = false
@@ -1617,6 +1673,8 @@ internal class DualOutputEngine(
             return false
         }
         val previous = audioSource
+        audioInputGeneration.incrementAndGet()
+        audioHealthEvidence = null
         audioSource = null // late PCM from the previous source is fenced
         audioOwned = false
         try {

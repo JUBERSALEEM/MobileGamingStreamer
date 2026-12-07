@@ -137,7 +137,7 @@ class AudioSequencingTest {
         val guard = callback.indexOf("if (released.get()) return")
         assertTrue("release must be checked before observation and before any transport send",
             guard >= 0 && guard < callback.indexOf("audioProgress.record(") &&
-                guard < callback.indexOf("pipeline.output.sendAudio("))
+                guard < callback.indexOf("AudioDestinationFanout.deliver(inputs,"))
     }
 
     @Test

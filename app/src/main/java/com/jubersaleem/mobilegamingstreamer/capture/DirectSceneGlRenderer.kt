@@ -73,6 +73,9 @@ internal class DirectSceneGlRenderer {
     private val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
     private val savedBinding = IntArray(1)
     private val quadPoints = FloatArray(8)
+    /** Render-owner only: true when this draw actually sampled the screen texture. */
+    var sampledScreen = false
+        private set
 
     fun build(): Boolean {
         oesProgram = program(true)
@@ -82,6 +85,7 @@ internal class DirectSceneGlRenderer {
 
     fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: TransitionFrame?,
         screenTexture: Int, screenMatrix: FloatArray, screenWidth: Int, screenHeight: Int): Boolean {
+        sampledScreen = false
         if (transition == null && transitioning.remove(id)) {
             releaseOutput("$id:out"); releaseOutput("$id:in")
         } else if (transition != null) transitioning.add(id)
@@ -92,6 +96,7 @@ internal class DirectSceneGlRenderer {
             // No plan, background bitmap/upload, blur target, blend, clear or scissor.
             GL.glViewport(0, 0, width, height)
             GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST)
+            sampledScreen = true
             quad(screenTexture, true, true, screenMatrix, width, height,
                 0f, 0f, width.toFloat(), height.toFloat())
             check(GL.glGetError() == GL.GL_NO_ERROR)
@@ -156,6 +161,7 @@ internal class DirectSceneGlRenderer {
             bind(blur.framebuffer, width, height)
             clear(0xff000000.toInt())
             // Separable GPU blur at the requested output size, not a reduced-resolution stream.
+            sampledScreen = true
             quad(screen, true, true, matrix, width, height, cover.left, cover.top,
                 cover.left + cover.width, cover.top + cover.height,
                 blurX = bg.blurRadiusFraction * minOf(width, height) / sw.coerceAtLeast(1) / 4f)
@@ -181,6 +187,7 @@ internal class DirectSceneGlRenderer {
             GL.glEnable(GL.GL_SCISSOR_TEST)
             GL.glScissor(clip.x, clip.y, clip.width, clip.height)
             val crop = layer.crop
+            if (isScreen) sampledScreen = true
             quad(if (isScreen) screen else texture(checkNotNull(bitmap)), isScreen, isScreen,
                 if (isScreen) matrix else identity, width, height,
                 layer.left + placement.left, layer.top + placement.top,
