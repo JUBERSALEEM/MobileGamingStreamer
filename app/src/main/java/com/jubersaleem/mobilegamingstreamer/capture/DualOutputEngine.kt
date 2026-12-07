@@ -414,12 +414,15 @@ internal class DualOutputEngine(
     // establish A/V alignment or audible receiver playback.
     private var audioEncoder: AudioEncoder? = null
     private val audioLifecycleLock = Any()
+    // RootEncoder AudioEncoder.inputPCMData performs a bounded queue.offer;
+    // native source stop/join is never performed while this short fence is held.
+    private val pcmIngress = AudioPcmIngressFence<AudioSource, AudioEncoder, Frame> { encoder, frame ->
+        if (running.get() && !released.get()) encoder.inputPCMData(frame)
+    }
     @Volatile private var audioInfo: android.media.MediaFormat? = null
 
-    private fun microphoneCallback(source: AudioSource) = object : GetMicrophoneData {
-        override fun inputPCMData(frame: Frame) {
-            if (audioSource === source && running.get() && !released.get()) audioEncoder?.inputPCMData(frame)
-        }
+    private fun microphoneCallback(source: AudioSource, token: Long) = object : GetMicrophoneData {
+        override fun inputPCMData(frame: Frame) { pcmIngress.submit(source, token, frame) }
     }
 
     private val audioDataCallback = object : GetAudioData {
@@ -1694,7 +1697,8 @@ internal class DualOutputEngine(
                 return false
             }
             encoder.start(sessionEpochNs / 1_000L)
-            source.start(microphoneCallback(source))
+            val inputToken = pcmIngress.bind(source, encoder)
+            source.start(microphoneCallback(source, inputToken))
             bindAudioEvidence(source)
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
             return true
@@ -1711,6 +1715,7 @@ internal class DualOutputEngine(
     }
 
     private fun stopAudio() = synchronized(audioLifecycleLock) {
+        pcmIngress.invalidate()
         audioEvidenceFence.invalidate()
         val steps = CleanupSteps()
         if (audioOwned) {
@@ -1737,6 +1742,7 @@ internal class DualOutputEngine(
             return false
         }
         val previous = audioSource
+        pcmIngress.invalidate() // wait only for the bounded in-flight PCM enqueue, never for stop/join
         audioEvidenceFence.invalidate()
         audioSource = null // late PCM from the previous source is fenced
         audioOwned = false
@@ -1752,14 +1758,17 @@ internal class DualOutputEngine(
             }
             audioSource = replacement
             audioOwned = true
-            replacement.start(microphoneCallback(replacement))
+            val inputToken = pcmIngress.bind(replacement, checkNotNull(audioEncoder))
+            replacement.start(microphoneCallback(replacement, inputToken))
             if (!running.get() || released.get() || captureSuspended || mediaProjection !== projection) {
+                pcmIngress.invalidate()
                 audioSource = null; audioOwned = false
                 replacement.stop(); replacement.release(); return false
             }
             bindAudioEvidence(replacement)
             true
         } catch (error: Throwable) {
+            pcmIngress.invalidate()
             audioSource = null; audioOwned = false
             try { replacement.stop() } catch (_: Throwable) { }
             try { replacement.release() } catch (_: Throwable) { }

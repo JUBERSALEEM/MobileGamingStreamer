@@ -40,10 +40,15 @@ class DualCaptureReattach(unittest.TestCase):
         audio = ENGINE.split('fun replaceAudioSource(', 1)[1].split('/** Late-joining transport', 1)[0]
         self.assertIn('mediaProjection !== projection', audio)
         self.assertIn('audioSource = null', audio)
-        self.assertIn('replacement.start(microphoneCallback(replacement))', audio)
+        self.assertIn('replacement.start(microphoneCallback(replacement, inputToken))', audio)
+        self.assertLess(audio.index('pcmIngress.invalidate()'), audio.index('previous?.stop()'))
+        self.assertLess(audio.index('pcmIngress.bind(replacement'), audio.index('replacement.start('))
         self.assertNotIn('audioEncoder?.stop()', audio)
         self.assertNotIn('AudioEncoder(', audio)
-        self.assertIn('audioSource === source', ENGINE)
+        self.assertIn('pcmIngress.submit(source, token, frame)', ENGINE)
+        self.assertIn('val inputToken = pcmIngress.bind(source, encoder)', ENGINE)
+        stop_audio = ENGINE.split('private fun stopAudio()', 1)[1].split('/** Current producer', 1)[0]
+        self.assertLess(stop_audio.index('pcmIngress.invalidate()'), stop_audio.index('audioSource?.stop()'))
         self.assertIn('engine.replaceAudioSource(replacement, projection)', SERVICE)
         restore = SERVICE.split('private fun restoreDualAudio(', 1)[1].split('private fun attachCapture(', 1)[0]
         self.assertLess(restore.index('setAudioSourceMuted(replacement, streamMuted)'), restore.index('engine.replaceAudioSource(replacement, projection)'))
