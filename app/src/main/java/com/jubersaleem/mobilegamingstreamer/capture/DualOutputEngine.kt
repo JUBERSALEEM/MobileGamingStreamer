@@ -287,6 +287,27 @@ internal class DualOutputEngine(
             previousBackpressure.putAll(observedBackpressure)
         }
         observeMediaGraphTransactions(now)
+        for (pipeline in active) {
+            if (asi.isProfileStepDownEligible(pipeline.id, now)) {
+                val currentProfile = synchronized(frameLock) { pipeline.profile }
+                val nextQuality = when (currentProfile.quality) {
+                    "1440p" -> "1080p"
+                    "1080p" -> "720p"
+                    "720p" -> "480p"
+                    else -> null
+                }
+                if (nextQuality != null) {
+                    val defaultKbps = BitratePolicy.defaultBitrate(nextQuality, 30) / 1000
+                    val nextKbps = minOf(currentProfile.effectiveVideoBitrateKbps(), defaultKbps)
+                    val candidateProfile = currentProfile.copy(
+                        quality = nextQuality,
+                        fps = 30,
+                        videoBitrateKbps = nextKbps
+                    )
+                    executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
+                }
+            }
+        }
     }
     private val mediaGraphTransactions = MediaGraphTransaction(asi.sessionId)
     internal fun mediaGraphTransactionsSnapshot(): Map<String, MediaGraphTransaction.Record> =
@@ -529,7 +550,9 @@ internal class DualOutputEngine(
                     }
                 }
             }
-        )
+        ).also { record ->
+            asi.observeMediaTransaction(nowMs, record.id, record.groupId, record.state.name, record.reason)
+        }
     }
     private fun observeMediaGraphTransactions(nowMs: Long) {
         val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
@@ -547,7 +570,7 @@ internal class DualOutputEngine(
             val effect = asi.snapshot().bitrateOutputEffects[groupId]
             val codecConsistent = effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT
             val codecContradicted = effect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
-            mediaGraphTransactions.observeDownstream(
+            val updated = mediaGraphTransactions.observeDownstream(
                 groupId = groupId,
                 nowMs = nowMs,
                 nonTerminalDestinations = nonTerminal,
@@ -555,6 +578,9 @@ internal class DualOutputEngine(
                 codecConsistent = codecConsistent,
                 codecContradicted = codecContradicted
             )
+            if (updated != null && updated.state != record.state) {
+                asi.observeMediaTransaction(nowMs, updated.id, updated.groupId, updated.state.name, updated.reason)
+            }
         }
     }
     private var admittedEncoders: Map<String, String> = emptyMap()

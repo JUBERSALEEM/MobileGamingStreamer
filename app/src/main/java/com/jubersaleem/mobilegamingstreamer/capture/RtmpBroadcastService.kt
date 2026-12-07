@@ -1637,6 +1637,15 @@ class RtmpBroadcastService : Service() {
      * `startService` (null from the command receiver): with no session
      * the service stops itself instead of idling.
      */
+    internal fun executeVideoProfileTransaction(
+        groupId: String,
+        requestedProfile: DestinationProfile,
+        nowMs: Long = SystemClock.elapsedRealtime()
+    ): MediaGraphTransaction.Record? {
+        val engine = activeDualEngine ?: return null
+        return engine.executeVideoProfileTransaction(groupId, requestedProfile, nowMs)
+    }
+
     private fun updateScene(newConfig: String?, transitionExtra: String?, startId: Int?) {
         // Legacy pixel-scene intents must never replace the reference programme or consume another VD.
         if (display == null && activeDualEngine == null && startId != null) stopSelf(startId)
