@@ -8,7 +8,7 @@
 # Usage: run.sh [repo-dir]
 set -u
 HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO="${1:-/home/user/MobileGamingStreamer}"
+REPO="${1:-$HARNESS_DIR/../..}"
 cd "$REPO" || exit 2
 REPO="$(pwd -P)"
 
