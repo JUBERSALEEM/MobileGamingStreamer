@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * The debug layout preview must stay debug-only, must never claim a live
- * broadcast. Public metrics allow screenshots; expanded setup stays secure.
+ * broadcast. Both the public metrics and expanded controls allow screenshots.
  */
 class LayoutPreviewStructureTest {
 
@@ -75,11 +75,18 @@ class LayoutPreviewStructureTest {
     }
 
     @Test
-    fun publicMetricsAllowScreenshotsButExpandedSetupRemainsSecure() {
+    fun publicMetricsAndExpandedControlsAllowScreenshots() {
         val service = text("src/main/java/$pkgPath/overlay/FloatingControlService.kt")
         val flags = service.substringAfter("private fun dashboardWindowFlags()").substringBefore("private fun handleLayoutPreview")
         assertFalse(flags.contains("FLAG_SECURE"))
-        assertTrue(service.contains("createPanel(type, secureFlags or WindowManager.LayoutParams.FLAG_SECURE)"))
+        assertTrue(service.contains("createPanel(type, overlayFlags)"))
+        assertFalse(service.substringAfter("private fun createBubble()").substringBefore("private fun attachWindowDrag(").contains("FLAG_SECURE"))
+        val panel = service.substringAfter("private fun createPanel(").substringBefore("private fun sectionLabel(")
+        assertTrue(panel.contains("panelWindowFlags(flags), PixelFormat.TRANSLUCENT"))
+        assertTrue(panel.contains("attachOverlay(root, lp)"))
+        val dynamic = service.substringAfter("private fun panelWindowFlags(").substringBefore("private fun applyPanelLayout(")
+        assertFalse(dynamic.contains("FLAG_SECURE"))
+        assertTrue(dynamic.contains("FLAG_NOT_TOUCH_MODAL"))
         val bubble = service.substringAfter("private fun createBubble()").substringBefore("val icon =")
         assertFalse(bubble.contains("FLAG_SECURE"))
     }

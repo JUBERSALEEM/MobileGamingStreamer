@@ -387,7 +387,7 @@ class FloatingControlService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val secureFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        val overlayFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_mgs_clay_mark)
@@ -402,7 +402,7 @@ class FloatingControlService : Service() {
         // inverted horizontal dragging and made the right edge
         // unreachable. TOP|START makes the stored numbers the real
         // offsets, so drag maths and clamping agree with the window.
-        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, secureFlags, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, overlayFlags, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = dp(180)
@@ -427,11 +427,11 @@ class FloatingControlService : Service() {
         createDismissTarget(type)
         // N5: created once alongside the bubble/panel (visibility
         // toggles only — never duplicated, never stale).
-        if (compact == null) createCompact(type, secureFlags)
+        if (compact == null) createCompact(type, overlayFlags)
         // Layer-2 chat cards: their own window (created once with
         // the rest, shown only while cards are alive).
         if (chatCards == null) {
-            chatCards = OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)
+            chatCards = OverlayChatCardsController(this, wm, type, overlayFlags, clayPalette)
             chatCards?.start()
         }
         icon.setOnTouchListener(object : View.OnTouchListener {
@@ -509,7 +509,7 @@ class FloatingControlService : Service() {
                 return false
             }
         })
-        createPanel(type, secureFlags or WindowManager.LayoutParams.FLAG_SECURE)
+        createPanel(type, overlayFlags)
     }
 
     private fun attachWindowDrag(
@@ -1049,7 +1049,7 @@ class FloatingControlService : Service() {
     /**
      * N5 compact dashboard: status + outputs + bitrate triple + stop
      * + expand, in the same WindowManager popup architecture as the
-     * full panel (same service, same secure flags, same styling —
+     * full panel (same service, window policy and styling —
      * just a second visibility-toggled view, never a replacement).
      */
     /**
@@ -1197,8 +1197,8 @@ class FloatingControlService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
 
     /** Public icon/metrics are screenshot-visible, including during a real broadcast.
-     * Entire-display MediaProjection may capture them too. The expanded setup panel
-     * remains secure; never put credentials in the public metrics dashboard.
+     * Entire-display MediaProjection may capture the compact dashboard and expanded
+     * panel too, including chat and titles. Never put credentials in either window.
      */
     private fun dashboardWindowFlags(): Int =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -1954,8 +1954,7 @@ class FloatingControlService : Service() {
         /**
          * Debug builds only (see [isDebuggableBuild]). Shows the horizontal bar
          * as a layout preview with NO broadcast. It is never LIVE, shows no
-         * stream metrics, and drops FLAG_SECURE so the UI QA capture can see it.
-         * The real bar is unchanged and stays FLAG_SECURE. The service is not
+         * stream metrics. Like the real dashboard it is screenshot-visible. The service is not
          * exported; the UI QA driver starts it with `run-as <debug package>`,
          * which runs as the app's own uid.
          */

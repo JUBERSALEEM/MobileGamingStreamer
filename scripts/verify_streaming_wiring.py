@@ -16,6 +16,7 @@ SCRIPTS = (
     'test_media_lineage_fanout_wiring.py',
     'test_shared_media_evidence_wiring.py',
     'test_shared_audio_evidence_wiring.py',
+    'test_overlay_capture_wiring.py',
     'test_consolidated_streaming_wiring.py',
     'test_ci_streaming_contracts.py',
 )

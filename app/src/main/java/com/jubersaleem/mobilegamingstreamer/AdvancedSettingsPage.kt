@@ -118,8 +118,9 @@ fun AdvancedSettingsPage(
                 Text(
                     text = "Optional: allow Display over other apps. Streaming does not depend on " +
                         "this permission; the small control bubble appears after video is actually " +
-                        "being sent. The icon and metrics are visible in screenshots and may also " +
-                        "appear in Entire screen broadcasts. Hide the HUD for a clean capture.",
+                        "being sent. The dashboard and expanded panel, including chat and titles, " +
+                        "are visible in screenshots and may appear in Entire screen broadcasts. " +
+                        "Do not display private content while sharing your screen.",
                     color = p.muted,
                     fontSize = 11.compactSp,
                     lineHeight = 16.compactLineSp
