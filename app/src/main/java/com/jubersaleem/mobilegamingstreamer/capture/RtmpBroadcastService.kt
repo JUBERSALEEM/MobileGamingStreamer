@@ -1158,8 +1158,10 @@ class RtmpBroadcastService : Service() {
      * Neither these observations nor the video projection prove playback. */
     private fun sharedOutputStatus(base: OutputAggregate.OutputStatus, slot: Int): OutputAggregate.OutputStatus {
         val socketNow = System.nanoTime() / 1_000_000L
-        val delivery = display?.deliverySnapshot(slot)
-        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow))
+        val stream = display
+        val delivery = stream?.deliverySnapshot(slot)
+        val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
+        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow), localMatch)
         val audio = AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), delivery,
             SystemClock.elapsedRealtime(), socketNow)
         return CaptureOutputHealth.present(audio, captureState.phase)

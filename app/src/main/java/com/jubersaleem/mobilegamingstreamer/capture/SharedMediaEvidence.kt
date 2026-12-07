@@ -12,10 +12,13 @@ internal object SharedMediaEvidence {
     /** The legacy library does not expose a generation-fenced frame link. */
     fun recoveryClear(): Boolean = false
 
-    fun present(base: OutputAggregate.OutputStatus): OutputAggregate.OutputStatus {
+    fun present(base: OutputAggregate.OutputStatus,
+        localMatch: SharedCodecSocketLineage.Match? = null): OutputAggregate.OutputStatus {
         if (base.state != OutputAggregate.OutputState.LIVE &&
             base.state != OutputAggregate.OutputState.DEGRADED) return base
-        val detail = "Shared capture-to-socket video correlation unavailable; receiver playback unverified."
+        val detail = (if (localMatch == null) "Codec-to-socket frame correlation unavailable. "
+            else "Encoded frame matched a local destination write. ") +
+            "Shared capture-to-socket video correlation unavailable; receiver playback unverified."
         return base.copy(state = OutputAggregate.OutputState.DEGRADED,
             health = if (base.health == StreamHealth.DEGRADED || base.health == StreamHealth.STALLED)
                 base.health else StreamHealth.UNKNOWN,

@@ -54,6 +54,12 @@ class MultiRtmpStream(
     audioSource: AudioSource
 ) : StreamBase(context, videoSource, audioSource) {
 
+    private companion object {
+        val lineageOwners = java.util.concurrent.atomic.AtomicLong()
+    }
+    // This owner is never reused after stream stop, even if the library is restarted.
+    private val codecSocketLineage = SharedCodecSocketLineage(lineageOwners.incrementAndGet())
+
     private val keyframeListener = object : StreamClientListener {
         override fun onRequestKeyframe() {
             requestKeyframe()
@@ -111,6 +117,20 @@ class MultiRtmpStream(
         0 -> primaryClient.deliveryStats.readinessSnapshot()
         1 -> secondaryClient.deliveryStats.readinessSnapshot()
         else -> extraOutputs.getOrNull(slot - 2)?.client?.deliveryStats?.readinessSnapshot()
+    }
+
+    /** Exact local codec-to-write match only; upstream capture linkage is unknown.
+     * Reject a replacement or changed write observed during the snapshot/match. */
+    internal fun codecSocketMatch(slot: Int, snapshot: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot?,
+        nowSocketMs: Long): SharedCodecSocketLineage.Match? {
+        if (snapshot == null) return null
+        fun current() = deliveryReadinessSnapshot(slot)?.let {
+            it.generation == snapshot.generation && it.event == snapshot.event && it.failure == null &&
+                it.lastVideoMediaPtsUs == snapshot.lastVideoMediaPtsUs && it.lastVideoMediaMs == snapshot.lastVideoMediaMs
+        } == true
+        if (!current()) return null
+        val match = codecSocketLineage.match(slot, snapshot, nowSocketMs) ?: return null
+        return match.takeIf { current() }
     }
 
     /** Secondary output handle (telemetry + independent retry). */
@@ -297,6 +317,7 @@ class MultiRtmpStream(
     }
 
     override fun stopStreamImp() {
+        codecSocketLineage.retire()
         try {
             primaryClient.disconnect()
         } catch (_: Exception) {
@@ -359,6 +380,8 @@ class MultiRtmpStream(
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
         val sendAt = Probe.start()
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            // Capture before fanout: the transport copies this exact codec PTS.
+            codecSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
             encoderOutputCounter.record(info.size, info.presentationTimeUs)
             Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0

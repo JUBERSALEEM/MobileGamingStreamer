@@ -14,8 +14,10 @@ def body(start, end):
 class SharedAudioWiring(unittest.TestCase):
     def test_shared_per_destination_health_uses_same_socket_snapshot(self):
         helper = body('private fun sharedOutputStatus(', 'private fun extraOutputStatuses(')
-        self.assertIn('val delivery = display?.deliverySnapshot(slot)', helper)
-        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow))', helper)
+        self.assertIn('val stream = display', helper)
+        self.assertIn('val delivery = stream?.deliverySnapshot(slot)', helper)
+        self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
+        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow), localMatch)', helper)
         self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), delivery,', helper)
         self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', helper)
 

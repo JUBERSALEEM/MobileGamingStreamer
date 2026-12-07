@@ -21,6 +21,21 @@ class SharedMediaWiring(unittest.TestCase):
             self.assertIn('sharedOutputStatus(', body)
             self.assertIn(slot, body)
 
+    def test_codec_callback_and_each_current_socket_feed_the_local_match(self):
+        stream = (ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MultiRtmpStream.kt').read_text()
+        callback = stream.split('override fun getVideoDataImp(', 1)[1]
+        self.assertIn('info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0', callback)
+        self.assertLess(callback.index('codecSocketLineage.encoded(info.presentationTimeUs'), callback.index('primaryClient.sendVideo('))
+        self.assertIn('codecSocketLineage.retire()', stream.split('override fun stopStreamImp()', 1)[1].split('override fun ', 1)[0])
+        match = stream.split('internal fun codecSocketMatch(', 1)[1].split('fun getSecondaryStreamClient()', 1)[0]
+        self.assertIn('it.generation == snapshot.generation', match)
+        self.assertIn('it.lastVideoMediaPtsUs == snapshot.lastVideoMediaPtsUs', match)
+        self.assertIn('codecSocketLineage.match(slot, snapshot, nowSocketMs)', match)
+        self.assertIn('return match.takeIf { current() }', match)
+        helper = self.function('sharedOutputStatus(', 'extraOutputStatuses()')
+        self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
+        self.assertIn('localMatch)', helper)
+
     def test_automatic_and_manual_increases_are_constrained_at_execution(self):
         self.assertEqual(3, SERVICE.count('SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess('))
         governor = self.function('tickGovernor(', 'updateScene(')
