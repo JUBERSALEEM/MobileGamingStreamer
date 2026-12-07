@@ -61,7 +61,11 @@ data class DeviceEncoderEvidence(
     val codecListReadable: Boolean,
     val hardwareAvcEncoders: List<AvcEncoderFacts>,
     /** At least one codec could not be classified, so a missing candidate is not a refusal. */
-    val unclassifiedCodecs: Boolean = false
+    val unclassifiedCodecs: Boolean = false,
+    /** Surface-capable software H.264 encoders advertised by the platform as a fallback tier. */
+    val softwareAvcEncoders: List<AvcEncoderFacts> = emptyList(),
+    /** Optional real encoder-init verdicts keyed by "${width}x${height}@${fps}". */
+    val initResults: Map<String, CapabilityState> = emptyMap()
 ) {
     /** Best advertised instance count, or null when a possible encoder is unreadable. */
     fun advertisedInstanceCeiling(): Int? {
@@ -96,6 +100,28 @@ object CapabilityRules {
         }
         return if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
     }
+
+    /** Surface-capable software AVC fallback capability when hardware encoders decline a configuration. */
+    fun softwareFallback(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState {
+        if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
+        if (evidence.softwareAvcEncoders.isEmpty())
+            return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+        var anyMissing = evidence.unclassifiedCodecs
+        for (encoder in evidence.softwareAvcEncoders) {
+            val answer = try { encoder.sizeRate.supports(width, height, fps) } catch (_: RuntimeException) { null }
+            if (answer == true) return CapabilityState.SUPPORTED
+            if (answer == null) anyMissing = true
+        }
+        return if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+    }
+
+    /** Real encoder initialization verdict for [width]x[height]@[fps] if tested. */
+    fun initState(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState =
+        evidence.initResults["${width}x${height}@${fps}"] ?: CapabilityState.NOT_TESTED
+
+    /** Effective capability combining advertisement and any recorded real encoder init result. */
+    fun effective(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState =
+        effective(advertised(evidence, width, height, fps), initState(evidence, width, height, fps))
 
     /** Nullable routing adapter: false is reserved for complete negative evidence.
      * A positive is an advertisement only, not proof of simultaneous operation. */
@@ -298,12 +324,36 @@ private fun describe(rung: Rung, portrait: Boolean, kbps: Int): String {
 }
 
 /** OS-reported constraints, not a measured sustained workload or uplink capacity. */
-data class StartupPreflightConditions(val lowRamDevice: Boolean? = null, val lowMemory: Boolean? = null,
-    val thermalStatus: Int? = null) {
+data class StartupPreflightConditions(
+    val lowRamDevice: Boolean? = null,
+    val lowMemory: Boolean? = null,
+    val thermalStatus: Int? = null,
+    val availMemoryBytes: Long? = null,
+    val totalMemoryBytes: Long? = null,
+    val batteryPercent: Int? = null,
+    val batteryTempDeciC: Int? = null,
+    val powerSaveMode: Boolean? = null,
+    val estimatedUploadBps: Int? = null
+) {
     fun autoFrameRateLimitReason(): String? = when {
         lowMemory == true -> "Android reports low available memory"
         thermalStatus != null && thermalStatus in 3..6 -> "Android reports severe thermal pressure"
+        batteryTempDeciC != null && batteryTempDeciC >= 430 ->
+            "Android reports elevated battery temperature (${batteryTempDeciC / 10.0}°C)"
+        powerSaveMode == true -> "Android battery saver / power-save mode is active"
+        batteryPercent != null && batteryPercent in 1..15 ->
+            "Android reports low battery ($batteryPercent%)"
+        availMemoryBytes != null && totalMemoryBytes != null && totalMemoryBytes > 0L &&
+            availMemoryBytes * 100L / totalMemoryBytes < 12L ->
+            "Android reports critically low free RAM (<12%)"
         lowRamDevice == true -> "Android classifies this as a low-RAM device"
+        else -> null
+    }
+
+    fun autoResolutionCapQuality(): String? = when {
+        thermalStatus != null && thermalStatus in 4..6 -> "720p"
+        batteryTempDeciC != null && batteryTempDeciC >= 450 -> "720p"
+        lowMemory == true && batteryPercent != null && batteryPercent in 1..10 -> "720p"
         else -> null
     }
 }
@@ -317,7 +367,12 @@ object StreamingProfileSelector {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions = StartupPreflightConditions()
     ): StreamingSelectionReport {
-        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, conditions) }
+        val perDestConditions = if (mode == StreamingMode.AUTO && requests.size > 1 &&
+            conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
+        ) {
+            conditions.copy(estimatedUploadBps = (conditions.estimatedUploadBps / requests.size).coerceAtLeast(1))
+        } else conditions
+        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions) }
         fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
             rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
                 if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
@@ -330,7 +385,7 @@ object StreamingProfileSelector {
         // already match. The same result is used for review and real routing.
         val selections = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
             CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
-            commonAutomaticProfile(individual, evidence, conditions) ?: individual
+            commonAutomaticProfile(individual, evidence, perDestConditions) ?: individual
         else individual
         val groupCount = groups(selections).size
         val concurrency = CapabilityRules.concurrency(evidence, groupCount)
@@ -402,7 +457,10 @@ object StreamingProfileSelector {
 
         fun stateOf(rung: Rung): CapabilityState {
             val (w, h) = rung.dimensions(portrait)
-            return CapabilityRules.advertised(evidence, w, h, rung.fps)
+            val hw = CapabilityRules.effective(evidence, w, h, rung.fps)
+            return if (hw == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
+                CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
+            } else hw
         }
 
         fun blocked(reason: String): StreamingSelection = StreamingSelection(
@@ -425,9 +483,20 @@ object StreamingProfileSelector {
         }
 
         val limitReason = if (mode == StreamingMode.AUTO) conditions.autoFrameRateLimitReason() else null
+        val qualityCap = if (mode == StreamingMode.AUTO) conditions.autoResolutionCapQuality() else null
+        val uploadSafeKbps = if (mode == StreamingMode.AUTO) {
+            conditions.estimatedUploadBps?.takeIf { it > 0 }?.let { (it * 3L / 4_000L).toInt().coerceAtLeast(1) }
+        } else null
+        val effectiveCeilingKbps = when {
+            requested.videoBitrateKbps > 0 && uploadSafeKbps != null -> minOf(requested.videoBitrateKbps, uploadSafeKbps)
+            requested.videoBitrateKbps > 0 -> requested.videoBitrateKbps
+            uploadSafeKbps != null -> uploadSafeKbps
+            else -> 0
+        }
         val ladder = candidatesFor(mode, requestedRung).filter {
             (limitReason == null || it.fps <= 30) &&
-                (requested.videoBitrateKbps <= 0 || BitratePolicy.rangeFor(it.quality, it.fps).minBps / 1000 <= requested.videoBitrateKbps)
+                (qualityCap == null || DestinationProfileRules.QUALITIES.indexOf(it.quality) <= DestinationProfileRules.QUALITIES.indexOf(qualityCap)) &&
+                (effectiveCeilingKbps <= 0 || BitratePolicy.rangeFor(it.quality, it.fps).minBps / 1000 <= effectiveCeilingKbps)
         }
         if (ladder.isEmpty()) return blocked("The saved bitrate ceiling is below the minimum for every available output profile. Increase the ceiling or choose Custom settings.")
         val states = ladder.map { it to stateOf(it) }
@@ -439,7 +508,7 @@ object StreamingProfileSelector {
                     "for $label."
             )
         val (rung, state) = chosen
-        val kbps = bitrateKbps(mode, rung, requested.videoBitrateKbps)
+        val kbps = bitrateKbps(mode, rung, effectiveCeilingKbps)
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
         val topState = states.firstOrNull()?.second ?: CapabilityState.UNKNOWN
         return StreamingSelection(
@@ -451,10 +520,13 @@ object StreamingProfileSelector {
             requestedText = requestedText,
             selectedText = describe(rung, portrait, kbps),
             state = state,
-            reason = if (limitReason != null && requestedRung.fps > 30) {
+            reason = if (limitReason != null && (requestedRung.fps > 30 || (qualityCap != null && rung.quality != requestedRung.quality))) {
                 "$limitReason; Auto starts at no more than 30 fps. " +
                     "Selected ${rung.nickname()} (${if (state == CapabilityState.SUPPORTED) "advertised" else "unverified"}); " +
                     "your saved ${requestedRung.nickname()} is unchanged. Sustainable performance and network capacity are not yet measured."
+            } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
+                "Smart Auto applied a 75% upload safety margin ($uploadSafeKbps kbps ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
+                    "Your saved ${requestedRung.nickname()} is unchanged."
             } else reasonFor(mode, requestedRung, rung, state, topState)
         )
     }

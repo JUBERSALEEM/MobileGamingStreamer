@@ -461,4 +461,37 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(60, customSelected.selections[0].selected!!.fps)
         assertEquals(60, customSelected.selections[1].selected!!.fps)
     }
+
+    @Test fun experienceDrivenStartupStepsDownResolutionAt30FpsWhen30FpsHasPressureAndLowerQualityHasLocalWindow() {
+        val req30 = StreamRequest("a", "First", DestinationProfile(quality = "1080p", fps = 30))
+        val req720 = StreamRequest("a", "First", DestinationProfile(quality = "720p", fps = 30))
+        val sel1080 = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device)
+        val sel720 = StreamingProfileSelector.selectAll(listOf(req720), StreamingMode.AUTO, device)
+        val nowWall = 3_000_000L
+        val records = listOf(
+            AdaptiveWorkloadLearning.Record(
+                key(sel1080.selections)!!,
+                AdaptiveWorkloadLearning.Observation.PRESSURE,
+                nowWall - 1_000L,
+                setOf(AdaptiveWorkloadLearning.groupDigest("shared"))
+            ),
+            AdaptiveWorkloadLearning.Record(
+                key(sel720.selections)!!,
+                AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
+                nowWall - 2_000L
+            )
+        )
+        val autoSelected = ExperienceDrivenStartup.select(
+            listOf(req30),
+            StreamingMode.AUTO,
+            device,
+            StartupPreflightConditions(),
+            records,
+            nowWall,
+            ::keyDefault
+        )
+        assertEquals("720p", autoSelected.selections.single().selected!!.quality)
+        assertEquals(30, autoSelected.selections.single().selected!!.fps)
+        assertEquals("1080p", autoSelected.selections.single().requested.quality)
+    }
 }

@@ -19,6 +19,7 @@ object EncoderEvidenceReader {
             return DeviceEncoderEvidence(codecListReadable = false, hardwareAvcEncoders = emptyList())
         }
         val encoders = mutableListOf<AvcEncoderFacts>()
+        val softwareEncoders = mutableListOf<AvcEncoderFacts>()
         var unclassified = false
         for (info in infos) {
             when (isHardwareSurfaceAvcEncoder(info)) {
@@ -30,17 +31,39 @@ object EncoderEvidenceReader {
                     )
                 } catch (_: Exception) { unclassified = true }
                 null -> unclassified = true
-                false -> Unit
+                false -> if (isSoftwareSurfaceAvcEncoder(info) == true) {
+                    try {
+                        softwareEncoders += AvcEncoderFacts(
+                            name = info.name,
+                            sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
+                            maxInstances = maxInstances(info)
+                        )
+                    } catch (_: Exception) { unclassified = true }
+                }
             }
         }
-        return DeviceEncoderEvidence(codecListReadable = true, hardwareAvcEncoders = encoders,
-            unclassifiedCodecs = unclassified)
+        return DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = encoders,
+            unclassifiedCodecs = unclassified,
+            softwareAvcEncoders = softwareEncoders
+        )
     }
 
     /** A failed codec query cannot establish that this codec is ineligible. */
     private fun isHardwareSurfaceAvcEncoder(info: MediaCodecInfo): Boolean? = try {
         info.isEncoder &&
             info.isHardwareAccelerated &&
+            info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } &&
+            info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun isSoftwareSurfaceAvcEncoder(info: MediaCodecInfo): Boolean? = try {
+        info.isEncoder &&
+            !info.isHardwareAccelerated &&
             info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } &&
             info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)

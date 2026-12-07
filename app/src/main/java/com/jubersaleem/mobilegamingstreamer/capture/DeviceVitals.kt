@@ -52,10 +52,26 @@ object DeviceVitals {
     fun readStartupConditions(context: Context): StartupPreflightConditions {
         val manager = try { context.getSystemService(ActivityManager::class.java) } catch (_: RuntimeException) { null }
         val lowRam = try { manager?.isLowRamDevice } catch (_: RuntimeException) { null }
-        val lowMemory = try { manager?.let { service ->
-            ActivityManager.MemoryInfo().also { service.getMemoryInfo(it) }.lowMemory
-        } } catch (_: RuntimeException) { null }
-        return StartupPreflightConditions(lowRam, lowMemory, readThermal(context))
+        val memInfo = try {
+            manager?.let { service ->
+                ActivityManager.MemoryInfo().also { service.getMemoryInfo(it) }
+            }
+        } catch (_: RuntimeException) { null }
+        val battery = readBattery(context)
+        val powerSave = try {
+            val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            power?.isPowerSaveMode
+        } catch (_: Exception) { null }
+        return StartupPreflightConditions(
+            lowRamDevice = lowRam,
+            lowMemory = memInfo?.lowMemory,
+            thermalStatus = readThermal(context),
+            availMemoryBytes = memInfo?.availMem,
+            totalMemoryBytes = memInfo?.totalMem,
+            batteryPercent = battery.first,
+            batteryTempDeciC = battery.second,
+            powerSaveMode = powerSave
+        )
     }
 
     fun readMemory(context: Context): Triple<Long?, Long?, Long?> {

@@ -664,4 +664,50 @@ class StreamingProfileSelectorTest {
             assertEquals(mode, StreamingModeCodec.decode(StreamingModeCodec.encode(mode)))
         }
     }
+
+    @Test
+    fun autoApplies75PercentUploadSafetyMarginAndPowerSaveOrBatteryTempConstraints() {
+        val original = profile("1080p", 60)
+        val evidence = device(encoder(budget(px2k, 60)))
+
+        // 4_000_000 bps upload -> 75% safe margin = 3_000 kbps -> steps down to 720p60 at 3_000 kbps
+        val uploadLimited = StreamingProfileSelector.selectAll(
+            listOf(StreamRequest("a", "A", original)),
+            StreamingMode.AUTO,
+            evidence,
+            StartupPreflightConditions(estimatedUploadBps = 4_000_000)
+        ).selections.single()
+        assertEquals("720p", uploadLimited.selected!!.quality)
+        assertEquals(60, uploadLimited.selected.fps)
+        assertEquals(3_000, uploadLimited.selected.videoBitrateKbps)
+        assertTrue(uploadLimited.reason.contains("75% upload safety margin"))
+
+        // Critical battery temp >= 45.0°C (455 deci-C) caps AUTO at 720p30
+        val hotBattery = StreamingProfileSelector.selectAll(
+            listOf(StreamRequest("a", "A", original)),
+            StreamingMode.AUTO,
+            evidence,
+            StartupPreflightConditions(batteryTempDeciC = 455)
+        ).selections.single()
+        assertEquals("720p", hotBattery.selected!!.quality)
+        assertEquals(30, hotBattery.selected!!.fps)
+
+        // Real encoder init failure overrides optimistic advertisement, and software fallback rescues AUTO
+        val withFailedInitAndSoftwareFallback = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(encoder(budget(px1080, 60))),
+            softwareAvcEncoders = listOf(AvcEncoderFacts("c2.android.avc.encoder", budget(1280 * 720, 30), 2)),
+            initResults = mapOf(
+                "1920x1080@60" to CapabilityState.UNSUPPORTED,
+                "1920x1080@30" to CapabilityState.UNSUPPORTED,
+                "1280x720@60" to CapabilityState.UNSUPPORTED,
+                "1280x720@30" to CapabilityState.UNSUPPORTED
+            )
+        )
+        val softwareRescued = StreamingProfileSelector.selectOne(
+            "a", "A", original, StreamingMode.AUTO, withFailedInitAndSoftwareFallback
+        )
+        assertEquals("720p", softwareRescued.selected!!.quality)
+        assertEquals(30, softwareRescued.selected!!.fps)
+    }
 }
