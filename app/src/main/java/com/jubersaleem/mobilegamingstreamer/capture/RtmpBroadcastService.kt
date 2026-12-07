@@ -1236,7 +1236,7 @@ class RtmpBroadcastService : Service() {
         val requiredSlots = members()?.map { it.id }?.toSet().orEmpty()
         if (requiredSlots.isNotEmpty() && captureState.awaitingDownstreamProof) {
             val nextCaptureState = CaptureSessionPolicy.onDownstreamMediaVerified(captureState, verifiedSlots, requiredSlots)
-            if (!nextCaptureState.awaitingDownstreamProof && nextCaptureState.phase == CaptureSessionPolicy.Phase.CAPTURING) {
+            if (!nextCaptureState.awaitingDownstreamProof && nextCaptureState.phase == CapturePhase.ACTIVE) {
                 recordDiagnostic("DOWNSTREAM_RECOVERY_VERIFIED", "generation=${nextCaptureState.captureGeneration} destinations=${verifiedSlots.size}/${requiredSlots.size}")
             }
             captureState = nextCaptureState
@@ -3399,7 +3399,7 @@ class RtmpBroadcastService : Service() {
         }
         if (requiredIds.isNotEmpty() && captureState.awaitingDownstreamProof) {
             val nextCaptureState = CaptureSessionPolicy.onDownstreamMediaVerified(captureState, verifiedIds, requiredIds)
-            if (!nextCaptureState.awaitingDownstreamProof && nextCaptureState.phase == CaptureSessionPolicy.Phase.CAPTURING) {
+            if (!nextCaptureState.awaitingDownstreamProof && nextCaptureState.phase == CapturePhase.ACTIVE) {
                 recordDiagnostic("DOWNSTREAM_RECOVERY_VERIFIED", "generation=${nextCaptureState.captureGeneration} destinations=${verifiedIds.size}/${requiredIds.size}")
             }
             captureState = nextCaptureState

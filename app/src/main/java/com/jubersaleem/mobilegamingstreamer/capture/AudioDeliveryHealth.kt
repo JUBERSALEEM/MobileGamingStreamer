@@ -14,20 +14,22 @@ internal object AudioDeliveryHealth {
         if (!required || base.state !in setOf(OutputAggregate.OutputState.LIVE, OutputAggregate.OutputState.DEGRADED)) return base
         val fresh = evidence != null && evidence.sourceGeneration > 0 && evidence.atElapsedMs >= 0 &&
             nowElapsedMs >= evidence.atElapsedMs && nowElapsedMs - evidence.atElapsedMs <= 5_000
+        val lastAudioMediaPtsUs = stats?.lastAudioMediaPtsUs
+        val lastAudioMediaMs = stats?.lastAudioMediaMs
         val problem = when {
             !fresh -> "Audio input and AAC observations unavailable or stale"
             evidence?.capture == AudioCaptureProgress.State.STALLED -> "Audio input stalled"
             evidence?.encoded == AudioEncodedProgress.State.STALLED -> "AAC encoder stalled"
             evidence?.capture != AudioCaptureProgress.State.LOCAL_PROGRESS -> "Audio input progress unverified"
             evidence.encoded != AudioEncodedProgress.State.LOCAL_PROGRESS -> "AAC encoder progress unverified"
-            stats?.lastAudioMediaPtsUs == null || stats.lastAudioMediaMs == null -> "Destination AAC socket writes not observed"
-            nowSocketMs < stats.lastAudioMediaMs || nowSocketMs - stats.lastAudioMediaMs >= 10_000 -> "Destination AAC socket writes stale or inconsistent"
+            stats == null || lastAudioMediaPtsUs == null || lastAudioMediaMs == null -> "Destination AAC socket writes not observed"
+            nowSocketMs < lastAudioMediaMs || nowSocketMs - lastAudioMediaMs >= 10_000 -> "Destination AAC socket writes stale or inconsistent"
             codecMatch == null || destinationSlot < 0 || codecMatch.destinationSlot != destinationSlot ||
                 evidence.sourceBoundAtSocketMs < 0 || evidence.sourceBoundAtSocketMs > nowSocketMs ||
                 codecMatch.encodedAtMs <= evidence.sourceBoundAtSocketMs ||
                 codecMatch.media != SharedCodecSocketLineage.Media.AUDIO || codecMatch.encoderOwnerId <= 0 ||
-                codecMatch.senderGeneration != stats.generation || codecMatch.codecPtsUs != stats.lastAudioMediaPtsUs ||
-                codecMatch.socketWriteAtMs != stats.lastAudioMediaMs || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||
+                codecMatch.senderGeneration != stats.generation || codecMatch.codecPtsUs != lastAudioMediaPtsUs ||
+                codecMatch.socketWriteAtMs != lastAudioMediaMs || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||
                 stats.failure != null || codecMatch.encodedAtMs <= stats.eventMs ||
                 codecMatch.encodedAtMs > codecMatch.socketWriteAtMs || nowSocketMs < codecMatch.encodedAtMs ||
                 nowSocketMs - codecMatch.encodedAtMs >= 10_000 -> "AAC codec-to-destination correlation unavailable"

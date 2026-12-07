@@ -321,7 +321,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = {
                             val checkedAt = android.os.SystemClock.elapsedRealtime()
                             val increasing = (evaluation.plan.groups["shared"]?.commandedFps ?: appliedFps) > appliedFps
-                            active && session === this && hasFrame &&
+                            active && session === this@Session && hasFrame &&
                                 health.state == com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.RUNNING &&
                                 (!increasing || com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(
                                     destinationMediaReady?.invoke(checkedAt) == true))
