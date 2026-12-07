@@ -868,7 +868,7 @@ class RtmpBroadcastService : Service() {
                             val checkedAt = SystemClock.elapsedRealtime()
                             display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous &&
                                 (!increasing || asi.sharedTransportClearForIncrease(checkedAt,
-                                    SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations())))
+                                    SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations()))))
                         }) { target -> applyEncoderBitrate(target, manual = true) }
                 } == true
                 if (!submitted) {
@@ -1149,7 +1149,7 @@ class RtmpBroadcastService : Service() {
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                CaptureOutputHealth.present(DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000), captureState.phase)
+                CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000)), captureState.phase)
             } catch (_: Exception) {
                 OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
             }
@@ -1181,14 +1181,14 @@ class RtmpBroadcastService : Service() {
                 "retry ${recoveryDriver.state.attemptsUsed + 1} of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
             else -> ""
         }
-        return CaptureOutputHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = primaryLabel,
             state = state,
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000), captureState.phase)
+        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000)), captureState.phase)
     }
 
     private fun secondaryOutputStatus(): OutputAggregate.OutputStatus {
@@ -1209,14 +1209,14 @@ class RtmpBroadcastService : Service() {
                 state == OutputAggregate.OutputState.CONNECTING -> secondaryDetail
             else -> ""
         }
-        return CaptureOutputHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = secondaryLabel,
             state = state,
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000), captureState.phase)
+        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000)), captureState.phase)
     }
 
     /**
@@ -1465,7 +1465,7 @@ class RtmpBroadcastService : Service() {
         // healthy common path from the primary alone; stale/connecting/reconnecting
         // destinations block increases, while confirmed pressure is retained locally.
         val destinations = sharedNetworkDestinations()
-        val sharedHealth = SharedNetworkHealth.assess(nowMs, destinations)
+        val sharedHealth = SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(nowMs, destinations))
         // Diagnose a pressured output with its own measured socket window, not
         // the unrelated primary's bytes. Recovery needs every active output's
         // fresh rate and remains subject to the shared-health gate.
@@ -1489,7 +1489,7 @@ class RtmpBroadcastService : Service() {
             val submitted = commandId?.let { id ->
                 asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
                     validate = {
-                        val latest = SharedNetworkHealth.assess(SystemClock.elapsedRealtime(), sharedNetworkDestinations())
+                        val latest = SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(SystemClock.elapsedRealtime(), sharedNetworkDestinations()))
                         display === stream && !stopping && !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
                             appliedBitrateBps == previous && requestedBitrateBps == requested && abrEnabled &&
                             latest.memberSlots == sharedHealth.memberSlots &&

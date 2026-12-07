@@ -280,7 +280,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
                                 sharesNetworkEncoder = true, hasMailbox = false,
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
-                                recoveryEvidenceClear = measured.recoveryClear && timestamp?.recoveryClear == true,
+                                // Local cadence alone cannot prove which captured frame reached the shared socket.
+                                recoveryEvidenceClear = measured.recoveryClear && timestamp?.recoveryClear == true &&
+                                    com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(),
                                 localEvidence = if (timestamp?.recoveryClear == true) measured.state else com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.State.UNKNOWN,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
                                 captureWidth = captureWidth, captureHeight = captureHeight,

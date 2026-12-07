@@ -277,4 +277,42 @@ class SharedSocketAdaptationTest {
         assertFalse(asi.isBitrateTargetUncertain("shared"))
     }
 
+    @Test fun uncorrelatedSharedMediaRetainsSafeDownshiftOnFreshCommonPressure() {
+        val asi = AsiCoordinator()
+        var calls = 0
+        for (n in 1..6) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+            val health = SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(now, listOf(
+                SharedNetworkHealth.Destination(0, true, StreamHealth.DEGRADED, now, true, 1_000_000.0, 1, 1))))
+            val sample = SustainableAbrPolicy.Sample(now, 0, 8_000_000, 8_000_000, 4_000_000,
+                true, health.freshQueuePressure, health.pressuredWriteBps, health.pressuredSlot)
+            val command = asi.evaluateNetwork(sample, "1080p", 30, true, health).plan.bitrate?.commandId
+            command?.let { assertTrue(asi.executeBitrate(now, "shared", it,
+                validate = { health.allFreshQueuePressure }) { calls++; true }) }
+        }
+        assertEquals(1, calls)
+    }
+
+    @Test fun uncorrelatedSharedMediaRejectsManualIncreaseEvenAfterEarlierClearNetworkSample() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(0, 0, 0, .2f, 0)
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        val transport = SharedNetworkHealth.assess(1, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 1, false, 8_000_000.0, 1, 1)))
+        asi.evaluateNetwork(SustainableAbrPolicy.Sample(1, 0, 4_000_000, 8_000_000,
+            2_000_000, true, false, 8_000_000.0, 0), "720p", 30, true, transport)
+        assertTrue(asi.sharedTransportClearForIncrease(2, transport))
+        val plan = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest(
+            "shared", 6_000_000, 4_000_000, true))).manualBitrates.getValue("shared")
+        var calls = 0
+        assertFalse(asi.executeBitrate(2, "shared", checkNotNull(plan.commandId),
+            validate = { asi.sharedTransportClearForIncrease(2, SharedMediaEvidence.constrainIncrease(transport)) }) {
+                calls++; true
+            })
+        assertEquals(0, calls)
+        assertFalse(asi.isBitrateTargetUncertain("shared"))
+    }
+
 }

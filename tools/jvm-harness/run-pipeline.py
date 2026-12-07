@@ -26,8 +26,8 @@ main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostic
 tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt']
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpochTest.kt']
-main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', base/'DeliveryHealth.kt', base/'OutputAggregate.kt', base/'StreamHealthState.kt', base/'VideoFrameLineage.kt', base/'VideoLineageHealth.kt', base/'AudioDestinationFanout.kt', base/'AudioDeliveryHealth.kt', base/'AudioCaptureProgress.kt', base/'AudioEncodedProgress.kt']
-tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb/'DeliveryHealthTest.kt', tb/'VideoFrameLineageTest.kt', tb/'AudioDestinationFanoutTest.kt', tb/'AudioDeliveryHealthTest.kt']
+main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', base/'DeliveryHealth.kt', base/'OutputAggregate.kt', base/'StreamHealthState.kt', base/'VideoFrameLineage.kt', base/'VideoLineageHealth.kt', base/'AudioDestinationFanout.kt', base/'AudioDeliveryHealth.kt', base/'AudioCaptureProgress.kt', base/'AudioEncodedProgress.kt', base/'EncoderOutputEvidence.kt', base/'SharedNetworkHealth.kt', base/'SharedMediaEvidence.kt']
+tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb/'DeliveryHealthTest.kt', tb/'VideoFrameLineageTest.kt', tb/'AudioDestinationFanoutTest.kt', tb/'AudioDeliveryHealthTest.kt', tb/'SharedMediaEvidenceTest.kt']
 imports='\n'.join('import org.junit.Assert.'+x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail'])
 copies=[]
 for t in tests:
