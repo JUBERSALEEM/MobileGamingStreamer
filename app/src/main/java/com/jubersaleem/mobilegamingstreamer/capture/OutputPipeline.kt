@@ -208,24 +208,25 @@ class OutputPipeline(
      * must not combine independently sampled snapshots across a reconnect. */
     internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long):
         Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
-        val (ownerGeneration, client) = synchronized(transportLock) {
-            if (closed || suspended) return null
-            generation to activeClient
-        }
-        val stats = client.deliveryStats.snapshot()
-        val match = lineage().match(captureGeneration, stats, nowMs, ownerGeneration,
-            encoderParent?.id ?: id, id)
-        return synchronized(transportLock) {
-            val latest = client.deliveryStats.readinessSnapshot()
-            if (closed || suspended || generation != ownerGeneration || activeClient !== client ||
-                latest.generation != stats.generation || latest.event != stats.event ||
-                latest.eventMs != stats.eventMs || latest.failure != stats.failure || latest.failureMs != stats.failureMs)
-                null
-            else stats to match?.takeIf {
-                latest.lastVideoMediaPtsUs == stats.lastVideoMediaPtsUs &&
-                    latest.lastVideoMediaMs == stats.lastVideoMediaMs
-            }
-        }
+        return TransportSnapshotFence.captureCorrelated(
+            owner = { synchronized(transportLock) {
+                if (closed || suspended) null else generation to activeClient
+            } },
+            read = { it.deliveryStats.snapshot() },
+            correlate = { ownerGeneration, stats -> lineage().match(captureGeneration, stats, nowMs,
+                ownerGeneration, encoderParent?.id ?: id, id) },
+            current = { ownerGeneration, client, stats -> synchronized(transportLock) {
+                val latest = client.deliveryStats.readinessSnapshot()
+                when {
+                    closed || suspended || generation != ownerGeneration || activeClient !== client ||
+                        latest.generation != stats.generation || latest.event != stats.event ||
+                        latest.eventMs != stats.eventMs || latest.failure != stats.failure ||
+                        latest.failureMs != stats.failureMs -> TransportSnapshotFence.CorrelationCheck.INVALID
+                    latest.lastVideoMediaPtsUs != stats.lastVideoMediaPtsUs ||
+                        latest.lastVideoMediaMs != stats.lastVideoMediaMs -> TransportSnapshotFence.CorrelationCheck.MEDIA_CHANGED
+                    else -> TransportSnapshotFence.CorrelationCheck.CURRENT
+                }
+            } })
     }
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot =
         encoderParent?.encodedOutputSnapshot() ?: encoderOutputCounter.snapshot()
