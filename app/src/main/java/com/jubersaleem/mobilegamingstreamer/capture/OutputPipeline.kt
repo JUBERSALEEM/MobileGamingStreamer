@@ -193,7 +193,8 @@ class OutputPipeline(
             generation to activeClient
         }
         val stats = client.deliveryStats.readinessSnapshot()
-        val match = lineage().match(captureGeneration, stats, nowMs) ?: return null
+        val match = lineage().match(captureGeneration, stats, nowMs, ownerGeneration,
+            encoderParent?.id ?: id, id) ?: return null
         return synchronized(transportLock) {
             if (!closed && !suspended && generation == ownerGeneration && activeClient === client &&
                 client.deliveryStats.isCurrent(stats.generation)) match else null

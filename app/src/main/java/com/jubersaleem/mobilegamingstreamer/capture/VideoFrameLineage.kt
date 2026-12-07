@@ -8,9 +8,10 @@ import com.pedro.rtmp.rtmp.DeliveryStats
  * Callbacks may arrive in any order (codec output can race the EGL swap return). */
 internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 4096) {
     init { require(sessionId > 0 && capacity in 16..8192) }
-    data class Match(val sessionId: Long, val captureGeneration: Long, val captureSequence: Long?,
+    data class Match(val sessionId: Long, val encoderGroupId: String, val destinationId: String,
+        val captureGeneration: Long, val captureSequence: Long?,
         val producerTimestampNs: Long?, val codecPtsUs: Long, val transportGeneration: Long,
-        val socketWriteAtMs: Long)
+        val senderGeneration: Long, val socketWriteAtMs: Long)
     private val keys = LongArray(capacity) { -1L }
     private val generation = LongArray(capacity)
     private val sequence = LongArray(capacity)
@@ -58,15 +59,17 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         if (keys[i] != ptsUs || stage[i] and AMBIGUOUS != 0) return
         stage[i] = if (stage[i] and ENCODED != 0) AMBIGUOUS else stage[i] or ENCODED
     }
-    @Synchronized fun match(captureGeneration: Long, stats: DeliveryStats.Snapshot?, nowMs: Long): Match? {
-        if (stats == null || stats.failure != null || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED) return null
+    @Synchronized fun match(captureGeneration: Long, stats: DeliveryStats.Snapshot?, nowMs: Long,
+        ownerGeneration: Long, encoderGroupId: String, destinationId: String): Match? {
+        if (ownerGeneration <= 0 || encoderGroupId.isBlank() || destinationId.isBlank() || stats == null ||
+            stats.failure != null || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED) return null
         val pts = stats.lastVideoMediaPtsUs ?: return null
         val at = stats.lastVideoMediaMs ?: return null
         if (pts < 0 || nowMs < at || nowMs - at >= 10_000) return null
         val i = slot(pts)
         if (keys[i] != pts || generation[i] != captureGeneration || stage[i] != COMPLETE) return null
-        return Match(sessionId, captureGeneration, sequence[i].takeIf { it > 0 },
-            producer[i].takeIf { it >= 0 }, pts, stats.generation, at)
+        return Match(sessionId, encoderGroupId, destinationId, captureGeneration, sequence[i].takeIf { it > 0 },
+            producer[i].takeIf { it >= 0 }, pts, ownerGeneration, stats.generation, at)
     }
     private companion object {
         const val OFFERED = 1

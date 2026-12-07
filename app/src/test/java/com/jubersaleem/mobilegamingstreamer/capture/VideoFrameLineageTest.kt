@@ -14,15 +14,15 @@ class VideoFrameLineageTest {
         tracker.rendered(12_345_000, true)
         tracker.encoded(12_345) // codec callback may race swap completion
         successfulPacketWrite(stats, true, generation = stats.generation(), mediaPtsUs = 12_345) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), now))
+        assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a"))
         tracker.presented(12_345_000)
-        val match = tracker.match(1, stats.snapshot(), now)!!
+        val match = tracker.match(1, stats.snapshot(), now, 17, "group", "a")!!
         assertEquals(12L, match.sessionId); assertEquals(42L, match.captureSequence)
-        assertEquals(99_000L, match.producerTimestampNs); assertEquals(stats.generation(), match.transportGeneration)
-        assertNull(tracker.match(2, stats.snapshot(), now))
-        now += 10_000; assertNull(tracker.match(1, stats.snapshot(), now))
+        assertEquals(99_000L, match.producerTimestampNs); assertEquals(17L, match.transportGeneration); assertEquals(stats.generation(), match.senderGeneration)
+        assertNull(tracker.match(2, stats.snapshot(), now, 17, "group", "a"))
+        now += 10_000; assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a"))
         stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-        assertNull(tracker.match(1, stats.snapshot(), now))
+        assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a"))
     }
     @Test fun sharedCodecTracksEachDestinationAndReconnectIndependently() {
         val tracker = VideoFrameLineage(22)
@@ -31,13 +31,15 @@ class VideoFrameLineageTest {
         tracker.offer(2_000_000, 1, 1, 123); tracker.rendered(2_000_000, true)
         tracker.presented(2_000_000); tracker.encoded(2000)
         successfulPacketWrite(a, true, mediaPtsUs = 2000) { 20 }
-        assertNotNull(tracker.match(1, a.snapshot(), 1000))
-        assertNull(tracker.match(1, b.snapshot(), 1000))
+        assertNotNull(tracker.match(1, a.snapshot(), 1000, 17, "group", "a"))
+        assertNull(tracker.match(1, b.snapshot(), 1000, 17, "group", "a"))
         successfulPacketWrite(b, true, mediaPtsUs = 2000) { 20 }
-        assertNotNull(tracker.match(1, b.snapshot(), 1000))
+        val sibling = tracker.match(1, b.snapshot(), 1000, 18, "group", "b")!!
+        assertEquals(18L, sibling.transportGeneration); assertEquals("group", sibling.encoderGroupId); assertEquals("b", sibling.destinationId)
+        assertEquals(a.generation(), sibling.senderGeneration) // separate clients may reuse this number
         a.reset(); a.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-        assertNull(tracker.match(1, a.snapshot(), 1000))
-        assertNotNull(tracker.match(1, b.snapshot(), 1000))
+        assertNull(tracker.match(1, a.snapshot(), 1000, 17, "group", "a"))
+        assertNotNull(tracker.match(1, b.snapshot(), 1000, 17, "group", "a"))
     }
     @Test fun failedOrConfigSocketWriteCannotStandInForMedia() {
         val stats = DeliveryStats { 1000L }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
@@ -45,9 +47,9 @@ class VideoFrameLineageTest {
         tracker.offer(9_000_000, 1, 1, 5); tracker.rendered(9_000_000, true)
         tracker.presented(9_000_000); tracker.encoded(9000)
         successfulPacketWrite(stats, true, config = true, mediaPtsUs = 9000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
         try { successfulPacketWrite(stats, true, mediaPtsUs = 9000) { error("write failed") } } catch (_: Exception) { }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
         assertEquals(null, stats.snapshot().lastVideoMediaPtsUs)
     }
     @Test fun screenNotSampledHasNoCaptureIdentityAndUnknownCaptureNeverProvesScreen() {
@@ -56,11 +58,11 @@ class VideoFrameLineageTest {
         tracker.offer(1_000_000, 1, 0, -1); tracker.rendered(1_000_000, false)
         tracker.presented(1_000_000); tracker.encoded(1000)
         successfulPacketWrite(stats, true, mediaPtsUs = 1000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000)!!.captureSequence)
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a")!!.captureSequence)
         tracker.offer(2_000_000, 1, 0, -1); tracker.rendered(2_000_000, true)
         tracker.presented(2_000_000); tracker.encoded(2000)
         successfulPacketWrite(stats, true, mediaPtsUs = 2000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
     }
     @Test fun collisionDuplicateStaleAndOutOfOrderEvidenceNeverCreateMatches() {
         val stats = DeliveryStats { 1000L }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
@@ -68,16 +70,16 @@ class VideoFrameLineageTest {
         tracker.offer(3_000_000, 1, 1, 1); tracker.rendered(3_000_000, true)
         tracker.presented(3_000_000); tracker.encoded(3000); tracker.encoded(3000)
         successfulPacketWrite(stats, true, mediaPtsUs = 3000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
         tracker.offer(4_000_000, 1, 2, 2); tracker.rendered(4_000_000, true)
         tracker.presented(4_000_000); tracker.encoded(4000)
         assertFalse(tracker.offer(4_000_999, 1, 3, 3))
         successfulPacketWrite(stats, true, mediaPtsUs = 4000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
         tracker.offer(5_000_000, 1, 4, 4); tracker.cancel(5_000_000)
         tracker.rendered(5_000_000, true); tracker.presented(5_000_000); tracker.encoded(5000)
         successfulPacketWrite(stats, true, mediaPtsUs = 5000) { 100 }
-        assertNull(tracker.match(1, stats.snapshot(), 1000))
+        assertNull(tracker.match(1, stats.snapshot(), 1000, 17, "group", "a"))
     }
     @Test fun unknownCorrelationDoesNotHideFailureOrStopSession() {
         val base = OutputAggregate.OutputStatus("A", OutputAggregate.OutputState.LIVE)
