@@ -593,9 +593,11 @@ internal class DualOutputEngine(
             val postSwitchWindow = snap.observedCodecOutput[groupId]?.let { it.startMs >= switchedAt && it.frames > 0 } == true
             val formatVerified = outputs[groupId]?.hasVerifiedVideoFormat(expectedEncoderGen,
                 record.requestedSpec.width, record.requestedSpec.height) == true
-            val codecConsistent = postSwitchWindow && formatVerified &&
-                (effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT)
-            val codecContradicted = effect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
+            val codecConsistent = ProfileOutputQualification.isConsistent(
+                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps,
+                postSwitchWindow, formatVerified, effect)
+            val codecContradicted = ProfileOutputQualification.isContradicted(
+                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, effect)
             val updated = mediaGraphTransactions.observeDownstream(
                 groupId = groupId,
                 nowMs = nowMs,

@@ -16,6 +16,27 @@ class AsiCoordinatorTest {
         pressure: Boolean = false) = AsiCoordinator.NetworkInput(valid, action, 8_000_000, 4_000_000,
         proposed, "policy recommendation", pressure, healthy = action == AsiCoordinator.BitrateAction.UP)
 
+    @Test fun profileSwitchRequiresNewSustainedOutputInsteadOfOldSetterEvidence() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(0, listOf(group("a", shared = false)), true)
+        asi.onProfileSwitched(1_000L, "a", 30, 2_000_000)
+        // First overlapping window is not post-switch evidence.
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(500, 1_500, 30, 250_000))
+        for (start in 1_500L until 13_500L step 1_000L) {
+            asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(start, start + 1_000, 30, 250_000))
+        }
+        val effect = asi.snapshot().bitrateOutputEffects.getValue("a")
+        assertEquals(BitrateOutputEffect.State.OUTPUT_CONSISTENT, effect.state)
+        assertEquals(12_000L, effect.durationMs)
+        assertEquals(2_000_000, effect.targetBps)
+        // A second codec switch invalidates the previous codec's observation.
+        asi.onProfileSwitched(14_000, "a", 30, 1_000_000)
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(13_500, 14_500, 30, 100_000))
+        val reset = asi.snapshot().bitrateOutputEffects.getValue("a")
+        assertEquals(BitrateOutputEffect.State.AWAITING_OUTPUT, reset.state)
+        assertEquals(1_000_000, reset.targetBps)
+    }
+
     @Test fun independentNetworkAssessmentNeedsEveryFreshGroupAndSocketProgress() {
         val asi = AsiCoordinator()
         asi.observeMemory(0, false)

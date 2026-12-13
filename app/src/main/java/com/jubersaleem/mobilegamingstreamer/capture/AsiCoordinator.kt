@@ -1044,6 +1044,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             independentPolicies.getOrPut(groupId) { SustainableAbrPolicy() }.onCommandSubmitted(now, newBitrateBps)
         }
         fpsOutputEffect.applied(groupId, prior.sequence, newFps.coerceAtLeast(1), now)
+        // Replacing the codec invalidates the previous codec's bitrate evidence.
+        // This is an output-consistency observation, not a bitrate readback.
+        if (newBitrateBps > 0) bitrateOutputEffect.applied(groupId, prior.sequence, newBitrateBps, now)
+        else bitrateOutputEffect.failed(groupId)
         prior = prior.copy(
             executedBitrates = prior.executedBitrates - groupId,
             observedCodecOutput = prior.observedCodecOutput - groupId
@@ -1658,8 +1662,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val old = prior.executedBitrates[group]
         val postCommand = old != null && window.startMs > old.submittedAtMs &&
             old.output?.endMs?.let { window.startMs >= it && window.endMs > it } != false
+        // A new profile codec has no executed bitrate setter entry, but its
+        // post-switch windows still need to feed the same bounded observer.
+        if (freshObservation || postCommand) bitrateOutputEffect.observe(group, window)
         if (postCommand) {
-            bitrateOutputEffect.observe(group, window)
             val effect = bitrateOutputEffect.snapshot()[group]
             val trial = bitrateRecoveryTrials[group]
             if (trial != null && effect != null && effect.commandId == trial.commandId &&
