@@ -420,7 +420,7 @@ object StreamingProfileSelector {
             val safeKbps = conditions.estimatedUploadBps.toLong() * 3L / 4_000L
             val audioKbps = requests.sumOf { it.profile.audioBitrateKbps.toLong().coerceAtLeast(0L) }
             val videoKbps = ((safeKbps - audioKbps).coerceAtLeast(0L) / requests.size)
-                .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
         val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions) }
@@ -594,9 +594,12 @@ object StreamingProfileSelector {
         val qualityCap = if (mode == StreamingMode.AUTO) conditions.autoResolutionCapQuality() else null
         val uploadSafeKbps = if (mode == StreamingMode.AUTO) {
             conditions.perDestinationVideoBudgetKbps ?: conditions.estimatedUploadBps?.takeIf { it > 0 }?.let {
-                (it.toLong() * 3L / 4_000L - requested.audioBitrateKbps.coerceAtLeast(0)).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                (it.toLong() * 3L / 4_000L - requested.audioBitrateKbps.coerceAtLeast(0)).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             } ?: if (unknownUpload) 2_000 else null
         } else null
+        if (uploadSafeKbps != null && uploadSafeKbps <= 0) {
+            return blocked("The estimated upload safety budget cannot cover all audio and a positive video allocation. No destination was started; increase capacity or adjust the session.")
+        }
         val effectiveCeilingKbps = when {
             requested.videoBitrateKbps > 0 && uploadSafeKbps != null -> minOf(requested.videoBitrateKbps, uploadSafeKbps)
             requested.videoBitrateKbps > 0 -> requested.videoBitrateKbps

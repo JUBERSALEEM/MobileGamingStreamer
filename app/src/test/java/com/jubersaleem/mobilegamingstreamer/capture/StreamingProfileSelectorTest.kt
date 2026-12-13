@@ -765,6 +765,19 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun audioExhaustingEstimatedBudgetBlocksEveryDestination() {
+        val req = listOf(StreamRequest("a", "A", profile("720p", 30)),
+            StreamRequest("b", "B", profile("720p", 30)))
+        for (bps in listOf(1, 341_333, 341_334)) {
+            val report = StreamingProfileSelector.selectAll(req, StreamingMode.AUTO,
+                device(encoder(budget(px2k, 60))), StartupPreflightConditions(estimatedUploadBps = bps))
+            assertFalse(report.startable)
+            assertEquals(setOf("a", "b"), report.selections.map { it.destinationId }.toSet())
+            assertTrue(report.selections.all { it.blocked })
+        }
+    }
+
+    @Test
     fun smartAutoSelectsPerformancePointCoveredRungOverTheoreticalSizeRateOnly() {
         val original = DestinationProfile(quality = "1080p", fps = 60, orientation = OutputOrientation.LANDSCAPE)
         val theoretical60Sustainable30 = DeviceEncoderEvidence(
