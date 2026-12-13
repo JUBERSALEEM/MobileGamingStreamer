@@ -28,4 +28,34 @@ class ProfileOutputQualificationTest {
         assertFalse(ProfileOutputQualification.isContradicted(20_000, 1_000, 2_000_000, bad))
     }
 
+    @Test fun profileNeedsFreshMatchingSustainedFrameCadence() {
+        val good = FpsOutputEffect.Evidence(7, 30, 1_000,
+            FpsOutputEffect.State.OUTPUT_WITHIN_BAND, 8_000, 6_000, 180)
+        fun check(e: FpsOutputEffect.Evidence?) =
+            ProfileOutputQualification.fpsConsistent(9_000, 1_000, 30, e)
+        assertTrue(check(good))
+        assertFalse(check(null))
+        assertFalse(check(good.copy(targetFps = 60)))
+        assertFalse(check(good.copy(appliedAtMs = 999)))
+        assertFalse(check(good.copy(outputAtMs = 3_999)))
+        assertFalse(check(good.copy(state = FpsOutputEffect.State.INCONCLUSIVE)))
+        val above = good.copy(state = FpsOutputEffect.State.OUTPUT_ABOVE_BAND)
+        assertFalse(check(above))
+        assertTrue(ProfileOutputQualification.fpsContradicted(9_000, 1_000, 30, above))
+        assertFalse(ProfileOutputQualification.fpsContradicted(9_000, 1_001, 30, above))
+    }
+
+    @Test fun realCadenceObserverMustCollectSixSecondsAfterSwitch() {
+        val tracker = FpsOutputEffect()
+        tracker.applied("a", 1, 30, 1_000)
+        for (i in 0 until 6) {
+            val end = 2_500L + i * 1_000L
+            tracker.observe("a", end, EncoderCadenceTracker.Observation(end, 1_000, 30, 30.0))
+            val qualified = ProfileOutputQualification.fpsConsistent(end, 1_000, 30, tracker.snapshot()["a"])
+            if (i < 5) assertFalse(qualified) else assertTrue(qualified)
+        }
+        tracker.applied("a", 2, 60, 9_000)
+        assertFalse(ProfileOutputQualification.fpsConsistent(9_000, 9_000, 60, tracker.snapshot()["a"]))
+    }
+
 }

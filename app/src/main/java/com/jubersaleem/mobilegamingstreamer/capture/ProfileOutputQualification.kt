@@ -16,6 +16,24 @@ internal object ProfileOutputQualification {
         belongsToTransaction(nowMs, startedAtMs, targetBps, effect) &&
             effect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
 
+    private fun fpsBelongsToTransaction(nowMs: Long, startedAtMs: Long, targetFps: Int,
+        effect: FpsOutputEffect.Evidence?): Boolean {
+        if (targetFps <= 0 || effect == null || effect.targetFps != targetFps ||
+            effect.appliedAtMs < startedAtMs) return false
+        val end = effect.outputAtMs ?: return false
+        return end >= effect.appliedAtMs && nowMs >= end && nowMs - end <= 5_000L
+    }
+
+    fun fpsConsistent(nowMs: Long, startedAtMs: Long, targetFps: Int,
+        effect: FpsOutputEffect.Evidence?): Boolean =
+        fpsBelongsToTransaction(nowMs, startedAtMs, targetFps, effect) &&
+            effect?.state == FpsOutputEffect.State.OUTPUT_WITHIN_BAND
+
+    fun fpsContradicted(nowMs: Long, startedAtMs: Long, targetFps: Int,
+        effect: FpsOutputEffect.Evidence?): Boolean =
+        fpsBelongsToTransaction(nowMs, startedAtMs, targetFps, effect) &&
+            effect?.state == FpsOutputEffect.State.OUTPUT_ABOVE_BAND
+
     fun isConsistent(nowMs: Long, transactionStartedAtMs: Long, targetBps: Int,
         freshCodecWindow: Boolean, codecFormatMatches: Boolean,
         effect: BitrateOutputEffect.Evidence?): Boolean {
