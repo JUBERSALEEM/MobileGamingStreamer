@@ -170,7 +170,7 @@ class OutputPipeline(
             child.encoderParent = this
             child.startedAtMs = startedAtMs
             child.running.set(true)
-            child.cachedSps = cachedSps; child.cachedPps = cachedPps
+            child.cachedVideoConfig = cachedVideoConfig
             consumers.add(child)
             encoderGeneration to actualFormat
         } }
@@ -223,8 +223,7 @@ class OutputPipeline(
     @Volatile private var sentSpsPps = false
 
     /** The codec's SPS/PPS, cached so every later transport can be declared before it connects. */
-    @Volatile private var cachedSps: ByteArray? = null
-    @Volatile private var cachedPps: ByteArray? = null
+    @Volatile private var cachedVideoConfig: EncoderVideoConfig? = null
 
     @Volatile private var startedAtMs = 0L
     @Volatile private var frameCount = 0L
@@ -505,10 +504,8 @@ class OutputPipeline(
                     configure(client)
                     // Declare the video before connecting: the new transport must not
                     // wait for the codec to re-announce SPS/PPS, which it does once.
-                    val sps = cachedSps
-                    val pps = cachedPps
-                    if (sps != null && pps != null) {
-                        client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                    cachedVideoConfig?.forGeneration(owner.encoderGeneration)?.let { config ->
+                        client.setVideoInfo(ByteBuffer.wrap(config.sps), ByteBuffer.wrap(config.pps), null)
                     }
                     activeClient = client
                     Pair(gen, client)
@@ -751,8 +748,7 @@ class OutputPipeline(
                     member.activeBitrateBps = activeBitrateBps
                     member.activeEncoderName = activeEncoderName
                     member.sentSpsPps = false
-                    member.cachedSps = null
-                    member.cachedPps = null
+                    member.cachedVideoConfig = null
                     member.awaitingKeyframe = true
                     try {
                         member.activeClient.setVideoResolution(activeWidth, activeHeight)
@@ -917,11 +913,10 @@ class OutputPipeline(
                             EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
                                 { encoderGeneration }, { codec === active }) {
                                 synchronized(groupLock) {
-                                    cachedSps = copyOf(sps); cachedPps = copyOf(pps)
+                                    val config = EncoderVideoConfig(activeGeneration, copyOf(sps), copyOf(pps))
+                                    cachedVideoConfig = config
                                     configured = consumers.toList()
-                                    configured.forEach { member ->
-                                        member.cachedSps = cachedSps; member.cachedPps = cachedPps
-                                    }
+                                    configured.forEach { member -> member.cachedVideoConfig = config }
                                 }
                             }
                             fanout(configured) { member ->
@@ -930,8 +925,9 @@ class OutputPipeline(
                                 EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
                                     { encoderGeneration }, { codec === active }) {
                                     synchronized(member.transportLock) {
-                                        if (!member.closed) {
-                                            member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
+                                        val config = member.cachedVideoConfig?.forGeneration(activeGeneration)
+                                        if (!member.closed && config != null) {
+                                            member.activeClient.setVideoInfo(ByteBuffer.wrap(config.sps), ByteBuffer.wrap(config.pps), null)
                                             member.sentSpsPps = true
                                         }
                                     }
@@ -995,10 +991,8 @@ class OutputPipeline(
                         { owner.encoderGeneration }) {
                         synchronized(transportLock) {
                             if (!closed && client === activeClient && !sentSpsPps) {
-                                val sps = cachedSps
-                                val pps = cachedPps
-                                if (sps != null && pps != null) {
-                                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                                cachedVideoConfig?.forGeneration(encoderGen)?.let { config ->
+                                    client.setVideoInfo(ByteBuffer.wrap(config.sps), ByteBuffer.wrap(config.pps), null)
                                     sentSpsPps = true
                                 }
                             }
