@@ -120,7 +120,8 @@ class FloatingControlService : Service() {
             refreshBroadcastState()
             renderFooter()
             renderAsi()
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
         }
     }
     private var statusReceiverRegistered = false
@@ -1174,7 +1175,8 @@ class FloatingControlService : Service() {
         override fun run() {
             if (!OverlayRefreshPolicy.shouldRefresh(compact != null, compact?.visibility == View.VISIBLE)) return
             renderDashboard()
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
         }
     }
 

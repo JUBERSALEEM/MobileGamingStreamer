@@ -19,6 +19,12 @@ class FloatingAsiWiring(unittest.TestCase):
         self.assertIn('SettingsRoutes.ASI_CONTROL', overlay)
         self.assertIn('SettingsRoutes.ASI_CONTROL', (JAVA / 'MainActivity.kt').read_text())
 
+    def test_optional_overlay_tickers_follow_preview_safety_budget(self):
+        overlay = (JAVA / 'overlay/FloatingControlService.kt').read_text()
+        self.assertEqual(2, overlay.count('OverlayRefreshPolicy.intervalMs('))
+        self.assertEqual(2, overlay.count('ThermalWorkloadMonitor.state.value.constrained'))
+        self.assertIn('requestStopForAttempt', overlay)
+
     def test_overlay_permission_loss_does_not_issue_stream_stop(self):
         text = (JAVA / 'overlay/FloatingControlService.kt').read_text()
         cleanup = text.split('unavailable = {', 1)[1].split('\n        }', 1)[0]
