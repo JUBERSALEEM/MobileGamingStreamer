@@ -26,7 +26,8 @@ internal class BitrateOutputEffect {
     fun observe(group: String, w: EncoderOutputEvidence.Window) {
         val a = groups[group] ?: return
         val duration = w.endMs - w.startMs
-        if (w.startMs <= a.evidence.submittedAtMs || duration !in 500..5_000 ||
+        if ((a.evidence.encoderGeneration != null && w.encoderGeneration != a.evidence.encoderGeneration) ||
+            w.startMs <= a.evidence.submittedAtMs || duration !in 500..5_000 ||
             w.frames < 0 || w.bytes < 0 || a.end?.let { w.endMs <= it || w.startMs < it } == true) return
         if (a.end != null && w.startMs != a.end) {
             a.duration = 0; a.frames = 0; a.bytes = 0; a.segments.clear()

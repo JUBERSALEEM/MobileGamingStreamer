@@ -52,12 +52,38 @@ class ProfileOutputQualificationTest {
         tracker.applied("a", 1, 30, 1_000, 1L)
         for (i in 0 until 6) {
             val end = 2_500L + i * 1_000L
-            tracker.observe("a", end, EncoderCadenceTracker.Observation(end, 1_000, 30, 30.0))
+            tracker.observe("a", end, EncoderCadenceTracker.Observation(end, 1_000, 30, 30.0, 1L))
             val qualified = ProfileOutputQualification.fpsConsistent(end, 1_000, 30, 1L, tracker.snapshot()["a"])
             if (i < 5) assertFalse(qualified) else assertTrue(qualified)
         }
         tracker.applied("a", 2, 60, 9_000, 2L)
         assertFalse(ProfileOutputQualification.fpsConsistent(9_000, 9_000, 60, 2L, tracker.snapshot()["a"]))
+    }
+
+    @Test fun wrongGenerationWindowsCannotAccumulateIntoNewCodecEvidence() {
+        val bitrate = BitrateOutputEffect()
+        val fps = FpsOutputEffect()
+        bitrate.applied("a", 1, 2_000_000, 1_000, 2L)
+        fps.applied("a", 1, 30, 1_000, 2L)
+        for (i in 0 until 12) {
+            val start = 1_500L + i * 1_000L
+            bitrate.observe("a", EncoderOutputEvidence.Window(start, start + 1_000, 30, 250_000, 1L))
+            fps.observe("a", start + 1_000, EncoderCadenceTracker.Observation(start + 1_000, 1_000, 30, 30.0, 1L))
+        }
+        assertFalse(ProfileOutputQualification.isConsistent(14_000, 1_000, 2_000_000, 2L,
+            true, true, bitrate.snapshot()["a"]))
+        assertFalse(ProfileOutputQualification.fpsConsistent(14_000, 1_000, 30, 2L, fps.snapshot()["a"]))
+    }
+
+    @Test fun counterWindowRebaselinesOnEncoderReplacement() {
+        val tracker = EncoderOutputEvidence()
+        val first = EncoderOutputCounter.Snapshot(100, 100_000)
+        tracker.sample(1_000, first, 1L)
+        assertTrue(tracker.sample(2_000, EncoderOutputCounter.Snapshot(130, 350_000), 1L) != null)
+        assertTrue(tracker.sample(3_000, EncoderOutputCounter.Snapshot(150, 500_000), 2L) == null)
+        assertTrue(tracker.sample(3_500, EncoderOutputCounter.Snapshot(175, 700_000), 1L) == null)
+        val next = tracker.sample(4_000, EncoderOutputCounter.Snapshot(180, 750_000), 2L)
+        assertTrue(next != null && next.encoderGeneration == 2L && next.frames == 30L)
     }
 
 }

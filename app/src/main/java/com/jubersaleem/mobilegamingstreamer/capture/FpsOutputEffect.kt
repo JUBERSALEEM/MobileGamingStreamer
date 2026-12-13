@@ -29,7 +29,8 @@ internal class FpsOutputEffect {
 
     fun observe(id: String, now: Long, observation: EncoderCadenceTracker.Observation?) {
         val a = groups[id] ?: return
-        if (a.evidence.state == State.APPLICATION_FAILED || observation == null) return
+        if (a.evidence.state == State.APPLICATION_FAILED || observation == null ||
+            (a.evidence.encoderGeneration != null && observation.encoderGeneration != a.evidence.encoderGeneration)) return
         val end = observation.atMs
         val duration = observation.windowMs
         if (duration !in 500..5_000 || end > now || end < duration || now - end > 5_000 ||

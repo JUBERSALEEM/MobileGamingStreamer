@@ -32,23 +32,29 @@ internal class EncoderOutputCounter {
  * Output bytes vary with scene and codec rate control: they are not target readback,
  * evidence that a particular command caused a change, or receiver delivery. */
 internal class EncoderOutputEvidence {
-    data class Window(val startMs: Long, val endMs: Long, val frames: Long, val bytes: Long) {
+    data class Window(val startMs: Long, val endMs: Long, val frames: Long, val bytes: Long,
+        val encoderGeneration: Long? = null) {
         val fps: Double get() = frames * 1000.0 / (endMs - startMs)
         val bitrateBps: Double get() = bytes * 8_000.0 / (endMs - startMs)
     }
     private var at: Long? = null
     private var previous = EncoderOutputCounter.Snapshot(0, 0)
-    fun sample(now: Long, current: EncoderOutputCounter.Snapshot): Window? {
+    private var previousGeneration: Long? = null
+    fun sample(now: Long, current: EncoderOutputCounter.Snapshot, encoderGeneration: Long? = null): Window? {
         if (now < 0 || current.frames < 0 || current.bytes < 0) return null
         val start = at
-        if (start == null) { at = now; previous = current; return null }
-        if (now <= start) return null
+        if (start != null && now <= start) return null
+        if (previousGeneration != null &&
+            (encoderGeneration == null || encoderGeneration < previousGeneration!!)) return null
+        if (start == null || encoderGeneration != previousGeneration) {
+            at = now; previous = current; previousGeneration = encoderGeneration; return null
+        }
         val elapsed = now - start
         if (current.frames < previous.frames || current.bytes < previous.bytes || elapsed > 15_000) {
             at = now; previous = current; return null
         }
         if (elapsed < 500) return null
-        val result = Window(start, now, current.frames - previous.frames, current.bytes - previous.bytes)
+        val result = Window(start, now, current.frames - previous.frames, current.bytes - previous.bytes, encoderGeneration)
         at = now; previous = current
         return result
     }

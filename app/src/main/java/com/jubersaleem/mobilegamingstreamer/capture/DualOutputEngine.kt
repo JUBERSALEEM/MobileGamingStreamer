@@ -232,9 +232,12 @@ internal class DualOutputEngine(
             val (reqW, reqH) = initialProfile.dimensions()
             val reqFps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(initialProfile.fps)
             val requestedPixelsPerSecond = if (producing) reqW.toLong() * reqH * reqFps else 0L
+            val sampleGeneration = pipeline.output.currentEncoderGeneration()
             val snapshot = pipeline.output.encodedOutputSnapshot()
+            val generationStable = sampleGeneration == pipeline.output.currentEncoderGeneration()
             val timestamp = videoTimestampEvidence.getOrPut(pipeline.id) { VideoTimestampEvidence() }.sample(now, snapshot)
-            val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }.sample(now, snapshot)
+            val window = if (generationStable) encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }
+                .sample(now, snapshot, sampleGeneration) else null
             if (window != null) asi.observeEncodedOutput(pipeline.id, window)
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: currentFps,
@@ -254,7 +257,7 @@ internal class DualOutputEngine(
                 captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
                 indications = measured.indications,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
-                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow,
+                    it.endMs - it.startMs, it.frames, it.fps, it.encoderGeneration) }, videoTimestamp = timestamp, captureCadence = captureWindow,
                 requestedPixelsPerSecond = requestedPixelsPerSecond)
         }
         val audio = audioEvidenceFence.sample(this, now,
@@ -592,7 +595,9 @@ internal class DualOutputEngine(
                     match.encodedAtMs >= switchedAt && audioOk
             }.toSet()
             val effect = snap.bitrateOutputEffects[groupId]
-            val postSwitchWindow = snap.observedCodecOutput[groupId]?.let { it.startMs >= switchedAt && it.frames > 0 } == true
+            val postSwitchWindow = snap.observedCodecOutput[groupId]?.let {
+                it.encoderGeneration == expectedEncoderGen && it.startMs >= switchedAt && it.frames > 0
+            } == true
             val formatVerified = outputs[groupId]?.hasVerifiedVideoFormat(expectedEncoderGen,
                 record.requestedSpec.width, record.requestedSpec.height) == true
             val fpsEffect = snap.fpsOutputEffects[groupId]

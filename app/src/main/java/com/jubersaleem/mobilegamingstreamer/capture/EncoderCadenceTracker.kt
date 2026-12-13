@@ -5,7 +5,8 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * delivered packets, or receiver playback. A zero rate can be static content.
  * Never feeds a policy without additional evidence of the workload and demand. */
 internal class EncoderCadenceTracker {
-    data class Observation(val atMs: Long, val windowMs: Long, val encodedFrames: Long, val fps: Double)
+    data class Observation(val atMs: Long, val windowMs: Long, val encodedFrames: Long, val fps: Double,
+        val encoderGeneration: Long? = null)
     private var previousAt: Long? = null
     private var previousCount = 0L
 
