@@ -481,7 +481,7 @@ class MainActivity : ComponentActivity() {
                 val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
                     com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
                 if (lastAcceptedStatusOwner != null && lastAcceptedStatusOwner != currentOwner) {
-                    fpsSnapshot.clear()
+                    outputFps = 0
                 }
                 if (!com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.acceptsBroadcast(
                         hasOwnerExtra = intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
@@ -3393,14 +3393,14 @@ class MainActivity : ComponentActivity() {
         val activeOut = out.filter { it.enabled && it.selectable }
         val activeSelectionsById = if (activeOut.isNotEmpty()) {
             val requests = activeOut.map {
-                StreamingProfileSelector.StreamRequest(
+                StreamRequest(
                     destinationId = it.id,
                     label = it.name,
                     profile = it.profile
                 )
             }
-            val report = selectStartupProfiles(requests, streamingMode, encoderEvidence, conditions)
-            report.outputs.associateBy { it.destinationId }
+            val report = selectStartupProfiles(requests)
+            report.selections.associateBy { it.destinationId }
         } else emptyMap()
         return out.map { dest ->
             val selection = activeSelectionsById[dest.id] ?: StreamingProfileSelector.selectOne(

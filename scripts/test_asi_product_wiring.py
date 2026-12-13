@@ -331,6 +331,10 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)', service)
         tx = service.split('internal fun executeVideoProfileTransaction(', 1)[1].split('private fun updateScene(', 1)[0]
         self.assertIn('MediaGraphTransaction.Architecture.SHARED_ROOTENCODER', tx)
+        self.assertIn('stream.currentVideoResolution()', tx)
+        self.assertIn('id = record.id', tx)
+        self.assertIn('detail = record.reason', tx)
+        self.assertIn('output unverified', tx)
         self.assertIn('ThermalWorkloadMonitor.asi.observeMediaTransaction(', tx)
         self.assertIn('applyEncoderBitrate(reliefBps, manual = false)', tx)
         self.assertIn('stage=profile_step_down_fallback', tx)

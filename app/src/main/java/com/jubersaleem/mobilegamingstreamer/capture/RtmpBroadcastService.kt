@@ -1667,7 +1667,7 @@ class RtmpBroadcastService : Service() {
         }
         val stream = display ?: return null
         if (stopping || groupId != "shared") return null
-        val res = stream.getVideoResolution()
+        val res = stream.currentVideoResolution()
         val destIds = buildSet {
             if (!primaryFailed) add("slot-0")
             if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add("slot-1")
@@ -1720,19 +1720,17 @@ class RtmpBroadcastService : Service() {
         )
         ThermalWorkloadMonitor.asi.observeMediaTransaction(
             now = nowMs,
+            id = record.id,
             groupId = "shared",
-            transactionId = record.id,
-            kind = record.kind.name,
             state = record.state.name,
-            targetDescription = "${requestedSpec.width}x${requestedSpec.height}@${requestedSpec.fps}fps (${requestedSpec.bitrateBps / 1000} kbps)",
-            reason = record.reason
+            detail = record.reason
         )
         if (record.state == MediaGraphTransaction.State.REJECTED_UNSUPPORTED && abrEnabled && !manualWorkload) {
             val activeRange = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
             val reliefBps = maxOf(activeRange.minBps, (currentBps * 85) / 100)
             if (reliefBps < currentBps) {
                 applyEncoderBitrate(reliefBps, manual = false)
-                abrLastProof = "shared encoder profile fallback ${currentBps / 1000}→${reliefBps / 1000} kbps · RootEncoder resolution fixed mid-stream; applied bitrate relief"
+                abrLastProof = "shared encoder profile fallback ${currentBps / 1000}→${reliefBps / 1000} kbps · RootEncoder resolution fixed mid-stream; bitrate requested, output unverified"
                 abrLastProofMs = nowMs
             }
             recordDiagnostic(

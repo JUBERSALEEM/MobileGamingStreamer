@@ -93,6 +93,9 @@ class MultiRtmpStream(
         audioProgress.sample(now, latestAudioInfo?.first ?: 0)
     internal fun resetAudioProgressObservation() = audioProgress.resetObservation()
     private val encoderOutputEvidence = EncoderOutputEvidence()
+    /** Actual prepared dimensions, including encoder rotation. */
+    internal fun currentVideoResolution(): android.util.Size = getVideoResolution()
+
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot = encoderOutputCounter.snapshot()
