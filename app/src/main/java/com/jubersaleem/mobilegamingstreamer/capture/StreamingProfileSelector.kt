@@ -393,7 +393,6 @@ data class StartupPreflightConditions(
         availMemoryBytes != null && totalMemoryBytes != null && totalMemoryBytes > 0L &&
             availMemoryBytes * 100L / totalMemoryBytes < 12L ->
             "Android reports critically low free RAM (<12%)"
-        lowRamDevice == true -> "Android classifies this as a low-RAM device"
         else -> null
     }
 
@@ -441,7 +440,7 @@ object StreamingProfileSelector {
         val activeGroups = groups(afterInstanceResolve)
         val selections = if (mode == StreamingMode.AUTO && activeGroups.size > 1 && afterInstanceResolve.none { it.blocked } &&
             afterInstanceResolve.any { it.selected?.fps == 60 } &&
-            exceedsMultiEncoderSustainableBudget(activeGroups, evidence, conditions)
+            exceedsMultiEncoderSustainableBudget(activeGroups, evidence)
         ) {
             requests.map { req ->
                 val cappedReq = if (DestinationProfileRules.snapFps(req.profile.fps) > 30) req.profile.copy(fps = 30) else req.profile
@@ -452,7 +451,7 @@ object StreamingProfileSelector {
                     selected = stepped.selected,
                     selectedText = stepped.selectedText,
                     state = stepped.state,
-                    reason = "Smart Auto capped simultaneous independent encoders to 30 fps (${stepped.selected.quality}30) to stay within sustainable multi-encoder pixel/thermal budget. Your saved profile is unchanged."
+                    reason = "Smart Auto capped simultaneous independent encoders to 30 fps (${stepped.selected.quality}30) because an aggregate pixel-rate heuristic exceeds advertised performance points. Concurrent sustained performance is not measured; your saved profile is unchanged."
                 )
             }
         } else afterInstanceResolve
@@ -508,12 +507,9 @@ object StreamingProfileSelector {
 
     private fun exceedsMultiEncoderSustainableBudget(
         groups: List<DestinationProfile>,
-        evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions
+        evidence: DeviceEncoderEvidence
     ): Boolean {
         if (groups.size <= 1) return false
-        if (conditions.thermalStatus != null && conditions.thermalStatus >= 2) return true
-        if (conditions.batteryTempDeciC != null && conditions.batteryTempDeciC >= 410) return true
         if (evidence.hardwareAvcEncoders.isEmpty() || evidence.hardwareAvcEncoders.all { it.performancePoint == null }) {
             return false
         }
@@ -653,7 +649,7 @@ object StreamingProfileSelector {
                     "Capacity is an estimate, not a guarantee of sustained delivery. Your saved ${requestedRung.nickname()} is unchanged."
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
-                    "Using ${rung.nickname()}, the highest sustainable setting. Your saved ${requestedRung.nickname()} is unchanged."
+                    "Using ${rung.nickname()}, an advertised real-time-covered setting; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
             } else reasonFor(mode, requestedRung, rung, state, topState)
         )
     }
@@ -739,7 +735,7 @@ object StreamingProfileSelector {
         val pick = chosen.nickname()
         if (chosen == requestedRung) {
             return if (state == CapabilityState.SUPPORTED) {
-                "Your device advertises $pick for one stream. The encoder confirms it when you go live."
+                "Your device advertises $pick for one stream. Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
             } else {
                 "$pick is not verified on this device: nothing reports it either way. " +
                     "It is tested when you go live."

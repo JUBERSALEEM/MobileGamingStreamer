@@ -628,16 +628,19 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
-    fun autoLowRamPreflightChoosesLowerFpsAndPreservesSavedProfile() {
+    fun lowRamClassificationAloneDoesNotDisqualifyAdvertisedSixtyFps() {
         val original = profile("1080p", 60)
-        val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
-            StreamingMode.AUTO, device(encoder(budget(px2k, 60))), StartupPreflightConditions(lowRamDevice = true))
-        val selection = report.selections.single()
-        assertEquals(30, selection.selected!!.fps)
+        val evidence = device(encoder(budget(px2k, 60)))
+        val selection = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
+            StreamingMode.AUTO, evidence, StartupPreflightConditions(lowRamDevice = true)).selections.single()
+        assertEquals(60, selection.selected!!.fps)
         assertEquals("1080p", selection.selected!!.quality)
         assertEquals(60, selection.requested.fps)
-        assertTrue(selection.reason.contains("low-RAM"))
         assertTrue(selection.reason.contains("not yet measured"))
+        // Actual low-memory pressure remains a separate safety signal.
+        val pressured = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
+            StreamingMode.AUTO, evidence, StartupPreflightConditions(lowRamDevice = true, lowMemory = true))
+        assertEquals(30, pressured.selections.single().selected!!.fps)
     }
 
     @Test
@@ -822,7 +825,25 @@ class StreamingProfileSelectorTest {
         assertTrue(report.startable)
         assertEquals(30, report.selections[0].selected!!.fps)
         assertEquals(30, report.selections[1].selected!!.fps)
-        assertTrue(report.selections[0].reason.contains("sustainable multi-encoder"))
+        assertTrue(report.selections[0].reason.contains("aggregate pixel-rate heuristic"))
+    }
+
+    @Test
+    fun moderateThermalOrBatterySignalAloneDoesNotCapMultipleSupportedGroups() {
+        val profiles = listOf(
+            StreamRequest("a", "Landscape", profile("1080p", 60)),
+            StreamRequest("b", "Portrait", profile("1080p", 60, portrait = true)))
+        val evidence = device(encoder(budget(px2k, 60)))
+        for (conditions in listOf(StartupPreflightConditions(thermalStatus = 2),
+            StartupPreflightConditions(batteryTempDeciC = 410))) {
+            val report = StreamingProfileSelector.selectAll(profiles, StreamingMode.AUTO, evidence, conditions)
+            assertTrue(report.startable)
+            assertTrue(report.selections.all { it.selected!!.fps == 60 })
+            assertEquals(setOf("a", "b"), report.selections.map { it.destinationId }.toSet())
+        }
+        val severe = StreamingProfileSelector.selectAll(profiles, StreamingMode.AUTO, evidence,
+            StartupPreflightConditions(thermalStatus = 3))
+        assertTrue(severe.selections.all { it.selected!!.fps == 30 })
     }
 
     @Test
