@@ -132,6 +132,9 @@ class MultistreamHardening(unittest.TestCase):
         tx = function(ENGINE, "private fun observeMediaGraphTransactions(", "private var admittedEncoders:")
         self.assertIn("audioLineage(slot, obs, nowSocket)", tx)
         self.assertIn("postSwitchWindow", tx)
+        self.assertIn("hasVerifiedVideoFormat(expectedEncoderGen", tx)
+        self.assertIn("activeGeneration != encoderGeneration", PIPELINE)
+        self.assertIn("actualFormat = null", PIPELINE)
         self.assertIn("EncoderCapabilityProbe.recordInitResult(", PIPELINE)
 
 

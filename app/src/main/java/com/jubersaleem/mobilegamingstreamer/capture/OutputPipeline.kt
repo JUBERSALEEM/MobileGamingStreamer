@@ -152,6 +152,16 @@ class OutputPipeline(
     private val groupLock = Any()
     private val destinationReleaseCompletion = ResourceCompletion()
     private var actualFormat: Triple<Int, Int, String?>? = null
+    /** Only a format reported by the currently active codec generation is evidence. */
+    internal fun hasVerifiedVideoFormat(expectedGeneration: Long, width: Int, height: Int): Boolean {
+        encoderParent?.let { return it.hasVerifiedVideoFormat(expectedGeneration, width, height) }
+        return synchronized(codecControlLock) {
+            if (encoderGeneration != expectedGeneration || codec == null) false
+            else synchronized(groupLock) {
+                actualFormat?.let { it.first == width && it.second == height && it.third == null } == true
+            }
+        }
+    }
     private val consumers = java.util.concurrent.CopyOnWriteArrayList<OutputPipeline>().apply { add(this@OutputPipeline) }
     fun attachConsumer(child: OutputPipeline) {
         check(child !== this && child.encoderParent == null && !closed)
@@ -726,6 +736,7 @@ class OutputPipeline(
             nextGen = encoderGeneration
             sentSpsPps = false
             synchronized(groupLock) {
+                actualFormat = null
                 for (member in consumers) {
                     member.activeWidth = activeWidth
                     member.activeHeight = activeHeight
@@ -877,10 +888,13 @@ class OutputPipeline(
                         val width = activeWidth
                         val height = activeHeight
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
-                        val formatConsumers = synchronized(groupLock) {
-                            actualFormat = Triple(actualWidth, actualHeight, geometryError)
-                            consumers.toList()
-                        }
+                        val formatConsumers = synchronized(codecControlLock) {
+                            if (codec !== active || activeGeneration != encoderGeneration) null
+                            else synchronized(groupLock) {
+                                actualFormat = Triple(actualWidth, actualHeight, geometryError)
+                                consumers.toList()
+                            }
+                        } ?: continue
                         fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
                             reportDrainDeath(geometryError, active)
