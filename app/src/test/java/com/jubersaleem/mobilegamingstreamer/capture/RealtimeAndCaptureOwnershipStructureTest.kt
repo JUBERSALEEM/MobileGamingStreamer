@@ -31,11 +31,12 @@ class RealtimeAndCaptureOwnershipStructureTest {
         )
         assertTrue(
             "pacing must use the output's own configured rate",
-            engine.contains("OutputFrameClock(pipeline.output.fps)")
+            engine.contains("OutputFrameClock(pipeline.output.currentFps())")
         )
         assertTrue(
             "presentation must be tracked per output, not once for all outputs",
-            engine.contains("val outputClocks = HashMap<String, OutputFrameClock>()")
+            engine.contains("val outputClocks = activeOutputClocks") &&
+                engine.contains("outputClocks.getOrPut(pipeline.id)")
         )
     }
 
@@ -54,10 +55,12 @@ class RealtimeAndCaptureOwnershipStructureTest {
     @Test
     fun theTransportQueueIsBoundedToTheBacklogWindow() {
         val pipeline = src("capture/OutputPipeline.kt")
-        assertTrue(
-            "transport queue must be resized to the backlog window before connect",
-            pipeline.contains("client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))")
-        )
+        val transportProfile = src("capture/TransportVideoProfile.kt")
+        assertTrue("active profile must supply the transport queue capacity",
+            transportProfile.contains("setQueueCapacity(VideoBacklogPolicy.queueCapacityFor(fps))"))
+        assertTrue("transport must use the active encoder profile",
+            pipeline.contains("TransportVideoProfile(owner.activeWidth, owner.activeHeight, owner.activeFps)"))
+        assertTrue("transport queue must be resized before connect", pipeline.contains("client.resizeCache(capacity)"))
         assertTrue(
             "the connect path must bound the queue before it connects",
             pipeline.indexOf("client.resizeCache(") < pipeline.indexOf("client.connect(url)")
