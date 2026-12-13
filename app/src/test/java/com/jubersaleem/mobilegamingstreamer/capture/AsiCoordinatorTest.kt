@@ -19,7 +19,7 @@ class AsiCoordinatorTest {
     @Test fun profileSwitchRequiresNewSustainedOutputInsteadOfOldSetterEvidence() {
         val asi = AsiCoordinator()
         asi.updateGroups(0, listOf(group("a", shared = false)), true)
-        asi.onProfileSwitched(1_000L, "a", 30, 2_000_000)
+        asi.onProfileSwitched(1_000L, "a", 30, 2_000_000, 1L)
         // First overlapping window is not post-switch evidence.
         asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(500, 1_500, 30, 250_000))
         for (start in 1_500L until 13_500L step 1_000L) {
@@ -30,7 +30,7 @@ class AsiCoordinatorTest {
         assertEquals(12_000L, effect.durationMs)
         assertEquals(2_000_000, effect.targetBps)
         // A second codec switch invalidates the previous codec's observation.
-        asi.onProfileSwitched(14_000, "a", 30, 1_000_000)
+        asi.onProfileSwitched(14_000, "a", 30, 1_000_000, 2L)
         asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(13_500, 14_500, 30, 100_000))
         val reset = asi.snapshot().bitrateOutputEffects.getValue("a")
         assertEquals(BitrateOutputEffect.State.AWAITING_OUTPUT, reset.state)

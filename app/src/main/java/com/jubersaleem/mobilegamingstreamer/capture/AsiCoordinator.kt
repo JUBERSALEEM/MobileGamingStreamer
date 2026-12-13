@@ -1032,7 +1032,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     }
 
     /** Reset pre-switch cadence/bitrate baselines when a group's encoder/profile is transactionally switched or rolled back. */
-    @Synchronized fun onProfileSwitched(now: Long, groupId: String, newFps: Int, newBitrateBps: Int) {
+    @Synchronized fun onProfileSwitched(now: Long, groupId: String, newFps: Int, newBitrateBps: Int, encoderGeneration: Long) {
         if (retired || groupId.isBlank()) return
         if (pending[groupId]?.independentAuto == true) {
             issue(groupId, now, null, 0, shared = false, manual = false)
@@ -1043,10 +1043,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (newBitrateBps > 0) {
             independentPolicies.getOrPut(groupId) { SustainableAbrPolicy() }.onCommandSubmitted(now, newBitrateBps)
         }
-        fpsOutputEffect.applied(groupId, prior.sequence, newFps.coerceAtLeast(1), now)
+        fpsOutputEffect.applied(groupId, prior.sequence, newFps.coerceAtLeast(1), now, encoderGeneration)
         // Replacing the codec invalidates the previous codec's bitrate evidence.
         // This is an output-consistency observation, not a bitrate readback.
-        if (newBitrateBps > 0) bitrateOutputEffect.applied(groupId, prior.sequence, newBitrateBps, now)
+        if (newBitrateBps > 0) bitrateOutputEffect.applied(groupId, prior.sequence, newBitrateBps, now, encoderGeneration)
         else bitrateOutputEffect.failed(groupId)
         prior = prior.copy(
             executedBitrates = prior.executedBitrates - groupId,

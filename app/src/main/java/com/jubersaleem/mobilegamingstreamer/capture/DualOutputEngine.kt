@@ -465,7 +465,8 @@ internal class DualOutputEngine(
                         requestedBitrateTargets[groupId] = minOf(candidate.priorRequestedBitrateTarget, requested.bitrateBps)
                         workloadTargets[groupId] = requested.fps
                         activeOutputClocks[groupId]?.setFps(requested.fps)
-                        asi.onProfileSwitched(android.os.SystemClock.elapsedRealtime(), groupId, requested.fps, requested.bitrateBps)
+                        asi.onProfileSwitched(android.os.SystemClock.elapsedRealtime(), groupId, requested.fps, requested.bitrateBps,
+                            output.currentEncoderGeneration())
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
@@ -541,7 +542,8 @@ internal class DualOutputEngine(
                             android.os.SystemClock.elapsedRealtime(),
                             groupId,
                             candidate.priorWorkloadFps,
-                            candidate.priorBitrateTarget
+                            candidate.priorBitrateTarget,
+                            output.currentEncoderGeneration()
                         )
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
@@ -595,13 +597,13 @@ internal class DualOutputEngine(
                 record.requestedSpec.width, record.requestedSpec.height) == true
             val fpsEffect = snap.fpsOutputEffects[groupId]
             val codecConsistent = ProfileOutputQualification.isConsistent(
-                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps,
+                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, expectedEncoderGen,
                 postSwitchWindow, formatVerified, effect) && ProfileOutputQualification.fpsConsistent(
-                nowMs, record.startedAtMs, record.requestedSpec.fps, fpsEffect)
+                nowMs, record.startedAtMs, record.requestedSpec.fps, expectedEncoderGen, fpsEffect)
             val codecContradicted = ProfileOutputQualification.isContradicted(
-                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, effect) ||
+                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, expectedEncoderGen, effect) ||
                 ProfileOutputQualification.fpsContradicted(
-                    nowMs, record.startedAtMs, record.requestedSpec.fps, fpsEffect)
+                    nowMs, record.startedAtMs, record.requestedSpec.fps, expectedEncoderGen, fpsEffect)
             val updated = mediaGraphTransactions.observeDownstream(
                 groupId = groupId,
                 nowMs = nowMs,

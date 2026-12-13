@@ -8,7 +8,7 @@ internal class FpsOutputEffect {
     enum class State { AWAITING_OUTPUT, INCONCLUSIVE, OUTPUT_WITHIN_BAND, OUTPUT_ABOVE_BAND, APPLICATION_FAILED }
     data class Evidence(val commandId: Long, val targetFps: Int, val appliedAtMs: Long,
         val state: State, val outputAtMs: Long? = null, val windowMs: Long = 0,
-        val frames: Long = 0) {
+        val frames: Long = 0, val encoderGeneration: Long? = null) {
         val outputFps: Double? get() = if (windowMs > 0) frames * 1000.0 / windowMs else null
     }
     private data class Segment(val duration: Long, val frames: Long)
@@ -18,9 +18,9 @@ internal class FpsOutputEffect {
     private val groups = mutableMapOf<String, Accumulator>()
 
     fun retain(ids: Set<String>) { groups.keys.retainAll(ids) }
-    fun applied(id: String, commandId: Long, targetFps: Int, at: Long) {
+    fun applied(id: String, commandId: Long, targetFps: Int, at: Long, encoderGeneration: Long? = null) {
         require(targetFps > 0 && at >= 0)
-        groups[id] = Accumulator(Evidence(commandId, targetFps, at, State.AWAITING_OUTPUT))
+        groups[id] = Accumulator(Evidence(commandId, targetFps, at, State.AWAITING_OUTPUT, encoderGeneration = encoderGeneration))
     }
     fun failed(id: String, commandId: Long, targetFps: Int, at: Long) {
         groups[id] = Accumulator(Evidence(commandId, targetFps, at, State.APPLICATION_FAILED))

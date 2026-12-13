@@ -7,7 +7,8 @@ internal class BitrateOutputEffect {
     enum class State { AWAITING_OUTPUT, INCONCLUSIVE, OUTPUT_CONSISTENT, OUTPUT_ABOVE_TARGET }
     data class Evidence(val commandId: Long, val targetBps: Int, val submittedAtMs: Long,
         val state: State = State.AWAITING_OUTPUT, val endMs: Long? = null,
-        val durationMs: Long = 0, val frames: Long = 0, val bytes: Long = 0) {
+        val durationMs: Long = 0, val frames: Long = 0, val bytes: Long = 0,
+        val encoderGeneration: Long? = null) {
         val observedBps: Double? get() = if (durationMs > 0) bytes.toDouble() * 8_000 / durationMs else null
     }
     private data class Segment(val duration: Long, val frames: Long, val bytes: Long)
@@ -15,9 +16,9 @@ internal class BitrateOutputEffect {
         var duration: Long = 0, var frames: Long = 0, var bytes: Long = 0,
         val segments: java.util.ArrayDeque<Segment> = java.util.ArrayDeque())
     private val groups = mutableMapOf<String, Accumulator>()
-    fun applied(group: String, id: Long, target: Int, now: Long) {
+    fun applied(group: String, id: Long, target: Int, now: Long, encoderGeneration: Long? = null) {
         require(target > 0 && now >= 0)
-        groups[group] = Accumulator(Evidence(id, target, now))
+        groups[group] = Accumulator(Evidence(id, target, now, encoderGeneration = encoderGeneration))
     }
     fun failed(group: String) { groups.remove(group) }
     fun retain(ids: Set<String>) { groups.keys.retainAll(ids) }
