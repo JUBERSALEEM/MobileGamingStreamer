@@ -492,6 +492,25 @@ class RtmpBroadcastService : Service() {
                             exhausted = forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap))
                     }
                 }
+                val nowHeartbeat = SystemClock.elapsedRealtime()
+                if (display != null && !stopping && !manualWorkload &&
+                    ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)
+                ) {
+                    val nextQuality = when (activeProfileQuality) {
+                        "1440p" -> "1080p"
+                        "1080p" -> "720p"
+                        "720p" -> "480p"
+                        else -> null
+                    }
+                    if (nextQuality != null) {
+                        val candidateProfile = sharedCaptureProfile.copy(
+                            quality = nextQuality,
+                            fps = (appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps).coerceAtMost(30),
+                            videoBitrateKbps = 0
+                        )
+                        executeVideoProfileTransaction("shared", candidateProfile, nowHeartbeat)
+                    }
+                }
                 if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
                     lastCaptureHealthName != activeDualEngine?.captureHealthName) {
                     if (lastOutputSafetyMessages != outputSafety) recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
@@ -1642,8 +1661,86 @@ class RtmpBroadcastService : Service() {
         requestedProfile: DestinationProfile,
         nowMs: Long = SystemClock.elapsedRealtime()
     ): MediaGraphTransaction.Record? {
-        val engine = activeDualEngine ?: return null
-        return engine.executeVideoProfileTransaction(groupId, requestedProfile, nowMs)
+        val engine = activeDualEngine
+        if (engine != null) {
+            return engine.executeVideoProfileTransaction(groupId, requestedProfile, nowMs)
+        }
+        val stream = display ?: return null
+        if (stopping || groupId != "shared") return null
+        val res = stream.getVideoResolution()
+        val destIds = buildSet {
+            if (!primaryFailed) add("slot-0")
+            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add("slot-1")
+            for (extra in extraSlots) if (!extra.failed) add("slot-${extra.index + 2}")
+        }.ifEmpty { setOf("slot-0") }
+        val currentFps = appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps
+        val currentBps = appliedBitrateBps.takeIf { it > 0 } ?: requestedBitrateBps
+        val currentSpec = MediaGraphTransaction.Spec(
+            groupId = "shared",
+            width = res.width,
+            height = res.height,
+            fps = currentFps,
+            bitrateBps = currentBps,
+            destinationIds = destIds
+        )
+        val (targetW, targetH) = requestedProfile.dimensions()
+        val targetRange = BitratePolicy.rangeFor(requestedProfile.quality, requestedProfile.fps)
+        val targetBps = if (requestedProfile.videoBitrateKbps > 0) {
+            (requestedProfile.videoBitrateKbps * 1_000).coerceIn(targetRange.minBps, requestedBitrateBps.coerceAtLeast(targetRange.minBps))
+        } else {
+            targetRange.defaultBps.coerceIn(targetRange.minBps, requestedBitrateBps.coerceAtLeast(targetRange.minBps))
+        }
+        val requestedSpec = currentSpec.copy(
+            width = targetW,
+            height = targetH,
+            fps = requestedProfile.fps,
+            bitrateBps = targetBps
+        )
+        val constraints = MediaGraphTransaction.Constraints(
+            architecture = MediaGraphTransaction.Architecture.SHARED_ROOTENCODER,
+            manualCeilingBps = requestedBitrateBps.coerceAtLeast(targetRange.minBps),
+            minBitrateBps = targetRange.minBps,
+            manualCeilingFps = activeProfileFps
+        )
+        val tx = MediaGraphTransaction(ThermalWorkloadMonitor.currentSessionId())
+        val record = tx.execute(
+            nowMs = nowMs,
+            kind = MediaGraphTransaction.Kind.VIDEO_PROFILE,
+            current = currentSpec,
+            requested = requestedSpec,
+            constraints = constraints,
+            hooks = object : MediaGraphTransaction.Hooks<Unit> {
+                override fun currentFence(): MediaGraphTransaction.Fence? = null
+                override fun prepareCandidate(requested: MediaGraphTransaction.Spec): Unit? = null
+                override fun switchToCandidate(candidate: Unit, requested: MediaGraphTransaction.Spec): Boolean = false
+                override fun readbackApplied(): MediaGraphTransaction.Spec? = currentSpec
+                override fun rollbackToPrior(prior: MediaGraphTransaction.Spec, candidate: Unit?): Boolean = true
+                override fun readbackRestored(): MediaGraphTransaction.Spec? = currentSpec
+            }
+        )
+        ThermalWorkloadMonitor.asi.observeMediaTransaction(
+            now = nowMs,
+            groupId = "shared",
+            transactionId = record.id,
+            kind = record.kind.name,
+            state = record.state.name,
+            targetDescription = "${requestedSpec.width}x${requestedSpec.height}@${requestedSpec.fps}fps (${requestedSpec.bitrateBps / 1000} kbps)",
+            reason = record.reason
+        )
+        if (record.state == MediaGraphTransaction.State.REJECTED_UNSUPPORTED && abrEnabled && !manualWorkload) {
+            val activeRange = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
+            val reliefBps = maxOf(activeRange.minBps, (currentBps * 85) / 100)
+            if (reliefBps < currentBps) {
+                applyEncoderBitrate(reliefBps, manual = false)
+                abrLastProof = "shared encoder profile fallback ${currentBps / 1000}→${reliefBps / 1000} kbps · RootEncoder resolution fixed mid-stream; applied bitrate relief"
+                abrLastProofMs = nowMs
+            }
+            recordDiagnostic(
+                DiagnosticEventId.CAPTURE_STAGE,
+                "component=shared_encoder stage=profile_step_down_fallback reason=shared_rootencoder_resolution_fixed"
+            )
+        }
+        return record
     }
 
     private fun updateScene(newConfig: String?, transitionExtra: String?, startId: Int?) {

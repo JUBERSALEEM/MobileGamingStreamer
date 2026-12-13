@@ -326,5 +326,14 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('streamingMode = state.streamingMode', shell)
         self.assertIn('Screen capture interrupted', read('LiveGuidance.kt'))
 
+    def test_shared_encoder_profile_step_down_records_transaction_and_applies_safe_fallback(self):
+        service = read('capture/RtmpBroadcastService.kt')
+        self.assertIn('ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)', service)
+        tx = service.split('internal fun executeVideoProfileTransaction(', 1)[1].split('private fun updateScene(', 1)[0]
+        self.assertIn('MediaGraphTransaction.Architecture.SHARED_ROOTENCODER', tx)
+        self.assertIn('ThermalWorkloadMonitor.asi.observeMediaTransaction(', tx)
+        self.assertIn('applyEncoderBitrate(reliefBps, manual = false)', tx)
+        self.assertIn('stage=profile_step_down_fallback', tx)
+
 if __name__ == '__main__':
     unittest.main()
