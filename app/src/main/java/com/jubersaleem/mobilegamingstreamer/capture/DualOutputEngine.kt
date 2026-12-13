@@ -576,13 +576,18 @@ internal class DualOutputEngine(
             asi.observeMediaTransaction(nowMs, record.transactionId, record.groupId, record.state.name, record.reason)
         }
     }
+    private val transactionSocketEpochs = ConcurrentHashMap<Long, Long>()
     private fun observeMediaGraphTransactions(nowMs: Long) {
         val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
+        transactionSocketEpochs.keys.retainAll(activeTx.values.map { it.transactionId }.toSet())
         if (activeTx.isEmpty()) return
         val nowSocket = System.nanoTime() / 1_000_000L
         val snap = asi.snapshot()
         for ((groupId, record) in activeTx) {
             val switchedAt = record.switchedAtMs ?: continue
+            // Both lineage timestamps use nanoTime's socket clock, which must
+            // not be compared to elapsedRealtime across device suspend.
+            val socketEpoch = transactionSocketEpochs.getOrPut(record.transactionId) { nowSocket }
             val expectedEncoderGen = outputs[groupId]?.currentEncoderGeneration() ?: continue
             val members = groupFor(groupId)
             val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
@@ -590,9 +595,9 @@ internal class DualOutputEngine(
                 val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowSocket, includeRates = false)
                 val match = obs?.second
                 val slot = inputs.indexOfFirst { it.id == memberId }
-                val audioOk = !audioRequired || (slot >= 0 && audioLineage(slot, obs, nowSocket) != null)
-                match != null && match.sampledScreen && match.encoderGeneration == expectedEncoderGen &&
-                    match.encodedAtMs >= switchedAt && audioOk
+                val audio = if (audioRequired && slot >= 0) audioLineage(slot, obs, nowSocket) else null
+                ProfileTransactionLineage.fresh(asi.sessionId, groupId, memberId,
+                    captureGeneration.get(), expectedEncoderGen, socketEpoch, slot, audioRequired, match, audio)
             }.toSet()
             val effect = snap.bitrateOutputEffects[groupId]
             val postSwitchWindow = snap.observedCodecOutput[groupId]?.let {
