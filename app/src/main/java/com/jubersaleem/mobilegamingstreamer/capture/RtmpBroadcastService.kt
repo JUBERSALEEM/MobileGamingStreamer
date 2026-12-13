@@ -497,12 +497,7 @@ class RtmpBroadcastService : Service() {
                 if (display != null && !stopping && !manualWorkload &&
                     ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)
                 ) {
-                    val nextQuality = when (activeProfileQuality) {
-                        "1440p" -> "1080p"
-                        "1080p" -> "720p"
-                        "720p" -> "480p"
-                        else -> null
-                    }
+                    val nextQuality = DestinationProfileRules.nextLowerQuality(activeProfileQuality)
                     if (nextQuality != null) {
                         val candidateProfile = sharedCaptureProfile.copy(
                             quality = nextQuality,
@@ -1726,18 +1721,13 @@ class RtmpBroadcastService : Service() {
             state = record.state.name,
             detail = record.reason
         )
-        if (record.state == MediaGraphTransaction.State.REJECTED_UNSUPPORTED && abrEnabled && !manualWorkload) {
-            val activeRange = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
-            val reliefBps = maxOf(activeRange.minBps, (currentBps * 85) / 100)
-            if (reliefBps < currentBps) {
-                applyEncoderBitrate(reliefBps, manual = false)
-                abrLastProof = "shared encoder profile fallback ${currentBps / 1000}→${reliefBps / 1000} kbps · RootEncoder resolution fixed mid-stream; bitrate requested, output unverified"
-                abrLastProofMs = nowMs
-            }
-            recordDiagnostic(
-                DiagnosticEventId.CAPTURE_STAGE,
-                "component=shared_encoder stage=profile_step_down_fallback reason=shared_rootencoder_resolution_fixed"
-            )
+        if (record.state == MediaGraphTransaction.State.REJECTED_UNSUPPORTED) {
+            // Do not bypass executeBitrate's session, transport and output-evidence gates.
+            // The existing shared network governor remains responsible for safe bitrate commands.
+            abrLastProof = "Shared encoder resolution unchanged: ${record.reason}. Automatic bitrate remains evidence-gated."
+            abrLastProofMs = nowMs
+            recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                "component=shared_encoder stage=profile_step_down_rejected reason=shared_rootencoder_resolution_fixed")
         }
         return record
     }

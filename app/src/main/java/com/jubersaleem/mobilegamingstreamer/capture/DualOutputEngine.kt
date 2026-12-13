@@ -299,12 +299,7 @@ internal class DualOutputEngine(
         for (pipeline in active) {
             if (asi.isProfileStepDownEligible(pipeline.id, now)) {
                 val currentProfile = synchronized(frameLock) { pipeline.profile }
-                val nextQuality = when (currentProfile.quality) {
-                    "1440p" -> "1080p"
-                    "1080p" -> "720p"
-                    "720p" -> "480p"
-                    else -> null
-                }
+                val nextQuality = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.nextLowerQuality(currentProfile.quality)
                 if (nextQuality != null) {
                     val defaultKbps = BitratePolicy.defaultBitrate(nextQuality, 30) / 1000
                     val nextKbps = minOf(currentProfile.effectiveVideoBitrateKbps(), defaultKbps)

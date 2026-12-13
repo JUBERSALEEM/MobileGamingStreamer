@@ -46,6 +46,15 @@ class StreamingProfileSelectorTest {
         evidence: DeviceEncoderEvidence
     ): StreamingSelection = StreamingProfileSelector.selectOne("dest", "Dest", requested, mode, evidence)
 
+    @Test
+    fun adaptiveResolutionLadderNeverInventsAnUnsupported480pRung() {
+        val rules = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+        assertEquals("1080p", rules.nextLowerQuality("1440p"))
+        assertEquals("720p", rules.nextLowerQuality("1080p"))
+        assertNull(rules.nextLowerQuality("720p"))
+        assertNull(rules.nextLowerQuality("480p"))
+    }
+
     // ---- Capability states ------------------------------------------------
 
     @Test

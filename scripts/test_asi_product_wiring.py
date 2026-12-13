@@ -334,10 +334,10 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('stream.currentVideoResolution()', tx)
         self.assertIn('id = record.id', tx)
         self.assertIn('detail = record.reason', tx)
-        self.assertIn('output unverified', tx)
         self.assertIn('ThermalWorkloadMonitor.asi.observeMediaTransaction(', tx)
-        self.assertIn('applyEncoderBitrate(reliefBps, manual = false)', tx)
-        self.assertIn('stage=profile_step_down_fallback', tx)
+        self.assertNotIn('applyEncoderBitrate(', tx)
+        self.assertIn('stage=profile_step_down_rejected', tx)
+        self.assertIn('executeBitrate', service)
 
 if __name__ == '__main__':
     unittest.main()

@@ -173,12 +173,8 @@ internal object AdaptiveWorkloadLearning {
 /** Whole-session selection: never infer a different scene, topology or bitrate from
  * a previously observed one. The normal advertised-capability checks still run. */
 internal object ExperienceDrivenStartup {
-    private val QUALITY_LADDER = listOf("1440p", "1080p", "720p", "480p")
-
-    private fun lowerQuality(quality: String): String? {
-        val idx = QUALITY_LADDER.indexOf(quality)
-        return if (idx in 0 until QUALITY_LADDER.lastIndex) QUALITY_LADDER[idx + 1] else null
-    }
+    private fun lowerQuality(quality: String): String? =
+        com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.nextLowerQuality(quality)
 
     fun select(requests: List<StreamRequest>, mode: StreamingMode, evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions, records: List<AdaptiveWorkloadLearning.Record>, nowWallMs: Long,

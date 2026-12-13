@@ -109,6 +109,12 @@ object DestinationProfileRules {
     /** Resolution rungs this app will ever request. */
     val QUALITIES = listOf("720p", "1080p", "1440p")
 
+    /** Next supported lower output rung; never manufacture an unsupported profile. */
+    fun nextLowerQuality(quality: String): String? {
+        val index = QUALITIES.indexOf(quality)
+        return if (index > 0) QUALITIES[index - 1] else null
+    }
+
     /** Bitrate bounds (kbps): below is unwatchable, above is unrealistic. */
     const val MIN_VIDEO_KBPS = 500
     const val MAX_VIDEO_KBPS = 25_000
