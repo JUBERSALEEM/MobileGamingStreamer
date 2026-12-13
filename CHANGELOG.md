@@ -1,4 +1,5 @@
 ## 0.5.79-dev
+- Restore Android compilation for startup-profile review and the shared-encoder transaction reporting path.
 - Refine Sky Blue Clay tones and honor the selected card gradient direction.
 - Reduce dark Clay card extrusion and exterior shadow strength while retaining inner bevels.
 - Visual appearance and streaming behaviour require device validation; this is not a production acceptance claim.

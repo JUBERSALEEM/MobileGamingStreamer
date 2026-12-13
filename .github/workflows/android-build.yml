@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+      publish_apk:
+        description: 'Publish a new versioned pre-release after an APK-only build'
+        required: false
+        default: false
+        type: boolean
       verify_only:
         description: 'Compile and test only; never assemble, sign, publish or release APKs'
         required: false
@@ -50,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -81,6 +86,37 @@ jobs:
           name: apk-only-${{ github.sha }}-${{ inputs.variant }}
           path: app/build/outputs/apk/${{ inputs.variant }}/app-${{ inputs.variant }}.apk
           if-no-files-found: error
+      - name: Publish new versioned pre-release
+        if: inputs.publish_apk == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANT: ${{ inputs.variant }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$VARIANT" = release || { echo '::error::Only release APKs may be published'; exit 1; }
+          VERSION="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
+          CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$VERSION" && test -n "$CODE"
+          TAG="v$VERSION"
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || status=$?
+          if [ "$status" -eq 0 ]; then echo "::error::Tag $TAG already exists; refusing to overwrite"; exit 1; fi
+          if [ "$status" -ne 2 ]; then echo '::error::Unable to check existing tags'; exit 1; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to overwrite"; exit 1
+          fi
+          APK="app/build/outputs/apk/$VARIANT/app-$VARIANT.apk"
+          test -s "$APK"
+          SDK_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$SDK_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          CHANGES="$(awk -v h="## ${VERSION}-dev" 'index($0, h) == 1 { f=1; next } f && /^## / { exit } f' CHANGELOG.md)"
+          test -n "$CHANGES"
+          printf 'MobileGamingStreamer %s (versionCode %s). Pre-release test build; physical device and receiver validation remain outstanding.\n\nCommit: %s\nWorkflow run: https://github.com/%s/actions/runs/%s\nAPK SHA-256: %s\nSigning: repository development key, not a Play production key.\n\n%s\n' "$VERSION" "$CODE" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$SHA256" "$CHANGES" > release-notes.txt
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MobileGamingStreamer $TAG — test build" --notes-file release-notes.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          echo "::notice title=Published APK SHA256::$SHA256"
 
   verify-release-artifact:
     if: inputs.apk_only != true && inputs.release_verification_only == true
