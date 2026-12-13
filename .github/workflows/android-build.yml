@@ -65,10 +65,16 @@ jobs:
         run: |
           set -euo pipefail
           test -f debug-signing/debug.keystore
-          if [ "${{ inputs.variant }}" = debug ]; then
-            gradle :app:assembleDebug --no-daemon --console=plain
-          else
-            gradle :app:assembleRelease --no-daemon --console=plain
+          if [ "${{ inputs.variant }}" = debug ]; then task=:app:assembleDebug; else task=:app:assembleRelease; fi
+          if ! gradle "$task" --no-daemon --console=plain > apk-build.log 2>&1; then
+            python3 - <<'PYFAIL'
+          from pathlib import Path
+          lines = Path('apk-build.log').read_text(errors='replace').splitlines()
+          selected = [line for line in lines if any(x in line for x in ('e: file:', 'What went wrong:', 'Execution failed', 'Could not resolve', 'Could not find', 'Could not GET', 'Caused by:', 'error:'))]
+          for line in (selected or lines[-30:])[:40]:
+              print('::error::' + line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYFAIL
+            exit 1
           fi
       - uses: actions/upload-artifact@v4
         with:
