@@ -455,22 +455,26 @@ class OutputPipeline(
         client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
         client.setAudioInfo(audioSampleRate, audioStereo)
         client.setVideoCodec(VideoCodec.H264)
-        client.setVideoResolution(width, height)
-        client.setFps(fps)
-        // Bound the library queue to the backlog policy's window. The library default
-        // (400 items) lets a stall build a burst several seconds long.
-        try {
-            client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
-        } catch (error: RuntimeException) {
-            Log.w(TAG, "[$id] could not bound transport queue: ${error.javaClass.simpleName}")
+        // Callers hold the encoder owner's codec lock through transport install,
+        // so a concurrent replacement cannot mix or supersede this profile.
+        val owner = encoderParent ?: this
+        TransportVideoProfile(owner.activeWidth, owner.activeHeight, owner.activeFps).apply(
+            client::setVideoResolution, client::setFps) { capacity ->
+            try {
+                client.resizeCache(capacity)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "[$id] could not bound transport queue: ${error.javaClass.simpleName}")
+            }
         }
     }
 
     /** Connect the first transport. Generation [INITIAL_GENERATION]. */
     fun connect(url: String) {
-        if (!isCurrent(INITIAL_GENERATION)) return
-        val current = activeClient
-        configure(current)
+        val owner = encoderParent ?: this
+        val current = synchronized(owner.codecControlLock) {
+            if (!isCurrent(INITIAL_GENERATION)) return
+            activeClient.also { configure(it) }
+        }
         try {
             current.connect(url)
         } catch (_: RuntimeException) {
@@ -489,23 +493,26 @@ class OutputPipeline(
      *   released (nothing is connected then).
      */
     fun openTransport(url: String): Long {
-        val opened: Pair<Long, RtmpClient>? = synchronized(transportLock) {
-            if (closed) {
-                null
-            } else {
-                val gen = generation + 1
-                generation = gen
-                val client = RtmpClient(gatedChecker(gen))
-                configure(client)
-                // Declare the video before connecting: the new transport must not
-                // wait for the codec to re-announce SPS/PPS, which it does once.
-                val sps = cachedSps
-                val pps = cachedPps
-                if (sps != null && pps != null) {
-                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+        val owner = encoderParent ?: this
+        val opened: Pair<Long, RtmpClient>? = synchronized(owner.codecControlLock) {
+            synchronized(transportLock) {
+                if (closed) {
+                    null
+                } else {
+                    val gen = generation + 1
+                    generation = gen
+                    val client = RtmpClient(gatedChecker(gen))
+                    configure(client)
+                    // Declare the video before connecting: the new transport must not
+                    // wait for the codec to re-announce SPS/PPS, which it does once.
+                    val sps = cachedSps
+                    val pps = cachedPps
+                    if (sps != null && pps != null) {
+                        client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                    }
+                    activeClient = client
+                    Pair(gen, client)
                 }
-                activeClient = client
-                Pair(gen, client)
             }
         }
         if (opened == null) return NO_TRANSPORT

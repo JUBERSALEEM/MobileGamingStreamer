@@ -32,6 +32,15 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, audioStereo)", ENGINE)
         self.assertNotIn("setAudioInfo(SAMPLE_RATE", PIPELINE)
 
+    def test_reconnect_profile_is_captured_under_encoder_ownership_lock(self):
+        configure = function(PIPELINE, "private fun configure(", "/** Connect the first")
+        self.assertIn("TransportVideoProfile(owner.activeWidth, owner.activeHeight, owner.activeFps)", configure)
+        connect = function(PIPELINE, "fun connect(url:", "/**\n     * Open a NEW transport")
+        reconnect = function(PIPELINE, "fun openTransport(", "fun supersedeTransport(")
+        self.assertIn("synchronized(owner.codecControlLock)", connect)
+        self.assertIn("synchronized(owner.codecControlLock)", reconnect)
+        self.assertLess(reconnect.index("configure(client)"), reconnect.index("activeClient = client"))
+
     def test_first_connection_is_suspended_and_keyframe_gated(self):
         self.assertIn("private var suspended = true", PIPELINE)
         self.assertIn("private var awaitingKeyframe = true", PIPELINE)
