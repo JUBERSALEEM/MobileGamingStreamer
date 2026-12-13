@@ -1,3 +1,8 @@
+## 0.5.79-dev
+- Refine Sky Blue Clay tones and honor the selected card gradient direction.
+- Reduce dark Clay card extrusion and exterior shadow strength while retaining inner bevels.
+- Visual appearance and streaming behaviour require device validation; this is not a production acceptance claim.
+
 ## 0.5.78-dev
 - Thermal Phase 1: make the encoded governor cap bite 30 FPS streams and use forecast headroom so adaptive FPS reductions are visible and governed by the approved policy.
 - Thermal Phase 2: disable per-packet RTMP logs (T14) and split audio from the video encoder grouping (T18) to reduce encode-path overhead.
