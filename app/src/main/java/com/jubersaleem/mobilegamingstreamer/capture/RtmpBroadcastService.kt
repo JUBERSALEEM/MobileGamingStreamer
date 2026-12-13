@@ -56,6 +56,7 @@ import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.jubersaleem.mobilegamingstreamer.capture.VideoSourceFallbackPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
