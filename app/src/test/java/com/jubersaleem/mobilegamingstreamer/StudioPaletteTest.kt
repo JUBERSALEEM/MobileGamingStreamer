@@ -100,6 +100,19 @@ class StudioPaletteTest {
     }
 
     @Test
+    fun skyBlueClayRemainsSelectableAndReadableInBothModes() {
+        for (dark in listOf(false, true)) {
+            val p = resolveStudioPalette(StudioPalette.SLATE, dark, MgsMaterial.CLAY)
+            assertEquals(dark, p.isDark)
+            for (background in listOf(p.background, p.surface, p.elevated, p.inset)) {
+                assertTrue("sky text contrast dark=$dark", ratio(p.text, background) >= 4.5)
+                assertTrue("sky muted contrast dark=$dark", ratio(p.muted, background) >= 4.5)
+            }
+            assertTrue(ratio(p.onPrimary, p.primary) >= 4.5)
+        }
+    }
+
+    @Test
     fun decodeFallsBackToDefaultAndAcceptsEachName() {
         assertEquals(StudioPalette.MATTE_BLACK, ThemePrefs.decodePalette(null))
         assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette("nonsense"))

@@ -23,6 +23,17 @@ class DynamicThemeTest(unittest.TestCase):
         self.assertIn('bubblePrefs.registerOnSharedPreferenceChangeListener(themeListener)', text)
         self.assertIn('bubblePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)', text)
         self.assertIn('handler.removeCallbacks(themeRefresh)', text)
+    def test_clay_uses_the_selected_gradient_direction_and_bounded_dark_depth(self):
+        material = (SRC / 'ClayStudioMaterial.kt').read_text()
+        directions = (SRC / 'MgsStyle.kt').read_text()
+        spec = (SRC / 'ClayEngineSpec.kt').read_text()
+        self.assertIn('val bodyBrush = gradient.brush(tones)', material)
+        self.assertIn('darkClayConvexFace(shape, bodyBrush)', material)
+        self.assertIn('DIAGONAL -> androidx.compose.ui.graphics.Brush.linearGradient(colors)', directions)
+        self.assertIn('VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors)', directions)
+        self.assertIn('0 -> 1f; 1 -> 2f; else -> 3f', spec)
+        self.assertIn('if (palette.isDark) .16f else .24f', material)
+
     def test_settings_uses_dynamic_roles(self):
         text = (SRC / 'AetherSettingsPage.kt').read_text()
         self.assertNotIn('NeuSky.', text)

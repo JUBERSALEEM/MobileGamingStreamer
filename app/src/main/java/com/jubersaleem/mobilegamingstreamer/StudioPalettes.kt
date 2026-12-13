@@ -72,7 +72,7 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             primarySoft = Color(0xFF202126), onPrimary = Color(0xFF101115))
         val saved = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
         val hue = when (this) {
-            SLATE -> Color(0xFFBCEAF5)
+            SLATE -> if (darkTheme) Color(0xFFBCEAF5) else Color(0xFFAADCEB)
             PASTEL -> Color(0xFFCDC8FF)
             EMERALD -> Color(0xFFBEECDD)
             CORAL -> Color(0xFFFFD3C5)
@@ -92,12 +92,12 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             DEFAULT, MATTE_BLACK -> Color(0xFF7030D9)
         }
         return buildStudioPalette(saved.copy(
-            surface = if (darkTheme) mixColor(hue, Color(0xFF110D20), .88f) else mixColor(hue, Color.White, .42f),
+            surface = if (darkTheme) mixColor(hue, Color(0xFF110D20), .88f) else mixColor(hue, Color.White, if (this == SLATE) .32f else .42f),
             highlight = if (darkTheme) hue else Color.White,
             shadow = if (darkTheme) Color(0xFF05030C) else mixColor(hue, accent, .30f),
             accent = if (darkTheme) mixColor(accent, hue, .62f) else accent,
-            text = if (darkTheme) Color(0xFFF8F3FF) else Color(0xFF211832),
-            muted = if (darkTheme) Color(0xFFD5CCE5) else Color(0xFF514461),
+            text = if (darkTheme) Color(0xFFF8F3FF) else if (this == SLATE) Color(0xFF102D3B) else Color(0xFF211832),
+            muted = if (darkTheme) Color(0xFFD5CCE5) else if (this == SLATE) Color(0xFF385666) else Color(0xFF514461),
             isDark = darkTheme
         ))
     }

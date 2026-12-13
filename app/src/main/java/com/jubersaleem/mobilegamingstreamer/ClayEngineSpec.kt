@@ -10,7 +10,7 @@ internal object ClayEngineSpec {
 
     /** Reference-inspired extrusion; pressure compresses it without changing layout. */
     fun darkExtrusionDp(level: Int, pressure: Float): Float {
-        val depth = when (level.coerceIn(0, 2)) { 0 -> 3f; 1 -> 6f; else -> 11f }
+        val depth = when (level.coerceIn(0, 2)) { 0 -> 1f; 1 -> 2f; else -> 3f }
         val safePressure = pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         return depth * (1f - safePressure * .75f)
     }
