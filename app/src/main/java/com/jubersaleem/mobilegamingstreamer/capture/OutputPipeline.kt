@@ -85,7 +85,7 @@ class OutputPipeline(
     private val audioSampleRate: Int = 48_000,
     private val audioStereo: Boolean = true,
     val diagnosticLane: Int = 1,
-    private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null,
+    private val onVideoFormat: ((Long, Int, Int, String?) -> Unit)? = null,
     private val lineageSessionId: Long
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
@@ -166,15 +166,15 @@ class OutputPipeline(
     fun attachConsumer(child: OutputPipeline) {
         check(child !== this && child.encoderParent == null && !closed)
         check(child.width == width && child.height == height && child.fps == fps && child.bitrateBps == bitrateBps && child.iframeSeconds == iframeSeconds)
-        val format = synchronized(groupLock) {
+        val (formatGeneration, format) = synchronized(codecControlLock) { synchronized(groupLock) {
             child.encoderParent = this
             child.startedAtMs = startedAtMs
             child.running.set(true)
             child.cachedSps = cachedSps; child.cachedPps = cachedPps
             consumers.add(child)
-            actualFormat
-        }
-        format?.let { child.onVideoFormat?.invoke(it.first, it.second, it.third) }
+            encoderGeneration to actualFormat
+        } }
+        format?.let { child.onVideoFormat?.invoke(formatGeneration, it.first, it.second, it.third) }
     }
     /** Ends only this destination; group encoder remains until its final member retires. */
     fun releaseDestination() {
@@ -751,6 +751,8 @@ class OutputPipeline(
                     member.activeBitrateBps = activeBitrateBps
                     member.activeEncoderName = activeEncoderName
                     member.sentSpsPps = false
+                    member.cachedSps = null
+                    member.cachedPps = null
                     member.awaitingKeyframe = true
                     try {
                         member.activeClient.setVideoResolution(activeWidth, activeHeight)
@@ -870,7 +872,7 @@ class OutputPipeline(
                                 } else {
                                     encoderOutputCounter.record(info.size, info.presentationTimeUs)
                                     frameLineage.encoded(info.presentationTimeUs)
-                                    fanout { member -> member.acceptEncoded(buffer.duplicate(), info) }
+                                    fanout { member -> member.acceptEncoded(buffer.duplicate(), info, activeGeneration) }
                                 }
                             }
                         }
@@ -902,7 +904,7 @@ class OutputPipeline(
                                 consumers.toList()
                             }
                         } ?: continue
-                        fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError) }
+                        fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(activeGeneration, actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
                             reportDrainDeath(geometryError, active)
                             break
@@ -911,15 +913,29 @@ class OutputPipeline(
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
                             // Cache this encoder's own SPS/PPS for every later transport.
-                            val configured = synchronized(groupLock) {
-                                cachedSps = copyOf(sps); cachedPps = copyOf(pps)
-                                consumers.toList().also { members -> members.forEach { member ->
-                                    member.cachedSps = cachedSps; member.cachedPps = cachedPps
-                                } }
+                            var configured = emptyList<OutputPipeline>()
+                            EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
+                                { encoderGeneration }, { codec === active }) {
+                                synchronized(groupLock) {
+                                    cachedSps = copyOf(sps); cachedPps = copyOf(pps)
+                                    configured = consumers.toList()
+                                    configured.forEach { member ->
+                                        member.cachedSps = cachedSps; member.cachedPps = cachedPps
+                                    }
+                                }
                             }
                             fanout(configured) { member ->
-                                member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
-                                member.sentSpsPps = true
+                                // Packetizer configuration is in-memory, not socket I/O. Serialize
+                                // it with replacement and reconnect's client swap.
+                                EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
+                                    { encoderGeneration }, { codec === active }) {
+                                    synchronized(member.transportLock) {
+                                        if (!member.closed) {
+                                            member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
+                                            member.sentSpsPps = true
+                                        }
+                                    }
+                                }
                             }
                         } else if (sps != null && pps == null) {
                             lastError = "encoder produced SPS without PPS"
@@ -947,7 +963,8 @@ class OutputPipeline(
     }
 
     private var seenTransportGeneration = INITIAL_GENERATION
-    private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+    private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo, encoderGen: Long) {
+        if (encoderGen != currentEncoderGeneration()) return
         val current = generation
         if (current != seenTransportGeneration) {
             seenTransportGeneration = current; mediaReported = false; awaitingKeyframe = true
@@ -973,10 +990,19 @@ class OutputPipeline(
             // seconds of stale video in a burst after it recovers.
             if (client != null) {
                 if (!sentSpsPps) {
-                    val (sps, pps) = synchronized(groupLock) { cachedSps to cachedPps }
-                    if (sps != null && pps != null) {
-                        client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
-                        sentSpsPps = true
+                    val owner = encoderParent ?: this
+                    EncoderGenerationFence.applyIfCurrent(owner.codecControlLock, encoderGen,
+                        { owner.encoderGeneration }) {
+                        synchronized(transportLock) {
+                            if (!closed && client === activeClient && !sentSpsPps) {
+                                val sps = cachedSps
+                                val pps = cachedPps
+                                if (sps != null && pps != null) {
+                                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                                    sentSpsPps = true
+                                }
+                            }
+                        }
                     }
                 }
                 if (!sentSpsPps) {

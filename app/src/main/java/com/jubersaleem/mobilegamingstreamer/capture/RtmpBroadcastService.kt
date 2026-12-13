@@ -3301,9 +3301,10 @@ class RtmpBroadcastService : Service() {
             }
         }
 
-        override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
+        override fun onVideoFormat(id: String, encoderGeneration: Long, width: Int, height: Int, error: String?) {
             handler.post {
-                if (!dualGate.accepts(token) || stopping) return@post
+                if (!dualGate.accepts(token) || stopping ||
+                    activeDualEngine?.isCurrentEncoderGeneration(id, encoderGeneration) != true) return@post
                 if (error != null) {
                     stopBroadcast("Output orientation mismatch · ${dualLabels[id] ?: id}: $error")
                     return@post

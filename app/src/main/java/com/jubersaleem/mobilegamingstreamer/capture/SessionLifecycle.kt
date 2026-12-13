@@ -85,8 +85,8 @@ internal class SessionScopedCallbacks(
     override fun onCaptureFrame(projection: Any) {
         if (gate.accepts(token)) target.onCaptureFrame(projection)
     }
-    override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
-        if (gate.accepts(token)) target.onVideoFormat(id, width, height, error)
+    override fun onVideoFormat(id: String, encoderGeneration: Long, width: Int, height: Int, error: String?) {
+        if (gate.accepts(token)) target.onVideoFormat(id, encoderGeneration, width, height, error)
     }
 
     override fun onPipelineLive(id: String) {

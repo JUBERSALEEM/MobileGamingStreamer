@@ -112,7 +112,7 @@ internal class DualOutputEngine(
         fun onCaptureInterrupted(projection: Any?, reason: String) {}
         fun onCaptureFrame(projection: Any) {}
 
-        fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {}
+        fun onVideoFormat(id: String, encoderGeneration: Long, width: Int, height: Int, error: String?) {}
 
         fun onPipelineLive(id: String)
 
@@ -770,6 +770,9 @@ internal class DualOutputEngine(
     /** Each output's live transport owner, keyed by id. Written before connect, removed at stop. */
     private val outputs = ConcurrentHashMap<String, OutputPipeline>()
 
+    internal fun isCurrentEncoderGeneration(id: String, generation: Long): Boolean =
+        outputs[id]?.currentEncoderGeneration() == generation
+
     // ---- audio: encoded ONCE, fanned out ----------------------------
     // Encoding audio per pipeline would capture the microphone twice and
     // run two independent clocks, which drifts the two outputs apart.
@@ -1258,7 +1261,7 @@ internal class DualOutputEngine(
             audioSampleRate = audioSampleRate,
             audioStereo = audioStereo,
             diagnosticLane = inputs.indexOf(input) + 1,
-            onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) },
+            onVideoFormat = { generation, width, height, error -> callbacks.onVideoFormat(input.id, generation, width, height, error) },
             lineageSessionId = asi.sessionId
         )
 

@@ -14,7 +14,7 @@ class DualOutputEngine {
         fun onCaptureEvent(detail: String) {}
         fun onCaptureInterrupted(projection: Any?, reason: String) {}
         fun onCaptureFrame(projection: Any) {}
-        fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {}
+        fun onVideoFormat(id: String, encoderGeneration: Long, width: Int, height: Int, error: String?) {}
         fun onPipelineLive(id: String)
         fun onPipelineFailed(id: String, reason: FailureReason)
         fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason)
