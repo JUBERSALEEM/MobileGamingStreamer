@@ -359,6 +359,21 @@ class AsiCoordinatorTest {
         assertNull(plan.bitrate!!.commandedBps)
     }
 
+    @Test fun staleAndConcurrentTransactionReportsCannotDisplaceOwnerOrResurrectTerminalState() {
+        val asi = AsiCoordinator()
+        asi.observeMediaTransaction(100, 4, "g1", "SWITCHED_AWAITING_DOWNSTREAM", "owner")
+        asi.observeMediaTransaction(101, 5, "g1", "REJECTED_CONSTRAINTS", "concurrent")
+        assertEquals(4L, asi.snapshot().mediaTransactions.getValue("g1").id)
+        asi.observeMediaTransaction(102, 4, "g1", "ROLLBACK_UNVERIFIED", "unknown")
+        asi.observeMediaTransaction(103, 4, "g1", "COMMITTED_DOWNSTREAM_VERIFIED", "late")
+        asi.observeMediaTransaction(104, 3, "g1", "COMMITTED_DOWNSTREAM_VERIFIED", "old")
+        assertEquals("ROLLBACK_UNVERIFIED", asi.snapshot().mediaTransactions.getValue("g1").state)
+        asi.observeMediaTransaction(105, 5, "g1", "REQUESTED", "new")
+        assertEquals(5L, asi.snapshot().mediaTransactions.getValue("g1").id)
+        asi.observeMediaTransaction(104, 5, "g1", "PREPARED_CANDIDATE", "stale time")
+        assertEquals("REQUESTED", asi.snapshot().mediaTransactions.getValue("g1").state)
+    }
+
     @Test fun inFlightMediaTransactionHoldsIndependentBitrateAndFpsRecovery() {
         val asi = AsiCoordinator()
         asi.observeMemory(1_000L, false)

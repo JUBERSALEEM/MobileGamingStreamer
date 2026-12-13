@@ -168,7 +168,7 @@ class MediaGraphTransactionTest {
     }
 
     @Test
-    fun switchOrAppliedReadbackMismatchRollsBackAndVerifiesPriorConfiguration() {
+    fun switchOrAppliedReadbackMismatchLeavesDownstreamRollbackUnverified() {
         val tx = MediaGraphTransaction(sessionId = 10L)
         val current = baseSpec()
         val requested = current.copy(fps = 60, bitrateBps = 5_000_000)
@@ -186,12 +186,18 @@ class MediaGraphTransactionTest {
             constraints = directConstraints(),
             hooks = harness
         )
-        assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED, outcome.state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, outcome.state)
+        assertTrue(outcome.reason.contains("downstream restoration unverified"))
         assertEquals(current, outcome.restoredReadback)
         assertEquals(current, harness.activeSpec)
         assertEquals(1, harness.rollbackCount)
         assertEquals(1, harness.cleanupCount)
-        assertFalse(tx.hasUncertainRollback("group-a"))
+        assertTrue(tx.hasUncertainRollback("group-a"))
+        val blocked = tx.execute(2_000L, MediaGraphTransaction.Kind.VIDEO_PROFILE, current, requested,
+            directConstraints(), hooks = harness)
+        assertEquals(outcome.transactionId, blocked.transactionId)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, blocked.state)
+        assertEquals(1, harness.rollbackCount)
     }
 
     @Test
@@ -243,7 +249,8 @@ class MediaGraphTransactionTest {
             verifiedDestinations = setOf("yt"),
             codecConsistent = true
         )!!
-        assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED, rolledBack.state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, rolledBack.state)
+        assertTrue(rolledBack.reason.contains("downstream restoration unverified"))
         assertEquals(current, rolledBack.restoredReadback)
         assertEquals(current, harness.activeSpec)
         assertEquals(1, harness.rollbackCount)
@@ -387,7 +394,7 @@ class MediaGraphTransactionTest {
         tx.retire(nowMs = 4_000L)
         val snapshot = tx.snapshot()
         assertEquals(MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED, snapshot.getValue("group-a").state)
-        assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED, snapshot.getValue("group-b").state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, snapshot.getValue("group-b").state)
         assertEquals(specB, harnessB.activeSpec)
     }
 

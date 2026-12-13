@@ -29,7 +29,8 @@ package com.jubersaleem.mobilegamingstreamer.capture
  *    If switching, applied readback, or downstream verification fails or
  *    expires, the coordinator invokes `rollbackToPrior()`, reads back the
  *    restored configuration (`readbackRestored()`), cleans up the candidate,
- *    and records [State.ROLLED_BACK_VERIFIED] or [State.ROLLBACK_UNVERIFIED].
+ *    and reports [State.ROLLBACK_UNVERIFIED] until downstream restoration is verified.
+ *    Local configuration readback alone is not proof of restored delivery.
  */
 internal class MediaGraphTransaction(
     val sessionId: Long,
@@ -172,11 +173,11 @@ internal class MediaGraphTransaction(
             }
             val restoredSpec = try { typed.hooks.readbackRestored() } catch (_: Throwable) { null }
             typed.cleanupCandidateOnce()
-            val verified = rolledBack && restoredSpec == typed.record.currentSpec
+            val localRestored = rolledBack && restoredSpec == typed.record.currentSpec
             val finalRecord = typed.record.copy(
                 restoredReadback = restoredSpec,
-                state = if (verified) State.ROLLED_BACK_VERIFIED else State.ROLLBACK_UNVERIFIED,
-                reason = if (verified) "Session retired during verification; prior configuration restored and verified"
+                state = State.ROLLBACK_UNVERIFIED,
+                reason = if (localRestored) "Session retired; prior configuration read back locally, downstream restoration unverified"
                 else "Session retired during verification; prior configuration restoration unverified",
                 completedAtMs = nowMs.coerceAtLeast(typed.record.startedAtMs)
             )
@@ -286,6 +287,9 @@ internal class MediaGraphTransaction(
                 fence = initialFence
             ).also { recordOutcome(it) }
         }
+        // A local rollback readback does not establish downstream recovery. Do not
+        // let a newer request overwrite that uncertainty or touch the media graph.
+        latestByGroup[requested.groupId]?.takeIf { it.state == State.ROLLBACK_UNVERIFIED }?.let { return it }
         if (requested.groupId in inFlightGroups || active.containsKey(requested.groupId)) {
             return Record(
                 transactionId = txId,
@@ -416,7 +420,7 @@ internal class MediaGraphTransaction(
                     postRestoreFence.memberGenerations == initialFence.memberGenerations &&
                     postRestoreFence.groupGeneration >= initialFence.groupGeneration
                 cleanupOnce()
-                val restoreVerified = rolledBack && restoredSpec == current && restoreFenceValid
+                val localRestored = rolledBack && restoredSpec == current && restoreFenceValid
                 val completedAt = clock().coerceAtLeast(nowMs)
                 return Record(
                     transactionId = txId,
@@ -426,9 +430,9 @@ internal class MediaGraphTransaction(
                     requestedSpec = requested,
                     appliedReadback = appliedSpec,
                     restoredReadback = restoredSpec,
-                    state = if (restoreVerified) State.ROLLED_BACK_VERIFIED else State.ROLLBACK_UNVERIFIED,
-                    reason = if (restoreVerified) {
-                        "Candidate switch or applied readback failed; prior configuration restored and verified"
+                    state = State.ROLLBACK_UNVERIFIED,
+                    reason = if (localRestored) {
+                        "Candidate switch or applied readback failed; prior configuration read back locally, downstream restoration unverified"
                     } else {
                         "Candidate switch failed and prior configuration restoration could not be verified"
                     },
@@ -532,7 +536,7 @@ internal class MediaGraphTransaction(
             }
             val restoredSpec = try { entry.hooks.readbackRestored() } catch (_: Throwable) { null }
             entry.cleanupCandidateOnce()
-            val restoreVerified = rolledBack && restoredSpec == currentRecord.currentSpec
+            val localRestored = rolledBack && restoredSpec == currentRecord.currentSpec
             val cause = when {
                 fenceChanged -> "Owner, capture or destination generation changed before verification"
                 codecContradicted -> "Post-switch codec output contradicted target"
@@ -540,8 +544,8 @@ internal class MediaGraphTransaction(
             }
             val finished = currentRecord.copy(
                 restoredReadback = restoredSpec,
-                state = if (restoreVerified) State.ROLLED_BACK_VERIFIED else State.ROLLBACK_UNVERIFIED,
-                reason = if (restoreVerified) "$cause; prior configuration restored and verified"
+                state = State.ROLLBACK_UNVERIFIED,
+                reason = if (localRestored) "$cause; prior configuration read back locally, downstream restoration unverified"
                 else "$cause; prior configuration restoration could not be verified",
                 completedAtMs = nowMs.coerceAtLeast(switchedAt),
                 verifiedDestinations = mergedVerified,

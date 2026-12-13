@@ -1060,7 +1060,18 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         detail: String = ""
     ): Plan {
         require(now >= 0)
-        if (retired || groupId.isBlank()) return prior
+        if (retired || groupId.isBlank() || id <= 0L) return prior
+        val previous = mediaTransactions[groupId]
+        val pendingStates = setOf("REQUESTED", "PREPARED_CANDIDATE", "SWITCHED_AWAITING_DOWNSTREAM")
+        if (previous != null) {
+            if (now < previous.updatedAtMs || id < previous.id) return prior
+            // A rejected concurrent request must not displace the in-flight owner.
+            if (id != previous.id && previous.state in pendingStates) return prior
+            // A terminal result is immutable: late callbacks cannot resurrect or re-commit it.
+            if (id == previous.id && previous.state !in pendingStates) return prior
+            if (id == previous.id && state in pendingStates &&
+                pendingStates.indexOf(state) < pendingStates.indexOf(previous.state)) return prior
+        }
         mediaTransactions[groupId] = MediaTransactionEvidence(id, groupId, state, now, detail)
         localQualification.reset()
         if (state in setOf("REQUESTED", "PREPARED_CANDIDATE", "SWITCHED_AWAITING_DOWNSTREAM")) {
