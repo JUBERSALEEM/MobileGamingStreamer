@@ -49,6 +49,16 @@ class FpsOutputEffectTest {
         for (end in listOf(9_000L, 11_000L, 13_000L)) effects.observe("a", end, window(end, 60))
         assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, effects.snapshot().getValue("a").state)
     }
+    @Test fun fortyTwoFpsDoesNotQualifyAsStableSixty() {
+        val effects = FpsOutputEffect()
+        effects.applied("a", 1, 60, 0)
+        for (end in listOf(3_000L, 5_000L, 7_000L)) effects.observe("a", end, window(end, 84))
+        assertEquals(FpsOutputEffect.State.INCONCLUSIVE, effects.snapshot().getValue("a").state)
+        assertFalse(effects.clearForRecovery("a", 7_000))
+        for (end in listOf(9_000L, 11_000L, 13_000L)) effects.observe("a", end, window(end, 108))
+        assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, effects.snapshot().getValue("a").state)
+        assertTrue(effects.clearForRecovery("a", 13_000))
+    }
     @Test fun supersededAndOutOfOrderSamplesCannotSatisfyNewCommand() {
         val effects = FpsOutputEffect()
         effects.applied("a", 1, 15, 1_000)

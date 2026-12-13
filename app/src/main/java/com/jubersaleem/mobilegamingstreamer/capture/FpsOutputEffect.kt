@@ -55,7 +55,10 @@ internal class FpsOutputEffect {
         val state = when {
             a.duration < 6_000 -> State.INCONCLUSIVE
             fps > a.evidence.targetFps * 1.2 + 2 -> State.OUTPUT_ABOVE_BAND
-            fps < a.evidence.targetFps * .70 -> State.INCONCLUSIVE
+            // A loose 70% floor would label 42 fps as consistent with a
+            // 60 fps request. Sparse demand or slower output stays unknown;
+            // local cadence alone cannot diagnose the reason for the shortfall.
+            fps < a.evidence.targetFps * .90 -> State.INCONCLUSIVE
             else -> State.OUTPUT_WITHIN_BAND
         }
         a.evidence = a.evidence.copy(state = state, outputAtMs = end,
