@@ -73,12 +73,12 @@ internal class SharedVideoFrameLineage(
     private var activeEncoderGeneration = 0L
     private var encoderSurfaceMode = false
 
-    private var lastOfferedScenePtsUs: Long? = null
-    private var lastLatchedSourcePtsUs: Long? = null
-    private var lastOfferedGlPtsUs: Long? = null
-    private var lastEncodedRawPtsUs: Long? = null
-    private var lastEncodedCodecPtsUs: Long? = null
-    private var lastEncodedAtMs: Long? = null
+    private var lastOfferedScenePtsUs = -1L
+    private var lastLatchedSourcePtsUs = -1L
+    private var lastOfferedGlPtsUs = -1L
+    private var lastEncodedRawPtsUs = -1L
+    private var lastEncodedCodecPtsUs = -1L
+    private var lastEncodedAtMs = -1L
 
     private var captureAmbiguous = false
     private var glAmbiguous = false
@@ -98,8 +98,8 @@ internal class SharedVideoFrameLineage(
         val gen = ++captureGenerationCounter
         activeCaptureOwner = owner
         activeCaptureGeneration = gen
-        lastOfferedScenePtsUs = null
-        lastLatchedSourcePtsUs = null
+        lastOfferedScenePtsUs = -1L
+        lastLatchedSourcePtsUs = -1L
         captureAmbiguous = false
         return gen
     }
@@ -115,8 +115,8 @@ internal class SharedVideoFrameLineage(
     fun invalidateCaptureGeneration() {
         activeCaptureOwner = null
         activeCaptureGeneration = 0L
-        lastOfferedScenePtsUs = null
-        lastLatchedSourcePtsUs = null
+        lastOfferedScenePtsUs = -1L
+        lastLatchedSourcePtsUs = -1L
         captureAmbiguous = false
     }
 
@@ -141,7 +141,7 @@ internal class SharedVideoFrameLineage(
         val scenePtsUs = scenePtsNs / 1_000L
         if (scenePtsUs <= 0L) return false
         val s = slot(scenePtsUs)
-        if (lastOfferedScenePtsUs?.let { scenePtsUs <= it } == true) {
+        if (lastOfferedScenePtsUs >= 0L && scenePtsUs <= lastOfferedScenePtsUs) {
             captureAmbiguous = true
             if (sceneKeys[s] == scenePtsUs) {
                 poisonSceneSlot(s)
@@ -237,8 +237,8 @@ internal class SharedVideoFrameLineage(
         if (retired || glGeneration <= 0L) return
         activeGlGeneration = glGeneration
         activeSurfaceGeneration = 0L
-        lastLatchedSourcePtsUs = null
-        lastOfferedGlPtsUs = null
+        lastLatchedSourcePtsUs = -1L
+        lastOfferedGlPtsUs = -1L
         glAmbiguous = false
     }
 
@@ -247,8 +247,8 @@ internal class SharedVideoFrameLineage(
         if (activeGlGeneration == glGeneration) {
             activeGlGeneration = 0L
             activeSurfaceGeneration = 0L
-            lastLatchedSourcePtsUs = null
-            lastOfferedGlPtsUs = null
+            lastLatchedSourcePtsUs = -1L
+            lastOfferedGlPtsUs = -1L
             glAmbiguous = false
         }
     }
@@ -279,7 +279,7 @@ internal class SharedVideoFrameLineage(
             surfaceGeneration <= 0L || surfaceGeneration != activeSurfaceGeneration || glPtsNs < 0L) return
         val glPtsUs = glPtsNs / 1_000L
         val g = slot(glPtsUs)
-        if (lastOfferedGlPtsUs?.let { glPtsUs <= it } == true) {
+        if (lastOfferedGlPtsUs >= 0L && glPtsUs <= lastOfferedGlPtsUs) {
             glAmbiguous = true
             if (glKeys[g] == glPtsUs) {
                 poisonGlSlot(g)
@@ -315,7 +315,7 @@ internal class SharedVideoFrameLineage(
             glStage[g] = STAGE_AMBIGUOUS
             return
         }
-        if (lastLatchedSourcePtsUs?.let { sourcePtsUs < it } == true) {
+        if (lastLatchedSourcePtsUs >= 0L && sourcePtsUs < lastLatchedSourcePtsUs) {
             glAmbiguous = true
             glKeys[g] = glPtsUs
             glGen[g] = glGeneration
@@ -380,7 +380,7 @@ internal class SharedVideoFrameLineage(
             val sourcePtsUs = sourcePtsNs / 1_000L
             val s = slot(sourcePtsUs)
             if (sceneKeys[s] == sourcePtsUs && sceneCaptureGen[s] == activeCaptureGeneration) {
-                if (lastLatchedSourcePtsUs?.let { sourcePtsUs < it } == true) {
+                if (lastLatchedSourcePtsUs >= 0L && sourcePtsUs < lastLatchedSourcePtsUs) {
                     glAmbiguous = true
                 } else {
                     lastLatchedSourcePtsUs = sourcePtsUs
@@ -395,7 +395,7 @@ internal class SharedVideoFrameLineage(
             surfaceGeneration <= 0L || surfaceGeneration != activeSurfaceGeneration || glPtsNs < 0L) return
         val glPtsUs = glPtsNs / 1_000L
         val g = slot(glPtsUs)
-        if (lastOfferedGlPtsUs?.let { glPtsUs <= it } == true) {
+        if (lastOfferedGlPtsUs >= 0L && glPtsUs <= lastOfferedGlPtsUs) {
             glAmbiguous = true
             if (glKeys[g] == glPtsUs) poisonGlSlot(g)
             return
@@ -413,9 +413,9 @@ internal class SharedVideoFrameLineage(
         if (retired || encoderGeneration <= 0L) return
         activeEncoderGeneration = encoderGeneration
         encoderSurfaceMode = surfaceMode
-        lastEncodedRawPtsUs = null
-        lastEncodedCodecPtsUs = null
-        lastEncodedAtMs = null
+        lastEncodedRawPtsUs = -1L
+        lastEncodedCodecPtsUs = -1L
+        lastEncodedAtMs = -1L
         codecAmbiguous = !surfaceMode
     }
 
@@ -424,9 +424,9 @@ internal class SharedVideoFrameLineage(
         if (activeEncoderGeneration == encoderGeneration) {
             activeEncoderGeneration = 0L
             encoderSurfaceMode = false
-            lastEncodedRawPtsUs = null
-            lastEncodedCodecPtsUs = null
-            lastEncodedAtMs = null
+            lastEncodedRawPtsUs = -1L
+            lastEncodedCodecPtsUs = -1L
+            lastEncodedAtMs = -1L
             codecAmbiguous = false
         }
     }
@@ -451,9 +451,9 @@ internal class SharedVideoFrameLineage(
             encoderGeneration != activeEncoderGeneration || size <= 0) return
         val nowMs = socketClockMs()
         if (rawInputPtsUs < 0L || rebasedOutputPtsUs < 0L || nowMs < 0L ||
-            lastEncodedRawPtsUs?.let { rawInputPtsUs <= it } == true ||
-            lastEncodedCodecPtsUs?.let { rebasedOutputPtsUs <= it } == true ||
-            lastEncodedAtMs?.let { nowMs < it } == true) {
+            (lastEncodedRawPtsUs >= 0L && rawInputPtsUs <= lastEncodedRawPtsUs) ||
+            (lastEncodedCodecPtsUs >= 0L && rebasedOutputPtsUs <= lastEncodedCodecPtsUs) ||
+            (lastEncodedAtMs >= 0L && nowMs < lastEncodedAtMs)) {
             codecAmbiguous = true
             return
         }

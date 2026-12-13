@@ -193,6 +193,10 @@ internal class DualOutputEngine(
     private val workloadSubmissions = HashMap<String, Long>()
     private val workloadTargets = HashMap<String, Int>()
     private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
+    private val activeOutputClocks = ConcurrentHashMap<String, OutputFrameClock>()
+    private fun activeGroupProfile(groupId: String): DestinationProfile =
+        synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId }?.profile }
+            ?: inputs.first { it.id == groupId }.profile
     private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>, captureCadence: CaptureCadenceTracker) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -224,6 +228,10 @@ internal class DualOutputEngine(
             val currentH = pipeline.output.currentHeight()
             val currentFps = pipeline.output.currentFps()
             val workload = if (producing) currentW.toLong() * currentH * currentFps else 0L
+            val initialProfile = inputs.firstOrNull { it.id == pipeline.id }?.profile ?: pipeline.profile
+            val (reqW, reqH) = initialProfile.dimensions()
+            val reqFps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(initialProfile.fps)
+            val requestedPixelsPerSecond = if (producing) reqW.toLong() * reqH * reqFps else 0L
             val snapshot = pipeline.output.encodedOutputSnapshot()
             val timestamp = videoTimestampEvidence.getOrPut(pipeline.id) { VideoTimestampEvidence() }.sample(now, snapshot)
             val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }.sample(now, snapshot)
@@ -246,7 +254,8 @@ internal class DualOutputEngine(
                 captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
                 indications = measured.indications,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
-                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow)
+                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow,
+                requestedPixelsPerSecond = requestedPixelsPerSecond)
         }
         val audio = audioEvidenceFence.sample(this, now,
             capture = { source -> audioInputProgress(source, now) },
@@ -332,6 +341,7 @@ internal class DualOutputEngine(
         val priorProfile: DestinationProfile,
         val priorPlacement: OutputTransform.Placement,
         val priorBitrateTarget: Int,
+        val priorRequestedBitrateTarget: Int,
         val priorWorkloadFps: Int,
         @Volatile var switched: Boolean = false,
         @Volatile var activePresentation: IsolatedEncoderSurface? = null
@@ -410,6 +420,7 @@ internal class DualOutputEngine(
                         priorProfile = pipeline.profile,
                         priorPlacement = pipeline.placement,
                         priorBitrateTarget = manualBitrateTargets[groupId] ?: currentSpec.bitrateBps,
+                        priorRequestedBitrateTarget = requestedBitrateTargets[groupId] ?: currentSpec.bitrateBps,
                         priorWorkloadFps = workloadTargets[groupId] ?: currentSpec.fps
                     )
                 }
@@ -456,7 +467,10 @@ internal class DualOutputEngine(
                         candidate.activePresentation = newPresentation
                         candidate.switched = true
                         manualBitrateTargets[groupId] = requested.bitrateBps
+                        requestedBitrateTargets[groupId] = minOf(candidate.priorRequestedBitrateTarget, requested.bitrateBps)
                         workloadTargets[groupId] = requested.fps
+                        activeOutputClocks[groupId]?.setFps(requested.fps)
+                        asi.onProfileSwitched(android.os.SystemClock.elapsedRealtime(), groupId, requested.fps, requested.bitrateBps)
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
@@ -525,7 +539,15 @@ internal class DualOutputEngine(
                             failed
                         }
                         manualBitrateTargets[groupId] = candidate.priorBitrateTarget
+                        requestedBitrateTargets[groupId] = candidate.priorRequestedBitrateTarget
                         workloadTargets[groupId] = candidate.priorWorkloadFps
+                        activeOutputClocks[groupId]?.setFps(candidate.priorWorkloadFps)
+                        asi.onProfileSwitched(
+                            android.os.SystemClock.elapsedRealtime(),
+                            groupId,
+                            candidate.priorWorkloadFps,
+                            candidate.priorBitrateTarget
+                        )
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
@@ -551,24 +573,30 @@ internal class DualOutputEngine(
                 }
             }
         ).also { record ->
-            asi.observeMediaTransaction(nowMs, record.id, record.groupId, record.state.name, record.reason)
+            asi.observeMediaTransaction(nowMs, record.transactionId, record.groupId, record.state.name, record.reason)
         }
     }
     private fun observeMediaGraphTransactions(nowMs: Long) {
         val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
         if (activeTx.isEmpty()) return
+        val nowSocket = System.nanoTime() / 1_000_000L
+        val snap = asi.snapshot()
         for ((groupId, record) in activeTx) {
             val switchedAt = record.switchedAtMs ?: continue
             val expectedEncoderGen = outputs[groupId]?.currentEncoderGeneration() ?: continue
             val members = groupFor(groupId)
             val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
             val verified = nonTerminal.filter { memberId ->
-                val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowMs, includeRates = false)
+                val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowSocket, includeRates = false)
                 val match = obs?.second
-                match != null && match.sampledScreen && match.encoderGeneration == expectedEncoderGen && match.encodedAtMs >= switchedAt
+                val slot = inputs.indexOfFirst { it.id == memberId }
+                val audioOk = !audioRequired || (slot >= 0 && audioLineage(slot, obs, nowSocket) != null)
+                match != null && match.sampledScreen && match.encoderGeneration == expectedEncoderGen &&
+                    match.encodedAtMs >= switchedAt && audioOk
             }.toSet()
-            val effect = asi.snapshot().bitrateOutputEffects[groupId]
-            val codecConsistent = effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT
+            val effect = snap.bitrateOutputEffects[groupId]
+            val postSwitchWindow = snap.observedCodecOutput[groupId]?.let { it.startMs >= switchedAt && it.frames > 0 } == true
+            val codecConsistent = postSwitchWindow && (effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT)
             val codecContradicted = effect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
             val updated = mediaGraphTransactions.observeDownstream(
                 groupId = groupId,
@@ -579,7 +607,7 @@ internal class DualOutputEngine(
                 codecContradicted = codecContradicted
             )
             if (updated != null && updated.state != record.state) {
-                asi.observeMediaTransaction(nowMs, updated.id, updated.groupId, updated.state.name, updated.reason)
+                asi.observeMediaTransaction(nowMs, updated.transactionId, updated.groupId, updated.state.name, updated.reason)
             }
         }
     }
@@ -1084,11 +1112,12 @@ internal class DualOutputEngine(
         for (group in encodeGroups) {
             val member = group.first()
             val output = outputs[member.id] ?: continue
+            val activeProfile = activeGroupProfile(member.id)
             if (group.size > 1) {
                 val members = sharedAutoMembers(group)
                 val outcome = sharedEncoderAuto.tick(member.id, now, members, output.encodedOutputSnapshot(),
                     requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
-                    member.profile.quality, member.profile.fps, enabled,
+                    activeProfile.quality, activeProfile.fps, enabled,
                     clock = { android.os.SystemClock.elapsedRealtime() }, validate = { target ->
                         val current = sharedAutoMembers(group)
                         val matching = current.size == members.size && current.zip(members).all { (fresh, old) ->
@@ -1108,7 +1137,7 @@ internal class DualOutputEngine(
             val observation = autoObservation(member.id, output)
             val outcome = independentAuto.tick(member.id, now, observation,
                 requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
-                member.profile.quality, member.profile.fps, enabled,
+                activeProfile.quality, activeProfile.fps, enabled,
                 clock = { android.os.SystemClock.elapsedRealtime() }, validate = { target ->
                     val current = autoObservation(member.id, output)
                     val increasing = target > manualBitrateTargets.getValue(member.id)
@@ -1149,9 +1178,10 @@ internal class DualOutputEngine(
         val belowFloor = linkedMapOf<String, Int>()
         val requests = groups.mapNotNull { group ->
             val member = group.first()
-            val target = BitratePolicy.manualTargetOrNull(member.profile.quality, member.profile.fps, requestedBps)
+            val activeProfile = activeGroupProfile(member.id)
+            val target = BitratePolicy.manualTargetOrNull(activeProfile.quality, activeProfile.fps, requestedBps)
             if (target == null) {
-                val floor = BitratePolicy.rangeFor(member.profile.quality, member.profile.fps).minBps
+                val floor = BitratePolicy.rangeFor(activeProfile.quality, activeProfile.fps).minBps
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.forEach { belowFloor[it.id] = floor }
                 return@mapNotNull null
             }
@@ -1348,8 +1378,8 @@ internal class DualOutputEngine(
         if (!accepted) return
         Log.i(TAG, "[$id] transport connected")
         // Audio is declared on this transport before any media follows it.
-        val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } }
-        if (pipeline != null) sendAudioConfigTo(pipeline)
+        val output = synchronized(stateLock) { outputs[id] }
+        if (output != null) sendAudioConfigTo(id, output)
     }
 
     /**
@@ -1442,16 +1472,16 @@ internal class DualOutputEngine(
         // Decide and mark the attempt under the lock; connect outside it. A
         // connect can block on the network, and holding stateLock across it
         // would stall the sender threads and every other output's transitions.
-        val (target, pipeline) = synchronized(stateLock) {
+        val (target, url) = synchronized(stateLock) {
             timers.remove(id)
             val target = outputs[id] ?: return
-            val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } } ?: return
+            val url = inputs.firstOrNull { it.id == id }?.url ?: return
             // Stop, session end, or a recovery already in progress all cancel this attempt.
             if (state.byId(id)?.state != PipelineState.RECONNECTING) return
             state = state.reconnectAttemptStarted(id)
-            Pair(target, pipeline)
+            Pair(target, url)
         }
-        val generation = target.openTransport(pipeline.url)
+        val generation = target.openTransport(url)
         if (generation == OutputPipeline.NO_TRANSPORT) return
         synchronized(stateLock) {
             // The watchdog arms only if this generation is still current and the
@@ -1648,7 +1678,8 @@ internal class DualOutputEngine(
         var acceptedCaptureAtSocketMs = -1L
         var captureProvenanceKnown = false
         // Last presentation per output id. Each output is paced to its own frame rate.
-        val outputClocks = HashMap<String, OutputFrameClock>()
+        val outputClocks = activeOutputClocks
+        outputClocks.clear()
         val continuousOutputs = HashSet<String>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
@@ -1825,7 +1856,7 @@ internal class DualOutputEngine(
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
             val due = activePipelines.filter { pipeline ->
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) }
                     .take(nowNs, gotFrame || pipeline.id in continuousOutputs)
             }
             if (due.isEmpty()) continue
@@ -2121,12 +2152,12 @@ internal class DualOutputEngine(
     }
 
     /** Late-joining transport needs the audio declaration before frames. */
-    private fun sendAudioConfigTo(pipeline: Pipeline) {
+    private fun sendAudioConfigTo(id: String, output: OutputPipeline) {
         if (audioEncoder == null) return
         try {
-            pipeline.output.sendAudioInfo()
+            output.sendAudioInfo()
         } catch (error: Exception) {
-            audioDeliveryFailed(pipeline.id, error)
+            audioDeliveryFailed(id, error)
         }
     }
 

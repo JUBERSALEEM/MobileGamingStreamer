@@ -23,12 +23,31 @@ import android.media.MediaFormat
  */
 object EncoderCapabilityProbe {
     private val cacheLock = Any()
+    private val initResultsLock = Any()
+    private val recordedInitResults = LinkedHashMap<String, CapabilityState>()
 
     @Volatile
     private var cachedPortrait: Map<String, CapabilityState>? = null
 
     @Volatile
     private var cachedLandscape: Map<String, CapabilityState>? = null
+
+    /** Record a real runtime MediaCodec configure/start outcome for [width]x[height]@[fps]. */
+    fun recordInitResult(width: Int, height: Int, fps: Int, state: CapabilityState) {
+        if (width <= 0 || height <= 0 || fps <= 0) return
+        synchronized(initResultsLock) {
+            recordedInitResults["${width}x${height}@${fps}"] = state
+        }
+        synchronized(cacheLock) {
+            cachedPortrait = null
+            cachedLandscape = null
+        }
+    }
+
+    /** Snapshot of real runtime MediaCodec configure/start verdicts recorded in this process. */
+    fun initResultsSnapshot(): Map<String, CapabilityState> = synchronized(initResultsLock) {
+        LinkedHashMap(recordedInitResults)
+    }
 
     /**
      * Hardware AVC encoders usable for surface input, best-first in
@@ -53,6 +72,24 @@ object EncoderCapabilityProbe {
     }
 
     fun listSurfaceAvcEncoders(): List<MediaCodecInfo> = listSurfaceAvcEncodersDetailed().encoders
+
+    /** Surface-capable software AVC encoders for fallback when hardware encoders decline or fail init. */
+    fun listSoftwareSurfaceAvcEncodersDetailed(): SurfaceEncoderList {
+        var complete = true
+        val encoders = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+                try {
+                    info.isEncoder && !info.isHardwareAccelerated &&
+                        info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
+                        info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                            .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                } catch (_: RuntimeException) { complete = false; false }
+            }.distinctBy { it.name }
+        } catch (_: Exception) { complete = false; emptyList() }
+        return SurfaceEncoderList(encoders, complete)
+    }
+
+    fun listSoftwareSurfaceAvcEncoders(): List<MediaCodecInfo> = listSoftwareSurfaceAvcEncodersDetailed().encoders
 
     /**
      * Tri-state answer for one combo across the listed encoders: true when any
@@ -96,7 +133,13 @@ object EncoderCapabilityProbe {
         val result = try {
             val evidence = snapshot ?: EncoderEvidenceReader.read()
             VideoCapabilityGate.probeStates(portrait) { width, height, fps ->
-                when (CapabilityRules.advertised(evidence, width, height, fps)) {
+                val hw = CapabilityRules.effective(evidence, width, height, fps)
+                val state = if (hw == CapabilityState.UNSUPPORTED && evidence.softwareAvcEncoders.isNotEmpty() &&
+                    fps <= 30 && width * height <= 1280 * 720
+                ) {
+                    CapabilityRules.softwareFallback(evidence, width, height, fps)
+                } else hw
+                when (state) {
                     CapabilityState.SUPPORTED -> true
                     CapabilityState.UNSUPPORTED -> false
                     CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null

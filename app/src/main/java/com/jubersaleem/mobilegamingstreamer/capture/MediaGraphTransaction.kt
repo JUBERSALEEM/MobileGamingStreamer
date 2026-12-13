@@ -109,6 +109,8 @@ internal class MediaGraphTransaction(
         val requiredDestinations: Set<String> = requestedSpec.destinationIds,
         val fence: Fence
     ) {
+        val id: Long get() = transactionId
+
         val isTerminal: Boolean
             get() = state != State.REQUESTED &&
                 state != State.PREPARED_CANDIDATE &&

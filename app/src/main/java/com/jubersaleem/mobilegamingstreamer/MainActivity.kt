@@ -3389,16 +3389,29 @@ class MainActivity : ComponentActivity() {
         }
         // Step 2: show what the current mode would run for each destination, so the
         // card can state requested versus selected before the user goes live.
-        return out.map { dest ->
-            dest.copy(
-                selection = StreamingProfileSelector.selectOne(
-                    destinationId = dest.id,
-                    label = dest.name,
-                    requested = dest.profile,
-                    mode = streamingMode,
-                    evidence = encoderEvidence
+        val conditions = startupConditions()
+        val activeOut = out.filter { it.enabled && it.selectable }
+        val activeSelectionsById = if (activeOut.isNotEmpty()) {
+            val requests = activeOut.map {
+                StreamingProfileSelector.StreamRequest(
+                    destinationId = it.id,
+                    label = it.name,
+                    profile = it.profile
                 )
+            }
+            val report = selectStartupProfiles(requests, streamingMode, encoderEvidence, conditions)
+            report.outputs.associateBy { it.destinationId }
+        } else emptyMap()
+        return out.map { dest ->
+            val selection = activeSelectionsById[dest.id] ?: StreamingProfileSelector.selectOne(
+                destinationId = dest.id,
+                label = dest.name,
+                requested = dest.profile,
+                mode = streamingMode,
+                evidence = encoderEvidence,
+                conditions = conditions
             )
+            dest.copy(selection = selection)
         }
     }
 

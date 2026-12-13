@@ -8,19 +8,24 @@ internal class EncoderOutputCounter {
     private var frames = 0L
     private var bytes = 0L
     private var timestamped = 0L
-    private var lastPtsUs: Long? = null
+    private var lastPtsUs = -1L
     private var nonMonotonic = 0L
-    @Synchronized fun record(size: Int, ptsUs: Long? = null) {
+    @Synchronized fun record(size: Int, ptsUs: Long) {
         if (size <= 0) return
         frames++
         bytes += size.toLong()
-        if (ptsUs != null && ptsUs >= 0) {
-            if (lastPtsUs?.let { ptsUs <= it } == true) nonMonotonic++
+        if (ptsUs >= 0L) {
+            if (lastPtsUs >= 0L && ptsUs <= lastPtsUs) nonMonotonic++
             lastPtsUs = ptsUs
             timestamped++
         }
     }
-    @Synchronized fun snapshot() = Snapshot(frames, bytes, timestamped, lastPtsUs, nonMonotonic)
+    @Synchronized fun record(size: Int, ptsUs: Long? = null) {
+        record(size, ptsUs ?: -1L)
+    }
+    @Synchronized fun snapshot() = Snapshot(
+        frames, bytes, timestamped, if (lastPtsUs >= 0L) lastPtsUs else null, nonMonotonic
+    )
 }
 
 /** Bounded deltas; reset/out-of-order/sparse observations are never extrapolated.

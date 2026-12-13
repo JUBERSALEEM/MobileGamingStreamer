@@ -350,53 +350,61 @@ class OutputPipeline(
                 )
             }
         }
-        val active = try {
+        val candidates = try {
             // A generic MIME lookup can choose software despite hardware preflight.
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
             val eligible = discovered.encoders.filter { encoderName.isBlank() || it.name == encoderName }
             var unknown = !discovered.complete
-            val hardware = eligible.firstOrNull {
+            val matched = eligible.filter {
                 when (EncoderCapabilityProbe.comboAnswer(listOf(it), width, height, fps)) {
                     true -> true
                     false -> false
                     null -> { unknown = true; false }
                 }
-            } ?: throw IllegalStateException(if (unknown)
-                "Hardware H.264 configuration could not be verified for ${width}x$height@$fps"
-                else "No matching hardware H.264 encoder advertises ${width}x$height@$fps")
-            MediaCodec.createByCodecName(hardware.name)
+            }
+            if (matched.isEmpty()) {
+                throw IllegalStateException(if (unknown)
+                    "Hardware H.264 configuration could not be verified for ${width}x$height@$fps"
+                    else "No matching hardware H.264 encoder advertises ${width}x$height@$fps")
+            }
+            matched
         } catch (error: Exception) {
             lastError = "encoder create failed: " + (error.message ?: "unknown")
             return null
         }
-        var createdSurface: Surface? = null
-        return try {
-            active.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = active.createInputSurface()
-            createdSurface = surface
-            active.start()
-            codec = active
-            inputSurface = surface
-            running.set(true)
-            startedAtMs = android.os.SystemClock.elapsedRealtime()
-            frameCount = 0
-            sentSpsPps = false
-            drainThread = Thread({ drain(active) }, "MGS-pipeline-$id").apply {
-                isDaemon = true
-                start()
-            }
-            Log.i(TAG, "[$id] encoder started: ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
-            surface
-        } catch (error: Exception) {
-            lastError = "encoder configure failed: " + (error.message ?: "unknown")
+        for (hardware in candidates) {
+            var active: MediaCodec? = null
+            var createdSurface: Surface? = null
             try {
-                active.stop()
-            } catch (_: Exception) {
+                val created = MediaCodec.createByCodecName(hardware.name)
+                active = created
+                created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = created.createInputSurface()
+                createdSurface = surface
+                created.start()
+                codec = created
+                inputSurface = surface
+                activeEncoderName = hardware.name
+                running.set(true)
+                startedAtMs = android.os.SystemClock.elapsedRealtime()
+                frameCount = 0
+                sentSpsPps = false
+                EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.SUPPORTED)
+                drainThread = Thread({ drain(created) }, "MGS-pipeline-$id").apply {
+                    isDaemon = true
+                    start()
+                }
+                Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
+                return surface
+            } catch (error: Exception) {
+                lastError = "encoder configure failed: " + (error.message ?: "unknown")
+                try { active?.stop() } catch (_: Exception) { }
+                try { active?.release() } catch (_: Exception) { }
+                try { createdSurface?.release() } catch (_: Exception) { }
             }
-            try { active.release() } catch (_: Exception) { }
-            try { createdSurface?.release() } catch (_: Exception) { }
-            null
         }
+        EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.UNSUPPORTED)
+        return null
     }
 
     /**
@@ -625,46 +633,57 @@ class OutputPipeline(
                 )
             }
         }
-        val selectedName: String
-        val candidateCodec = try {
+        val candidates = try {
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
             val requestedName = requested.encoderName.ifBlank { activeEncoderName }
-            val eligible = discovered.encoders.filter { requestedName.isBlank() || it.name == requestedName }
+            val primaryEligible = discovered.encoders.filter { requestedName.isBlank() || it.name == requestedName }
+            val eligible = if (requested.encoderName.isBlank() && primaryEligible.size < discovered.encoders.size) {
+                (primaryEligible + discovered.encoders).distinctBy { it.name }
+            } else primaryEligible
             var unknown = !discovered.complete
-            val hardware = eligible.firstOrNull {
+            val matched = eligible.filter {
                 when (EncoderCapabilityProbe.comboAnswer(listOf(it), requested.width, requested.height, requested.fps)) {
                     true -> true
                     false -> false
                     null -> { unknown = true; false }
                 }
-            } ?: throw IllegalStateException(if (unknown)
-                "Hardware H.264 configuration could not be verified for ${requested.width}x${requested.height}@${requested.fps}"
-                else "No matching hardware H.264 encoder advertises ${requested.width}x${requested.height}@${requested.fps}")
-            selectedName = hardware.name
-            MediaCodec.createByCodecName(hardware.name)
+            }
+            if (matched.isEmpty()) {
+                throw IllegalStateException(if (unknown)
+                    "Hardware H.264 configuration could not be verified for ${requested.width}x${requested.height}@${requested.fps}"
+                    else "No matching hardware H.264 encoder advertises ${requested.width}x${requested.height}@${requested.fps}")
+            }
+            matched
         } catch (error: Exception) {
             lastError = "candidate encoder create failed: " + (error.message ?: "unknown")
             return null
         }
-        var createdSurface: Surface? = null
-        return try {
-            candidateCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = candidateCodec.createInputSurface()
-            createdSurface = surface
-            candidateCodec.start()
-            PreparedCodecCandidate(
-                codec = candidateCodec,
-                surface = surface,
-                encoderName = selectedName,
-                spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else selectedName)
-            )
-        } catch (error: Exception) {
-            lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
-            try { candidateCodec.stop() } catch (_: Exception) { }
-            try { candidateCodec.release() } catch (_: Exception) { }
-            try { createdSurface?.release() } catch (_: Exception) { }
-            null
+        for (hardware in candidates) {
+            var candidateCodec: MediaCodec? = null
+            var createdSurface: Surface? = null
+            try {
+                val created = MediaCodec.createByCodecName(hardware.name)
+                candidateCodec = created
+                created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = created.createInputSurface()
+                createdSurface = surface
+                created.start()
+                EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.SUPPORTED)
+                return PreparedCodecCandidate(
+                    codec = created,
+                    surface = surface,
+                    encoderName = hardware.name,
+                    spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else hardware.name)
+                )
+            } catch (error: Exception) {
+                lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
+                try { candidateCodec?.stop() } catch (_: Exception) { }
+                try { candidateCodec?.release() } catch (_: Exception) { }
+                try { createdSurface?.release() } catch (_: Exception) { }
+            }
         }
+        EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.UNSUPPORTED)
+        return null
     }
 
     internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): PreparedCodecCandidate? {

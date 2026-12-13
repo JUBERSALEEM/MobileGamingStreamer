@@ -51,7 +51,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val captureWidth: Int = 0, val captureHeight: Int = 0, val previewAttached: Boolean? = null,
         val indications: Set<RuntimeWorkloadEvidence.Indication> = emptySet(),
         val videoTimestamp: VideoTimestampEvidence.Result? = null,
-        val captureCadence: CaptureCadenceTracker.Observation? = null)
+        val captureCadence: CaptureCadenceTracker.Observation? = null,
+        val requestedPixelsPerSecond: Long = 0L)
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -171,6 +172,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     // codec setting. Low-demand content can make a trial inconclusive.
     private data class FpsRecoveryTrial(val previousFps: Int, val targetFps: Int, val appliedAtMs: Long)
     private val fpsRecoveryTrials = mutableMapOf<String, FpsRecoveryTrial>()
+    private val fpsRollbackStreaks = mutableMapOf<String, Int>()
     private val fpsRecoveryTimeoutMs = 20_000L
     private val bitrateRecoveryTrials = mutableMapOf<String, BitrateRecoveryTrial>()
     private val bitrateRecoveryTimeoutMs = 20_000L
@@ -623,13 +625,28 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             else -> HeadroomTrend.STABLE
         }
     }
+    private fun powerSaveBlocksRecovery(now: Long): Boolean =
+        vitalsObservation?.let { v ->
+            age(now, v.atMs)?.let { it <= 15_000 } == true &&
+                (v.powerSaveMode == true || (v.batteryPercent != null && v.batteryPercent in 1..10))
+        } == true
+
+    private fun isTransactionInFlight(groupId: String, now: Long): Boolean {
+        val tx = mediaTransactions[groupId] ?: return false
+        return tx.state in setOf("REQUESTED", "PREPARED_CANDIDATE", "SWITCHED_AWAITING_DOWNSTREAM") &&
+            age(now, tx.updatedAtMs)?.let { it <= 20_000L } == true
+    }
+
     private fun thermalRisk(now: Long): Risk {
         val status = thermal.status?.takeIf { it in 0..6 && age(now, thermal.statusAtMs)?.let { a -> a <= 15_000 } == true }
         val headroom = freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs)
+        val freshBatteryCritical = vitalsObservation?.let { v ->
+            age(now, v.atMs)?.let { it <= 15_000 } == true && v.batteryTempDeciC != null && v.batteryTempDeciC >= 480
+        } == true
         val freshBatteryHot = vitalsObservation?.let { v ->
             age(now, v.atMs)?.let { it <= 15_000 } == true && v.batteryTempDeciC != null && v.batteryTempDeciC >= 450
         } == true
-        if (status != null && status >= 4) return Risk.CRITICAL
+        if (status != null && status >= 4 || freshBatteryCritical) return Risk.CRITICAL
         if (status != null && status >= 3 || headroom != null && headroom >= .9f || freshBatteryHot) return Risk.CAUTION
         if (status == null || sawHeadroom && headroom == null) return Risk.UNKNOWN
         return if (status <= 1 && (headroom == null || headroom < .7f)) Risk.CLEAR else Risk.CAUTION
@@ -841,7 +858,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             onWorkload(AdaptiveWorkloadLearning.Sample(now, samples.map {
                 val evidence = assessedEvidence(it)
                 AdaptiveWorkloadLearning.Group(it.id, it.requestedFps, it.appliedFps, it.sceneRevision, evidence,
-                    it.captureWidth, it.captureHeight)
+                    it.captureWidth, it.captureHeight, it.requestedPixelsPerSecond, it.pixelsPerSecond)
             }, captureOk, memoryClear(now), thermalRisk(now), currentNetwork,
                 prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty(), effectiveAudio))
         } catch (_: Exception) { /* learning is optional, control is not */ }
@@ -948,6 +965,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return false
         }
         fpsRecoveryTrials.keys.retainAll(plan.groups.keys)
+        fpsRollbackStreaks.keys.retainAll(plan.groups.keys)
         interventionTrackers.keys.retainAll(plan.groups.keys)
         interventionOutcomes.keys.retainAll(plan.groups.keys)
         plan.groups.forEach { (id, next) ->
@@ -956,6 +974,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             if (trial != null && next.commandedFps <= trial.previousFps) {
                 // Start cooldown only after the render-owner callback returns.
                 fpsRecoveryTrials.remove(id)
+                fpsRollbackStreaks[id] = (fpsRollbackStreaks[id] ?: 0) + 1
                 groupRecoveryMs[id] = appliedAt
             } else if (old != null && next.commandedFps > old.commandedFps) {
                 fpsRecoveryTrials[id] = FpsRecoveryTrial(old.commandedFps, next.commandedFps, appliedAt)
@@ -994,16 +1013,42 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     ): Plan {
         require(now >= 0)
         if (retired || vitalsObservation?.let { now < it.atMs } == true) return prior
+        val validAvail = availMemoryBytes?.takeIf { it >= 0L }
+        val validTotal = totalMemoryBytes?.takeIf { it > 0L }
+        if (validAvail != null && validTotal != null && validAvail * 100L / validTotal < 8L) {
+            memoryLimited = true
+            memoryClearSince = null
+        }
         vitalsObservation = VitalsObservation(
             atMs = now,
-            availMemoryBytes = availMemoryBytes?.takeIf { it >= 0L },
-            totalMemoryBytes = totalMemoryBytes?.takeIf { it > 0L },
+            availMemoryBytes = validAvail,
+            totalMemoryBytes = validTotal,
             batteryPercent = batteryPercent?.takeIf { it in 0..100 },
             batteryTempDeciC = batteryTempDeciC?.takeIf { it in -200..1000 },
             powerSaveMode = powerSaveMode,
             processCpuPercent = processCpuPercent?.takeIf { it.isFinite() && it >= 0f }
         )
         return build(maxOf(now, prior.atMs), reason = "Device vitals observed")
+    }
+
+    /** Reset pre-switch cadence/bitrate baselines when a group's encoder/profile is transactionally switched or rolled back. */
+    @Synchronized fun onProfileSwitched(now: Long, groupId: String, newFps: Int, newBitrateBps: Int) {
+        if (retired || groupId.isBlank()) return
+        if (pending[groupId]?.independentAuto == true) {
+            issue(groupId, now, null, 0, shared = false, manual = false)
+        }
+        bitrateRecoveryTrials.remove(groupId)
+        fpsRecoveryTrials.remove(groupId)
+        independentPolicies[groupId]?.resetEvidence()
+        if (newBitrateBps > 0) {
+            independentPolicies.getOrPut(groupId) { SustainableAbrPolicy() }.onCommandSubmitted(now, newBitrateBps)
+        }
+        fpsOutputEffect.applied(groupId, prior.sequence, newFps.coerceAtLeast(1), now)
+        prior = prior.copy(
+            executedBitrates = prior.executedBitrates - groupId,
+            observedCodecOutput = prior.observedCodecOutput - groupId
+        )
+        localQualification.reset()
     }
 
     /** Record a live MediaGraphTransaction lifecycle transition for a group. */
@@ -1018,6 +1063,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (retired || groupId.isBlank()) return prior
         mediaTransactions[groupId] = MediaTransactionEvidence(id, groupId, state, now, detail)
         localQualification.reset()
+        if (state in setOf("REQUESTED", "PREPARED_CANDIDATE", "SWITCHED_AWAITING_DOWNSTREAM")) {
+            if (pending[groupId]?.independentAuto == true) {
+                issue(groupId, now, null, 0, shared = false, manual = false)
+            }
+            independentPolicies[groupId]?.resetEvidence()
+        }
         when (state) {
             "COMMITTED_DOWNSTREAM_VERIFIED" -> {
                 recordIntervention(groupId, InterventionKind.PROFILE_STEP_DOWN, now)
@@ -1164,7 +1215,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val audioUnavailableInSession = groupsAtMs != null && !audioClear(now)
         val sharedForceRenderUncertain = latestGroups?.any { it.id == "shared" } == true &&
             (!forceRenderClear("shared") || !fpsOutputEffect.clearForRecovery("shared", now))
-        val blocked = increasing && (!memoryClear(now) || audioProtection.limited || audioUnavailableInSession || sharedForceRenderUncertain || !clear || !cooldownReady)
+        val blocked = increasing && (!memoryClear(now) || powerSaveBlocksRecovery(now) || audioProtection.limited || audioUnavailableInSession || sharedForceRenderUncertain || !clear || !cooldownReady)
         val preview = when {
             blocked -> prior.previewFps
             increasing -> minOf(target, prior.previewFps + 15).also { lastPreviewRecoveryMs = now }
@@ -1190,6 +1241,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         sameTimeGroupConflict = false
         val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
         fpsRecoveryTrials.keys.retainAll(currentIds)
+        fpsRollbackStreaks.keys.retainAll(currentIds)
         bitrateRecoveryTrials.keys.retainAll(currentIds)
         observedEncodedGroups.retainAll(currentIds)
         // A fresh, continuous in-band codec window is consistency evidence,
@@ -1197,9 +1249,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // inconclusive until timeout, then the owner re-applies the lower cap.
         val effects = fpsOutputEffect.snapshot()
         fpsRecoveryTrials.entries.removeAll { (id, trial) ->
-            effects[id]?.let { effect -> effect.targetFps == trial.targetFps &&
+            val verified = effects[id]?.let { effect -> effect.targetFps == trial.targetFps &&
                 effect.appliedAtMs >= trial.appliedAtMs && effect.state == FpsOutputEffect.State.OUTPUT_WITHIN_BAND &&
                 effect.outputAtMs?.let { at -> age(now, at)?.let { it <= 5_000 } == true } == true } == true
+            if (verified) fpsRollbackStreaks.remove(id)
+            verified
         }
         val removed = latestGroups.orEmpty().map { it.id }.filter { it !in currentIds }
         // IDs may be reused by a newly constructed output. A pending command
@@ -1214,6 +1268,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             // cannot deadlock a separately safety-gated manual resubmission.
             bitrateOutputEffect.failed(id)
             bitrateRecoveryTrials.remove(id)
+            fpsRollbackStreaks.remove(id)
             observedEncodedGroups.remove(id)
             independentNetworkObservations.remove(id)
             independentNetworkAtMs.remove(id)
@@ -1237,10 +1292,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val requested = input.requestedFps.coerceIn(1, 120)
             val recommended = input.proposedFps.coerceIn(1, requested)
             val slots = input.proposedSlots.coerceIn(1, 2)
-            val blockRecovery = !memoryClear(now) || !audioClear(now) || !forceRenderClear(input.id) || !bitrateOutputEffect.clearForRecovery(input.id, now) || !thermalClear || input.backpressured || !groupEvidenceClear(input, now) || captureOk != true ||
+            val blockRecovery = !memoryClear(now) || powerSaveBlocksRecovery(now) || !audioClear(now) || !forceRenderClear(input.id) || !bitrateOutputEffect.clearForRecovery(input.id, now) || !thermalClear || isTransactionInFlight(input.id, now) || input.backpressured || !groupEvidenceClear(input, now) || captureOk != true ||
                 (if (input.sharesNetworkEncoder) effectiveNetwork(now) else independentNetworkRisk(now, input.id)) != Risk.CLEAR
             val increasing = old != null && recommended > old.commandedFps
-            val cooldownReady = groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
+            val streak = fpsRollbackStreaks[input.id] ?: 0
+            val requiredCooldownMs = when {
+                streak <= 1 -> 120_000L
+                streak == 2 -> 240_000L
+                else -> Long.MAX_VALUE
+            }
+            val cooldownReady = streak < 3 && (groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= requiredCooldownMs } == true } ?: true)
             val fps = when {
                 increasing && (blockRecovery || !cooldownReady) -> {
                     rejected += "${input.id}: FPS recovery held by pressure, unknown evidence or cooldown"
@@ -1452,9 +1513,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         independentNetworkAtMs[group] = sample.nowMs
         independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure, transportProgress)
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
-        val decision = if (automatic && automaticWorkload && group !in uncertainBitrateGroups) policy.update(sample, quality, fps)
+        val txInFlight = isTransactionInFlight(group, sample.nowMs)
+        val decision = if (automatic && automaticWorkload && group !in uncertainBitrateGroups && !txInFlight) policy.update(sample, quality, fps)
             else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
-        val rollbackTrial = if (automatic && automaticWorkload && group !in uncertainBitrateGroups &&
+        val rollbackTrial = if (automatic && automaticWorkload && group !in uncertainBitrateGroups && !txInFlight &&
             decision !is SustainableAbrPolicy.Decision.StepDown)
             unverifiedBitrateIncreaseTrial(group, sample.nowMs, sample.appliedBps)
                 ?.takeIf { it.previousBps in 1 until sample.appliedBps }
@@ -1463,8 +1525,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             rollbackTrial != null -> rollbackTrial.previousBps to "Bitrate increase unverified; rollback to prior target"
             decision is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
             decision is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps to decision.reason
-            else -> null to if (group in uncertainBitrateGroups)
-                "Codec target unknown after a failed command; automatic changes held" else "No independent bitrate adjustment proposed"
+            else -> null to when {
+                group in uncertainBitrateGroups -> "Codec target unknown after a failed command; automatic changes held"
+                txInFlight -> "Media transaction in flight; independent bitrate changes held"
+                else -> "No independent bitrate adjustment proposed"
+            }
         }
         val currentGroup = prior.groups[group]
         val up = target != null && target > sample.appliedBps

@@ -54,6 +54,7 @@ class H264SurfaceEncoder(
             encodedBytes = 0L
             reportStartedAtMs = android.os.SystemClock.elapsedRealtime()
             running.set(true)
+            EncoderCapabilityProbe.recordInitResult(width, height, frameRate, CapabilityState.SUPPORTED)
             drainThread = Thread({ drainOutput(encoder) }, "MGS-H264-Drain").apply {
                 isDaemon = true
                 start()
@@ -61,6 +62,7 @@ class H264SurfaceEncoder(
             Log.i(TAG, "H.264 encoder started: ${width}x${height} @ ${frameRate}fps, ${selected.first}")
             return surface
         } catch (error: Throwable) {
+            EncoderCapabilityProbe.recordInitResult(width, height, frameRate, CapabilityState.UNSUPPORTED)
             try { encoder.stop() } catch (_: Exception) { }
             encoder.release()
             throw error

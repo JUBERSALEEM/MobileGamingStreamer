@@ -138,20 +138,20 @@ internal class VoiceNoiseGate(
     fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
         val stride = channels * 2
         val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
+        val invFullScale = 1f / (channels * PCM_FULL_SCALE)
         var i = 0
         while (i < n) {
-            var level = 0f
-            for (c in 0 until channels) {
-                level += abs(readS16(pcm, i + c * 2))
-            }
-            level /= channels * PCM_FULL_SCALE
+            val s0 = readS16(pcm, i)
+            val s1 = if (channels == 2) readS16(pcm, i + 2) else 0f
+            val level = (if (channels == 2) abs(s0) + abs(s1) else abs(s0)) * invFullScale
             envelope += (level - envelope) * (if (level > envelope) envAttack else envRelease)
             if (open && envelope < closeLevel) open = false
             else if (!open && envelope > openLevel) open = true
             val target = if (open) 1f else floorGain
             gain += (target - gain) * (if (target > gain) gainAttack else gainRelease)
-            for (c in 0 until channels) {
-                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
+            if (gain != 1f) {
+                writeS16(pcm, i, s0 * gain)
+                if (channels == 2) writeS16(pcm, i + 2, s1 * gain)
             }
             i += stride
         }
@@ -217,14 +217,22 @@ internal class VoiceAutoGain(
     ) {
         val stride = channels * 2
         val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
+        val invFullScale = 1f / PCM_FULL_SCALE
         var i = 0
         while (i < n) {
-            var power = 0f
-            for (c in 0 until channels) {
-                val x = readS16(pcm, i + c * 2) / PCM_FULL_SCALE
-                power += x * x
+            val s0 = readS16(pcm, i)
+            val x0 = s0 * invFullScale
+            val s1: Float
+            val power: Float
+            if (channels == 2) {
+                s1 = readS16(pcm, i + 2)
+                val x1 = s1 * invFullScale
+                power = (x0 * x0 + x1 * x1) * 0.5f
+            } else {
+                s1 = 0f
+                power = x0 * x0
             }
-            meanSquare += (power / channels - meanSquare) * window
+            meanSquare += (power - meanSquare) * window
             val rms = sqrt(meanSquare)
             if (!allowBoost || rms > freezeLevel) {
                 // Do not keep an old boosted gain through a fan-only pause.
@@ -234,8 +242,9 @@ internal class VoiceAutoGain(
                 targetGain += (desired - targetGain) * rate
             }
             gain += (targetGain - gain) * smooth
-            for (c in 0 until channels) {
-                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
+            if (gain != 1f) {
+                writeS16(pcm, i, s0 * gain)
+                if (channels == 2) writeS16(pcm, i + 2, s1 * gain)
             }
             i += stride
         }
@@ -261,6 +270,7 @@ internal class VoiceCompressor(
     private val attack = smoothingCoeff(attackMs, sampleRate)
     private val release = smoothingCoeff(releaseMs, sampleRate)
     private val makeup = dbToLinear(makeupDb)
+    private val halfKnee = kneeDb / 2f
     private var peak = 0f
 
     init {
@@ -283,24 +293,24 @@ internal class VoiceCompressor(
     fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
         val stride = channels * 2
         val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
+        val invFullScale = 1f / PCM_FULL_SCALE
         var i = 0
         while (i < n) {
-            var level = 0f
-            for (c in 0 until channels) {
-                level = maxOf(level, abs(readS16(pcm, i + c * 2)))
-            }
-            level /= PCM_FULL_SCALE
+            val s0 = readS16(pcm, i)
+            val s1 = if (channels == 2) readS16(pcm, i + 2) else 0f
+            val maxSample = if (channels == 2) maxOf(abs(s0), abs(s1)) else abs(s0)
+            val level = maxSample * invFullScale
             peak += (level - peak) * (if (level > peak) attack else release)
             val over = linearToDb(peak) - thresholdDb
-            val halfKnee = kneeDb / 2f
             val reduction = when {
                 over <= -halfKnee -> 0f
                 over >= halfKnee -> over * (1f - 1f / ratio)
                 else -> (1f - 1f / ratio) * (over + halfKnee) * (over + halfKnee) / (2f * kneeDb)
             }
-            val gain = makeup * dbToLinear(-reduction)
-            for (c in 0 until channels) {
-                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
+            val gain = if (reduction == 0f) makeup else makeup * dbToLinear(-reduction)
+            if (gain != 1f) {
+                writeS16(pcm, i, s0 * gain)
+                if (channels == 2) writeS16(pcm, i + 2, s1 * gain)
             }
             i += stride
         }

@@ -15,8 +15,8 @@ internal class SharedCodecSocketLineage(private val ownerId: Long, capacity: Int
         val codecPtsUs: Long, val encodedAtMs: Long, val socketWriteAtMs: Long, val media: Media = Media.VIDEO)
     private val keys = LongArray(capacity) { -1L }
     private val observed = LongArray(capacity)
-    private var lastPts: Long? = null
-    private var lastAt: Long? = null
+    private var lastPts = -1L
+    private var lastAt = -1L
     private var ambiguous = false
     private var retired = false
 
@@ -29,8 +29,8 @@ internal class SharedCodecSocketLineage(private val ownerId: Long, capacity: Int
 
     @Synchronized fun encoded(ptsUs: Long, nowSocketMs: Long) {
         if (retired || ambiguous) return
-        if (ptsUs < 0 || nowSocketMs < 0 || lastPts?.let { ptsUs <= it } == true ||
-            lastAt?.let { nowSocketMs < it } == true) {
+        if (ptsUs < 0 || nowSocketMs < 0 || (lastPts >= 0L && ptsUs <= lastPts) ||
+            (lastAt >= 0L && nowSocketMs < lastAt)) {
             ambiguous = true
             return
         }

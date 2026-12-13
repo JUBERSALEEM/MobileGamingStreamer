@@ -120,6 +120,20 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("awaitWorkerExit(drainThread)", release)
         self.assertNotIn("join(1_000)", release)
 
+    def test_shared_encoder_followers_reconnect_and_declare_audio_via_outputs_and_inputs(self):
+        connected = function(ENGINE, "private fun transportConnected(", "private fun transportLost(")
+        self.assertIn("val output = synchronized(stateLock) { outputs[id] }", connected)
+        self.assertIn("sendAudioConfigTo(id, output)", connected)
+        self.assertNotIn("pipelines.firstOrNull { it.id == id }", connected)
+        reconnect = function(ENGINE, "private fun attemptReconnect(", "private fun attemptTimedOut(")
+        self.assertIn("val url = inputs.firstOrNull { it.id == id }?.url ?: return", reconnect)
+        self.assertIn("target.openTransport(url)", reconnect)
+        self.assertNotIn("pipelines.firstOrNull { it.id == id }", reconnect)
+        tx = function(ENGINE, "private fun observeMediaGraphTransactions(", "private var admittedEncoders:")
+        self.assertIn("audioLineage(slot, obs, nowSocket)", tx)
+        self.assertIn("postSwitchWindow", tx)
+        self.assertIn("EncoderCapabilityProbe.recordInitResult(", PIPELINE)
+
 
 if __name__ == "__main__":
     unittest.main()

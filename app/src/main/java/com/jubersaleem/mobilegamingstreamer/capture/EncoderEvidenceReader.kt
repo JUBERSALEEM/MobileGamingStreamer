@@ -27,7 +27,8 @@ object EncoderEvidenceReader {
                     encoders += AvcEncoderFacts(
                         name = info.name,
                         sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
-                        maxInstances = maxInstances(info)
+                        maxInstances = maxInstances(info),
+                        performancePoint = performancePointQuery(info)
                     )
                 } catch (_: Exception) { unclassified = true }
                 null -> unclassified = true
@@ -46,6 +47,7 @@ object EncoderEvidenceReader {
             codecListReadable = true,
             hardwareAvcEncoders = encoders,
             unclassifiedCodecs = unclassified,
+            initResults = EncoderCapabilityProbe.initResultsSnapshot(),
             softwareAvcEncoders = softwareEncoders
         )
     }
@@ -89,6 +91,28 @@ object EncoderEvidenceReader {
         info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
             .maxSupportedInstances
             .takeIf { it > 0 }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Real-time performance-point coverage (`VideoCapabilities.getSupportedPerformancePoints()`,
+     * added in API 29). Returns null when the codec does not report performance points.
+     */
+    private fun performancePointQuery(info: MediaCodecInfo): SizeRateQuery? = try {
+        val points = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            .videoCapabilities
+            ?.supportedPerformancePoints
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        SizeRateQuery { width, height, fps ->
+            try {
+                val target = MediaCodecInfo.VideoCapabilities.PerformancePoint(width, height, fps)
+                points.any { it.covers(target) }
+            } catch (_: Exception) {
+                null
+            }
+        }
     } catch (_: Exception) {
         null
     }

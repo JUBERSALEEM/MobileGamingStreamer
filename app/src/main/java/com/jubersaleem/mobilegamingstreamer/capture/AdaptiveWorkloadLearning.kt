@@ -65,7 +65,8 @@ internal object AdaptiveWorkloadLearning {
 
     data class Group(val id: String, val requestedFps: Int, val appliedFps: Int,
         val sceneRevision: Long, val evidence: RuntimeWorkloadEvidence.State?,
-        val captureWidth: Int = 0, val captureHeight: Int = 0)
+        val captureWidth: Int = 0, val captureHeight: Int = 0,
+        val requestedPixelsPerSecond: Long = 0L, val appliedPixelsPerSecond: Long = 0L)
     data class Sample(val atMs: Long, val groups: List<Group>, val capture: Boolean?,
         val memoryClear: Boolean, val thermal: AsiCoordinator.Risk, val network: AsiCoordinator.Risk,
         val unchangedBitrates: Boolean, val audio: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN)
@@ -118,11 +119,20 @@ internal object AdaptiveWorkloadLearning {
             val baseSafe = sample.capture == true && sample.memoryClear && sample.thermal == AsiCoordinator.Risk.CLEAR &&
                 sample.network == AsiCoordinator.Risk.CLEAR && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS
             if (!baseSafe) { goodSince = null; reliefSince = null; return null }
-            val atRequestedFps = groups.all { it.appliedFps == it.requestedFps }
+            val atRequestedFps = groups.all {
+                it.appliedFps == it.requestedFps &&
+                    (it.requestedPixelsPerSecond <= 0L || it.appliedPixelsPerSecond <= 0L || it.appliedPixelsPerSecond == it.requestedPixelsPerSecond)
+            }
             val atReliefFps = pressuredGroups.isNotEmpty() && groups.all { group ->
                 val digest = groupDigest(group.id)
-                if (digest in pressuredGroups) (group.requestedFps == 60 && group.appliedFps == 30)
-                else (group.appliedFps == group.requestedFps)
+                val fpsSteppedDown = group.requestedFps == 60 && group.appliedFps == 30
+                val resSteppedDown = group.requestedPixelsPerSecond > 0L &&
+                    group.appliedPixelsPerSecond > 0L &&
+                    group.appliedPixelsPerSecond < group.requestedPixelsPerSecond &&
+                    group.appliedFps <= 30
+                if (digest in pressuredGroups) (fpsSteppedDown || resSteppedDown)
+                else (group.appliedFps == group.requestedFps &&
+                    (group.requestedPixelsPerSecond <= 0L || group.appliedPixelsPerSecond <= 0L || group.appliedPixelsPerSecond == group.requestedPixelsPerSecond))
             }
             val pressure = groups.any { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED } &&
                 groups.all { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED ||
@@ -197,8 +207,10 @@ internal object ExperienceDrivenStartup {
             EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
         })
         val affected = groups.filter { group ->
-            val groupId = if (groups.size == 1) "shared" else group.first().id
-            AdaptiveWorkloadLearning.groupDigest(groupId) in pressure.pressuredGroups
+            val leaderDigest = AdaptiveWorkloadLearning.groupDigest(group.first().id)
+            val sharedDigest = AdaptiveWorkloadLearning.groupDigest("shared")
+            if (groups.size == 1) (sharedDigest in pressure.pressuredGroups || leaderDigest in pressure.pressuredGroups)
+            else leaderDigest in pressure.pressuredGroups
         }.flatMap { group -> group.map { it.id } }.toSet()
         if (affected.isEmpty()) return initial
         val reducedRequests = requests.map { it.copy(profile = if (it.destinationId in affected && it.profile.fps == 60)
@@ -247,8 +259,10 @@ internal object ExperienceDrivenStartup {
             EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
         })
         val affected = groups.filter { group ->
-            val groupId = if (groups.size == 1) "shared" else group.first().id
-            AdaptiveWorkloadLearning.groupDigest(groupId) in pressure.pressuredGroups
+            val leaderDigest = AdaptiveWorkloadLearning.groupDigest(group.first().id)
+            val sharedDigest = AdaptiveWorkloadLearning.groupDigest("shared")
+            if (groups.size == 1) (sharedDigest in pressure.pressuredGroups || leaderDigest in pressure.pressuredGroups)
+            else leaderDigest in pressure.pressuredGroups
         }.flatMap { group -> group.map { it.id } }.toSet()
         if (affected.isEmpty()) return base
         val baseSelectedById = base.selections.associate { it.destinationId to it.selected }
@@ -273,7 +287,13 @@ internal object ExperienceDrivenStartup {
         }) return base
         val candidateKey = keyFor(reduced.selections) ?: return base
         val hasCandidateWindow = fresh.firstOrNull { it.key == candidateKey }?.observation == AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW
-        if (!hasCandidateWindow) return base
+        val hasVerifiedRelief = fresh.any {
+            it.key == currentKey &&
+                it.observation == AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF &&
+                it.wallMs >= pressure.wallMs &&
+                it.pressuredGroups == pressure.pressuredGroups
+        }
+        if (!hasCandidateWindow && !hasVerifiedRelief) return base
         val revised = initial.selections.zip(reduced.selections).map { (original, candidate) ->
             if (original.selected == candidate.selected) original else original.copy(
                 selected = candidate.selected, selectedText = candidate.selectedText, state = candidate.state,

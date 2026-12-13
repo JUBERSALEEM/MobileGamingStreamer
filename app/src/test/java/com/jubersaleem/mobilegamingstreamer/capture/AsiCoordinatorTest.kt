@@ -358,4 +358,127 @@ class AsiCoordinatorTest {
         assertEquals(AsiCoordinator.Risk.UNKNOWN, plan.networkRisk)
         assertNull(plan.bitrate!!.commandedBps)
     }
+
+    @Test fun inFlightMediaTransactionHoldsIndependentBitrateAndFpsRecovery() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(1_000L, false)
+        asi.observeAudio(1_000L, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.updateThermal(1_000L, thermal(1_000L, status = 0, headroom = 0.2f))
+        asi.observeIndependentTransport("g1", 1_000L, valid = true, pressure = false, transportProgress = true)
+        asi.updateGroups(1_000L, listOf(group("g1", proposed = 30, slots = 2, pressure = false, shared = false)), true)
+
+        asi.observeMediaTransaction(1_500L, 1L, "g1", "SWITCHED_AWAITING_DOWNSTREAM", "awaiting downstream")
+        val heldGroupPlan = asi.updateGroups(2_000L, listOf(group("g1", proposed = 60, slots = 2, pressure = false, shared = false)), true)
+        assertEquals(30, heldGroupPlan.groups.getValue("g1").commandedFps)
+
+        val heldNetPlan = asi.evaluateIndependentNetwork(
+            "g1",
+            SustainableAbrPolicy.Sample(
+                nowMs = 2_500L,
+                bytesSendTotal = 100_000L,
+                appliedBps = 6_000_000,
+                requestedBps = 6_000_000,
+                profileMinBps = 1_500_000,
+                signalValid = true,
+                queuePressure = true
+            ),
+            "1080p",
+            30,
+            automatic = true,
+            transportProgress = true
+        )
+        assertEquals("HOLD", heldNetPlan.independentBitrates.getValue("g1").result)
+        assertTrue(heldNetPlan.independentBitrates.getValue("g1").reason.contains("Media transaction in flight"))
+    }
+
+    @Test fun consecutiveFpsRecoveryRollbacksEscalateCooldownAndHoldSessionAtThree() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("g1", 60, 1_000L, false)
+        var target = 60
+        fun tick(time: Long, frames: Long) {
+            asi.observeMemory(time, false)
+            asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(time, if (time == 0L) 4 else 0, time, if (time == 0L) 0.95f else 0.2f, time)
+            asi.observeIndependentTransport("g1", time, true, false, true)
+            val cadence = if (time == 0L) null else EncoderCadenceTracker.Observation(time, 2_000L, frames, frames / 2.0)
+            val e = asi.evaluateWorkload(
+                time,
+                listOf(sample.copy(encodedCadence = cadence)),
+                true,
+                AudioEncodedProgress.State.LOCAL_PROGRESS
+            )
+            assertTrue(asi.executeWorkload(e, { time }) {
+                target = it.plan.groups.getValue("g1").commandedFps
+            })
+        }
+
+        // Initial critical thermal drops g1 to 15 fps
+        tick(0L, 0L)
+        assertEquals(15, target)
+
+        // Trial #1 at t = 121_000 (15 -> 30)
+        for (time in 1_000L..121_000L step 2_000L) tick(time, 30L)
+        assertEquals(30, target)
+
+        // Rollback #1 at t = 141_000 (streak = 1, 120s cooldown)
+        for (time in 123_000L..141_000L step 2_000L) tick(time, 30L)
+        assertEquals(15, target)
+
+        // Trial #2 after 120s cooldown (t = 261_000: 15 -> 30)
+        for (time in 143_000L..261_000L step 2_000L) tick(time, 30L)
+        assertEquals(30, target)
+
+        // Rollback #2 at t = 281_000 (streak = 2, escalated 240s cooldown!)
+        for (time in 263_000L..281_000L step 2_000L) tick(time, 30L)
+        assertEquals(15, target)
+
+        // At +130s after Rollback #2 (t = 411_000 < 281_000 + 240_000), recovery must still be held at 15 fps!
+        for (time in 283_000L..411_000L step 2_000L) tick(time, 30L)
+        assertEquals(15, target)
+
+        // After 240s cooldown (t = 521_000), Trial #3 is permitted
+        for (time in 413_000L..521_000L step 2_000L) tick(time, 30L)
+        assertEquals(30, target)
+
+        // Rollback #3 at t = 541_000 (streak = 3 -> session hold!)
+        for (time in 523_000L..541_000L step 2_000L) tick(time, 30L)
+        assertEquals(15, target)
+
+        // Even 300s later (t = 841_000), streak >= 3 holds recovery for the remainder of the session
+        for (time in 543_000L..841_000L step 2_000L) tick(time, 30L)
+        assertEquals(15, target)
+    }
+
+    @Test fun vitalsCriticalBatteryTempMemoryBytesAndPowerSaveProtectSession() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(1_000L, thermal(1_000L, status = 1, headroom = 0.4f))
+        val critPlan = asi.observeVitals(
+            now = 1_500L,
+            availMemoryBytes = 400_000_000L,
+            totalMemoryBytes = 8_000_000_000L,
+            batteryPercent = 8,
+            batteryTempDeciC = 485,
+            powerSaveMode = true
+        )
+        assertEquals(AsiCoordinator.Risk.CRITICAL, critPlan.thermalRisk)
+        assertTrue(critPlan.memoryPreviewLimited)
+
+        // Cool down thermal and clear low memory, but keep powerSaveMode = true -> FPS recovery held
+        asi.updateThermal(65_000L, thermal(65_000L, status = 0, headroom = 0.2f))
+        asi.observeMemory(5_000L, false)
+        asi.observeMemory(66_000L, false)
+        asi.observeAudio(66_000L, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.observeIndependentTransport("g1", 66_000L, valid = true, pressure = false, transportProgress = true)
+        asi.observeVitals(
+            now = 66_000L,
+            availMemoryBytes = 4_000_000_000L,
+            totalMemoryBytes = 8_000_000_000L,
+            batteryPercent = 50,
+            batteryTempDeciC = 350,
+            powerSaveMode = true
+        )
+        asi.updateGroups(66_000L, listOf(group("g1", proposed = 30, slots = 2, pressure = false, shared = false)), true)
+        val heldByPowerSave = asi.updateGroups(190_000L, listOf(group("g1", proposed = 60, slots = 2, pressure = false, shared = false)), true)
+        assertEquals(30, heldByPowerSave.groups.getValue("g1").commandedFps)
+    }
 }

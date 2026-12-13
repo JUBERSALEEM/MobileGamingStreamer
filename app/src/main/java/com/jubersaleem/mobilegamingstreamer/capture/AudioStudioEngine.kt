@@ -60,15 +60,17 @@ class StereoGameProcessor(sampleRate: Int, private val channels: Int) {
         val stride = channels * 2
         var i = 0
         while (i + stride <= out.size) {
-            var peak = 0f
-            for (c in 0 until channels) peak = max(peak, abs(read(input, i + c * 2)))
+            val x0 = read(input, i)
+            val x1 = if (channels == 2) read(input, i + 2) else 0f
+            val peak = if (channels == 2) max(abs(x0), abs(x1)) else abs(x0)
             envelope += (peak - envelope) * if (peak > envelope) 0.08f else 0.0005f
             // Linked detector: identical gain on both channels preserves directionality.
             val compression = if (s.gameDynamics && envelope > 24000f) (24000f / envelope).pow(0.35f) else 1f
-            for (c in 0 until channels) {
-                val x = read(input, i + c * 2)
-                low[c] += bassAlpha * (x - low[c]); high[c] += clarityAlpha * (x - high[c])
-                write(out, i + c * 2, (x + low[c] * s.gameBass + (x - high[c]) * s.gameClarity) * compression)
+            low[0] += bassAlpha * (x0 - low[0]); high[0] += clarityAlpha * (x0 - high[0])
+            write(out, i, (x0 + low[0] * s.gameBass + (x0 - high[0]) * s.gameClarity) * compression)
+            if (channels == 2) {
+                low[1] += bassAlpha * (x1 - low[1]); high[1] += clarityAlpha * (x1 - high[1])
+                write(out, i + 2, (x1 + low[1] * s.gameBass + (x1 - high[1]) * s.gameClarity) * compression)
             }
             i += stride
         }
@@ -89,12 +91,19 @@ class StreamMasterProcessor(private val channels: Int) {
         val s = settings.validated(); var blockPeak = 0f
         val stride = channels * 2; var i = 0
         while (i + stride <= out.size) {
-            var p = 0f
-            for (c in 0 until channels) p = max(p, abs(read(input, i + c * 2) * s.masterGain))
+            val x0 = read(input, i)
+            val x1 = if (channels == 2) read(input, i + 2) else 0f
+            val g0 = x0 * s.masterGain
+            val g1 = x1 * s.masterGain
+            val p0 = abs(g0)
+            val p = if (channels == 2) max(p0, abs(g1)) else p0
             blockPeak = max(blockPeak, p / 32768f)
             if (p > 32767f) clippedSamples++
             val gain = if (s.limiter && p > 31000f) 31000f / p else 1f
-            for (c in 0 until channels) write(out, i + c * 2, read(input, i + c * 2) * s.masterGain * gain)
+            if (s.masterGain != 1f || gain != 1f) {
+                write(out, i, g0 * gain)
+                if (channels == 2) write(out, i + 2, g1 * gain)
+            }
             i += stride
         }
         peak = blockPeak

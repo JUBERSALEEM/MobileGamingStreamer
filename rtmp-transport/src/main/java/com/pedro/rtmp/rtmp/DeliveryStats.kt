@@ -13,51 +13,116 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     /** Source codec timestamps on actual data writes, not RTMP millisecond timestamps or receiver evidence. */
     val lastVideoMediaPtsUs: Long? = null, val lastVideoMediaMs: Long? = null,
     val lastAudioMediaPtsUs: Long? = null, val lastAudioMediaMs: Long? = null)
-  private var value = Snapshot(0, Event.IDLE, 0, 0, 0, 0, 0, null, null, false, false)
+  private var gen = 0L
+  private var currentEvent = Event.IDLE
+  private var currentEventMs = 0L
+  private var videoPackets = 0L
+  private var audioPackets = 0L
+  private var videoBytes = 0L
+  private var audioBytes = 0L
+  private var lastVideoMs = -1L
+  private var lastAudioMs = -1L
+  private var avcConfig = false
+  private var keyframe = false
+  private var failureEvent: Event? = null
+  private var failureMs = -1L
+  private var lastVideoMediaPtsUs = -1L
+  private var lastVideoMediaMs = -1L
+  private var lastAudioMediaPtsUs = -1L
+  private var lastAudioMediaMs = -1L
+  private var cachedReadiness: Snapshot? = Snapshot(0, Event.IDLE, 0, 0, 0, 0, 0, null, null, false, false)
   private val times = LongArray(8192)
   private val sizes = LongArray(8192)
   private val kinds = BooleanArray(8192)
   private var head = 0
   private var count = 0
   private var epoch = 0L
+  private fun buildReadiness(): Snapshot = cachedReadiness ?: Snapshot(
+    generation = gen,
+    event = currentEvent,
+    eventMs = currentEventMs,
+    videoPackets = videoPackets,
+    audioPackets = audioPackets,
+    videoBytes = videoBytes,
+    audioBytes = audioBytes,
+    lastVideoMs = if (lastVideoMs >= 0L) lastVideoMs else null,
+    lastAudioMs = if (lastAudioMs >= 0L) lastAudioMs else null,
+    avcConfig = avcConfig,
+    keyframe = keyframe,
+    failure = failureEvent,
+    failureMs = if (failureMs >= 0L) failureMs else null,
+    lastVideoMediaPtsUs = if (lastVideoMediaPtsUs >= 0L) lastVideoMediaPtsUs else null,
+    lastVideoMediaMs = if (lastVideoMediaMs >= 0L) lastVideoMediaMs else null,
+    lastAudioMediaPtsUs = if (lastAudioMediaPtsUs >= 0L) lastAudioMediaPtsUs else null,
+    lastAudioMediaMs = if (lastAudioMediaMs >= 0L) lastAudioMediaMs else null
+  ).also { cachedReadiness = it }
   @Synchronized fun eventIfCurrent(generation: Long, event: Event) {
-    if (value.generation == generation) event(event)
+    if (gen == generation) event(event)
   }
   @Synchronized fun writtenIfCurrent(generation: Long, video: Boolean, bytes: Long, config: Boolean, keyframe: Boolean,
     mediaPtsUs: Long? = null) {
-    if (value.generation == generation) written(video, bytes, config, keyframe, mediaPtsUs)
+    if (gen == generation) written(video, bytes, config, keyframe, mediaPtsUs)
   }
-  @Synchronized fun generation(): Long = value.generation
+  @Synchronized fun generation(): Long = gen
   /** Cheap current-generation state without scanning rate-history rings. */
-  @Synchronized fun readinessSnapshot(): Snapshot = value
-  @Synchronized fun isCurrent(generation: Long): Boolean = value.generation == generation
+  @Synchronized fun readinessSnapshot(): Snapshot = buildReadiness()
+  @Synchronized fun isCurrent(generation: Long): Boolean = gen == generation
   /** Current accepted publication and socket-write evidence; not receiver or decode proof. */
   @Synchronized fun hasPublishedAvcConfigAndKeyframe(): Boolean =
-    value.event == Event.PUBLISH_ACCEPTED && value.failure == null && value.avcConfig && value.keyframe
+    currentEvent == Event.PUBLISH_ACCEPTED && failureEvent == null && avcConfig && keyframe
   @Synchronized fun reset() {
     epoch = clockMs(); head = 0; count = 0
-    value = Snapshot(value.generation + 1, Event.CONNECTING, epoch, 0, 0, 0, 0, null, null, false, false)
+    gen += 1L
+    currentEvent = Event.CONNECTING
+    currentEventMs = epoch
+    videoPackets = 0L; audioPackets = 0L; videoBytes = 0L; audioBytes = 0L
+    lastVideoMs = -1L; lastAudioMs = -1L
+    avcConfig = false; keyframe = false
+    failureEvent = null; failureMs = -1L
+    lastVideoMediaPtsUs = -1L; lastVideoMediaMs = -1L
+    lastAudioMediaPtsUs = -1L; lastAudioMediaMs = -1L
+    cachedReadiness = null
   }
   @Synchronized fun event(event: Event) {
-    val failure = event in setOf(Event.SERVER_REJECTED, Event.SERVER_UNPUBLISHED, Event.SERVER_CLOSED, Event.READ_FAILED, Event.WRITE_FAILED)
-    value = value.copy(event = event, eventMs = clockMs(),
-      failure = if (failure) event else value.failure, failureMs = if (failure) clockMs() else value.failureMs)
+    val now = clockMs()
+    val failure = event == Event.SERVER_REJECTED || event == Event.SERVER_UNPUBLISHED ||
+      event == Event.SERVER_CLOSED || event == Event.READ_FAILED || event == Event.WRITE_FAILED
+    currentEvent = event
+    currentEventMs = now
+    if (failure) {
+      failureEvent = event
+      failureMs = now
+    }
+    cachedReadiness = null
   }
   /** Invoke only AFTER successful socket write, never on dequeue/queue admission. */
   @Synchronized fun written(video: Boolean, bytes: Long, config: Boolean = false, keyframe: Boolean = false,
     mediaPtsUs: Long? = null) {
     if (bytes <= 0) return
     val now = clockMs()
-    val pts = mediaPtsUs?.takeIf { it >= 0 && !config }
+    val validPts = if (!config && mediaPtsUs != null && mediaPtsUs >= 0L) mediaPtsUs else -1L
     times[head] = now; sizes[head] = bytes; kinds[head] = video
     head = (head + 1) % times.size; count = minOf(count + 1, times.size)
-    value = if (video) value.copy(videoPackets = value.videoPackets + 1, videoBytes = value.videoBytes + bytes,
-      lastVideoMs = now, avcConfig = value.avcConfig || config, keyframe = value.keyframe || keyframe,
-      lastVideoMediaPtsUs = pts ?: value.lastVideoMediaPtsUs,
-      lastVideoMediaMs = if (pts != null) now else value.lastVideoMediaMs)
-    else value.copy(audioPackets = value.audioPackets + 1, audioBytes = value.audioBytes + bytes, lastAudioMs = now,
-      lastAudioMediaPtsUs = pts ?: value.lastAudioMediaPtsUs,
-      lastAudioMediaMs = if (pts != null) now else value.lastAudioMediaMs)
+    if (video) {
+      videoPackets += 1L
+      videoBytes += bytes
+      lastVideoMs = now
+      if (config) avcConfig = true
+      if (keyframe) this.keyframe = true
+      if (validPts >= 0L) {
+        lastVideoMediaPtsUs = validPts
+        lastVideoMediaMs = now
+      }
+    } else {
+      audioPackets += 1L
+      audioBytes += bytes
+      lastAudioMs = now
+      if (validPts >= 0L) {
+        lastAudioMediaPtsUs = validPts
+        lastAudioMediaMs = now
+      }
+    }
+    cachedReadiness = null
   }
   /** One newest-first pass supplies both media types and windows. */
   private class WindowAccumulator {
@@ -111,7 +176,7 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     val span5 = span(5_000); val span30 = span(30_000)
     val truncated5 = count == times.size && now - oldest < 5_000
     val truncated30 = count == times.size && now - oldest < 30_000
-    return value.copy(video5 = video5.rate(span5, truncated5), video30 = video30.rate(span30, truncated30),
+    return buildReadiness().copy(video5 = video5.rate(span5, truncated5), video30 = video30.rate(span30, truncated30),
       audio5 = audio5.rate(span5, truncated5), audio30 = audio30.rate(span30, truncated30))
   }
 }

@@ -710,4 +710,69 @@ class StreamingProfileSelectorTest {
         assertEquals("720p", softwareRescued.selected!!.quality)
         assertEquals(30, softwareRescued.selected!!.fps)
     }
+
+    @Test
+    fun smartAutoSelectsPerformancePointCoveredRungOverTheoreticalSizeRateOnly() {
+        val original = DestinationProfile(quality = "1080p", fps = 60, orientation = OutputOrientation.LANDSCAPE)
+        val theoretical60Sustainable30 = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = budget(px1080, 30)
+                )
+            )
+        )
+        val autoSel = StreamingProfileSelector.selectOne("a", "A", original, StreamingMode.AUTO, theoretical60Sustainable30)
+        assertEquals("1080p", autoSel.selected!!.quality)
+        assertEquals(30, autoSel.selected.fps)
+        assertTrue(autoSel.reason.contains("performance points"))
+
+        val customSel = StreamingProfileSelector.selectOne("a", "A", original, StreamingMode.CUSTOM, theoretical60Sustainable30)
+        assertEquals("1080p", customSel.selected!!.quality)
+        assertEquals(60, customSel.selected.fps)
+    }
+
+    @Test
+    fun smartAutoCapsConcurrentIndependentEncodersWhenAggregateExceedsSustainableBudget() {
+        val single1080p60PerfPoint = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = SizeRateQuery { w, h, f -> w * h <= px1080 && f <= 60 }
+                )
+            )
+        )
+        val requests = listOf(
+            StreamRequest("a", "Landscape", DestinationProfile(quality = "1080p", fps = 60, orientation = OutputOrientation.LANDSCAPE)),
+            StreamRequest("b", "Portrait", DestinationProfile(quality = "1080p", fps = 60, orientation = OutputOrientation.PORTRAIT))
+        )
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, single1080p60PerfPoint)
+        assertTrue(report.startable)
+        assertEquals(30, report.selections[0].selected!!.fps)
+        assertEquals(30, report.selections[1].selected!!.fps)
+        assertTrue(report.selections[0].reason.contains("sustainable multi-encoder"))
+    }
+
+    @Test
+    fun advertisedProfileAnswerRespectsRecordedInitFailureAndSoftwareFallback() {
+        val profile1080p60 = DestinationProfile(quality = "1080p", fps = 60, orientation = OutputOrientation.LANDSCAPE)
+        val profile720p30 = DestinationProfile(quality = "720p", fps = 30, orientation = OutputOrientation.LANDSCAPE)
+        val evidence = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(encoder(budget(px1080, 60))),
+            softwareAvcEncoders = listOf(AvcEncoderFacts("c2.android.avc.encoder", budget(1280 * 720, 30), 2)),
+            initResults = mapOf(
+                "1920x1080@60" to CapabilityState.UNSUPPORTED,
+                "1280x720@30" to CapabilityState.UNSUPPORTED
+            )
+        )
+        assertEquals(false, CapabilityRules.advertisedProfileAnswer(evidence, profile1080p60))
+        assertEquals(true, CapabilityRules.advertisedProfileAnswer(evidence, profile720p30))
+    }
 }

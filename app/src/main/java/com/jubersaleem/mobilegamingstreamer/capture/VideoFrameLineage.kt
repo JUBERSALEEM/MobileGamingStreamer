@@ -30,9 +30,9 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
     // A bounded hash slot alone cannot remember an evicted or cancelled PTS.
     // Retain owner-lifetime high-water marks to prevent late callbacks from
     // being attributed to a later offer with the same presentation time.
-    private var lastOfferedPts: Long? = null
-    private var lastEncodedPts: Long? = null
-    private var lastEncodedAt: Long? = null
+    private var lastOfferedPts = -1L
+    private var lastEncodedPts = -1L
+    private var lastEncodedAt = -1L
     private var codecAmbiguous = false
     @Synchronized fun advanceEncoderGeneration(nextGeneration: Long): Boolean {
         if (nextGeneration <= currentEncoderGeneration) return false
@@ -55,7 +55,7 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         val i = slot(pts)
         // Two offers with the same (microsecond-truncated) PTS are never
         // distinguishable, even after cancellation or hash-slot eviction.
-        if (lastOfferedPts?.let { pts <= it } == true) {
+        if (lastOfferedPts >= 0L && pts <= lastOfferedPts) {
             if (keys[i] == pts) stage[i] = AMBIGUOUS
             return false
         }
@@ -90,8 +90,8 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         // The callback itself is ordered evidence even when its offered slot
         // was evicted. A duplicate, regression or backwards clock poisons this
         // codec owner's attribution rather than matching a different frame.
-        if (ptsUs < 0 || at < 0 || lastEncodedPts?.let { ptsUs <= it } == true ||
-            lastEncodedAt?.let { at < it } == true) {
+        if (ptsUs < 0 || at < 0 || (lastEncodedPts >= 0L && ptsUs <= lastEncodedPts) ||
+            (lastEncodedAt >= 0L && at < lastEncodedAt)) {
             codecAmbiguous = true
             return
         }

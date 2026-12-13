@@ -494,4 +494,78 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(30, autoSelected.selections.single().selected!!.fps)
         assertEquals("1080p", autoSelected.selections.single().requested.quality)
     }
+
+    @Test fun live30FpsResolutionStepDownEmitsVerifiedReliefAndDrivesNextStartupWithoutFalseLocalWindow() {
+        val req30 = StreamRequest("a", "First", DestinationProfile(quality = "1080p", fps = 30))
+        val sel1080 = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device)
+        val highKey = key(sel1080.selections)!!
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("a"))
+        val records = mutableListOf<AdaptiveWorkloadLearning.Record>()
+        val nowWall = 4_000_000L
+        val px1080p30 = 1920L * 1080 * 30
+        val px720p30 = 1280L * 720 * 30
+
+        // 1. Pressure observed at 1080p30
+        val pressureObs = collector.observe(
+            AdaptiveWorkloadLearning.Sample(
+                1_000L,
+                listOf(
+                    AdaptiveWorkloadLearning.Group(
+                        id = "a",
+                        requestedFps = 30,
+                        appliedFps = 30,
+                        sceneRevision = 1L,
+                        evidence = RuntimeWorkloadEvidence.State.PRESSURED,
+                        requestedPixelsPerSecond = px1080p30,
+                        appliedPixelsPerSecond = px1080p30
+                    )
+                ),
+                true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
+                AudioEncodedProgress.State.LOCAL_PROGRESS
+            )
+        )
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, pressureObs)
+        records += AdaptiveWorkloadLearning.Record(highKey, pressureObs!!, nowWall + 1_000L, collector.pressuredGroups)
+
+        // 2. Live transactional step-down to 720p30 runs healthy for 30s -> emits VERIFIED_RELIEF, never LOCAL_WINDOW
+        var reliefObs: AdaptiveWorkloadLearning.Observation? = null
+        for (t in 2_000L..34_000L step 2_000L) {
+            val obs = collector.observe(
+                AdaptiveWorkloadLearning.Sample(
+                    t,
+                    listOf(
+                        AdaptiveWorkloadLearning.Group(
+                            id = "a",
+                            requestedFps = 30,
+                            appliedFps = 30,
+                            sceneRevision = 1L,
+                            evidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
+                            requestedPixelsPerSecond = px1080p30,
+                            appliedPixelsPerSecond = px720p30
+                        )
+                    ),
+                    true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
+                    AudioEncodedProgress.State.LOCAL_PROGRESS
+                )
+            )
+            if (obs != null) reliefObs = obs
+        }
+        assertEquals(AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF, reliefObs)
+        records += AdaptiveWorkloadLearning.Record(highKey, reliefObs!!, nowWall + 34_000L, collector.pressuredGroups)
+
+        // 3. Next Smart Auto startup selects 720p30 based on PRESSURE + VERIFIED_RELIEF
+        val decoded = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, nowWall + 35_000L), nowWall + 35_000L)
+        val autoSelected = ExperienceDrivenStartup.select(
+            listOf(req30),
+            StreamingMode.AUTO,
+            device,
+            StartupPreflightConditions(),
+            decoded,
+            nowWall + 35_000L,
+            ::keyDefault
+        )
+        assertEquals("720p", autoSelected.selections.single().selected!!.quality)
+        assertEquals(30, autoSelected.selections.single().selected!!.fps)
+        assertEquals("1080p", autoSelected.selections.single().requested.quality)
+    }
 }

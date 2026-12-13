@@ -52,7 +52,9 @@ data class AvcEncoderFacts(
     val name: String,
     val sizeRate: SizeRateQuery,
     /** Advertised simultaneous instances, or null when the platform does not say. */
-    val maxInstances: Int?
+    val maxInstances: Int?,
+    /** Optional real-time performance-point coverage (`VideoCapabilities.supportedPerformancePoints`). */
+    val performancePoint: SizeRateQuery? = null
 )
 
 /** What the device says about its hardware H.264 encoders. Read per process, not a guarantee. */
@@ -123,11 +125,51 @@ object CapabilityRules {
     fun effective(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState =
         effective(advertised(evidence, width, height, fps), initState(evidence, width, height, fps))
 
+    /**
+     * Sustainable capability for Smart Auto: combines real init results, advertised
+     * size/rate support, and real-time `PerformancePoint` coverage when reported.
+     * When an encoder does not report performance points (`performancePoint == null`
+     * or returns `null`), it falls back to [effective] so legacy/unspecified codecs
+     * remain compatible. When every size/rate-supporting encoder explicitly reports
+     * `performancePoint == false`, the rung is treated as theoretically supported
+     * only (not sustainable for Smart Auto).
+     */
+    fun sustainable(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState {
+        val init = initState(evidence, width, height, fps)
+        if (init == CapabilityState.UNSUPPORTED) return CapabilityState.UNSUPPORTED
+        if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
+        if (evidence.hardwareAvcEncoders.isEmpty())
+            return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+        var anySizeSupported = false
+        var anyMissing = evidence.unclassifiedCodecs
+        for (encoder in evidence.hardwareAvcEncoders) {
+            val sizeOk = try { encoder.sizeRate.supports(width, height, fps) } catch (_: RuntimeException) { null }
+            if (sizeOk == null) {
+                anyMissing = true
+                continue
+            }
+            if (!sizeOk) continue
+            anySizeSupported = true
+            val perfOk = try { encoder.performancePoint?.supports(width, height, fps) } catch (_: RuntimeException) { null }
+            if (perfOk != false) return CapabilityState.SUPPORTED
+        }
+        if (anySizeSupported) return CapabilityState.UNSUPPORTED
+        return if (init == CapabilityState.SUPPORTED) CapabilityState.SUPPORTED
+        else if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+    }
+
     /** Nullable routing adapter: false is reserved for complete negative evidence.
      * A positive is an advertisement only, not proof of simultaneous operation. */
     fun advertisedProfileAnswer(evidence: DeviceEncoderEvidence, profile: DestinationProfile): Boolean? {
         val (width, height) = profile.dimensions()
-        return when (advertised(evidence, width, height, DestinationProfileRules.snapFps(profile.fps))) {
+        val snappedFps = DestinationProfileRules.snapFps(profile.fps)
+        val hw = effective(evidence, width, height, snappedFps)
+        val state = if (hw == CapabilityState.UNSUPPORTED && evidence.softwareAvcEncoders.isNotEmpty() &&
+            snappedFps <= 30 && width * height <= 1280 * 720
+        ) {
+            softwareFallback(evidence, width, height, snappedFps)
+        } else hw
+        return when (state) {
             CapabilityState.SUPPORTED -> true
             CapabilityState.UNSUPPORTED -> false
             CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null
@@ -383,10 +425,28 @@ object StreamingProfileSelector {
         // encoder groups. AUTO may instead try one common lower profile, but
         // only when all non-rate fields (including scene, orientation and audio)
         // already match. The same result is used for review and real routing.
-        val selections = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
+        val afterInstanceResolve = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
             CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
             commonAutomaticProfile(individual, evidence, perDestConditions) ?: individual
         else individual
+        val activeGroups = groups(afterInstanceResolve)
+        val selections = if (mode == StreamingMode.AUTO && activeGroups.size > 1 && afterInstanceResolve.none { it.blocked } &&
+            afterInstanceResolve.any { it.selected?.fps == 60 } &&
+            exceedsMultiEncoderSustainableBudget(activeGroups, evidence, conditions)
+        ) {
+            requests.map { req ->
+                val cappedReq = if (DestinationProfileRules.snapFps(req.profile.fps) > 30) req.profile.copy(fps = 30) else req.profile
+                val stepped = selectOne(req.destinationId, req.label, cappedReq, mode, evidence, perDestConditions)
+                val orig = afterInstanceResolve.first { it.destinationId == req.destinationId }
+                if (stepped.selected == null || orig.selected?.fps != 60) orig
+                else orig.copy(
+                    selected = stepped.selected,
+                    selectedText = stepped.selectedText,
+                    state = stepped.state,
+                    reason = "Smart Auto capped simultaneous independent encoders to 30 fps (${stepped.selected.quality}30) to stay within sustainable multi-encoder pixel/thermal budget. Your saved profile is unchanged."
+                )
+            }
+        } else afterInstanceResolve
         val groupCount = groups(selections).size
         val concurrency = CapabilityRules.concurrency(evidence, groupCount)
         val reason = when (concurrency) {
@@ -437,6 +497,35 @@ object StreamingProfileSelector {
                 "Saved profiles, orientation, scenes, audio and destinations are unchanged; sustained performance and network capacity are not measured.") }
     }
 
+    private fun exceedsMultiEncoderSustainableBudget(
+        groups: List<DestinationProfile>,
+        evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions
+    ): Boolean {
+        if (groups.size <= 1) return false
+        if (conditions.thermalStatus != null && conditions.thermalStatus >= 2) return true
+        if (conditions.batteryTempDeciC != null && conditions.batteryTempDeciC >= 410) return true
+        if (evidence.hardwareAvcEncoders.isEmpty() || evidence.hardwareAvcEncoders.all { it.performancePoint == null }) {
+            return false
+        }
+        val totalPixelsPerSecond = groups.sumOf { profile ->
+            val (w, h) = profile.dimensions()
+            w.toLong() * h * DestinationProfileRules.snapFps(profile.fps)
+        }
+        val maxGroup = groups.maxByOrNull { profile ->
+            val (w, h) = profile.dimensions()
+            w * h
+        } ?: return false
+        val (maxW, maxH) = maxGroup.dimensions()
+        val area = (maxW.toLong() * maxH).coerceAtLeast(1L)
+        val equivalentFps = ((totalPixelsPerSecond + area - 1L) / area).toInt().coerceAtLeast(30)
+        val anyCoversAggregate = evidence.hardwareAvcEncoders.any { encoder ->
+            val pp = encoder.performancePoint ?: return@any true
+            try { pp.supports(maxW, maxH, equivalentFps) != false } catch (_: RuntimeException) { true }
+        }
+        return !anyCoversAggregate
+    }
+
     /** Select the configuration for one destination in one mode. Never changes [requested]. */
     fun selectOne(
         destinationId: String,
@@ -461,6 +550,14 @@ object StreamingProfileSelector {
             return if (hw == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
                 CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
             } else hw
+        }
+
+        fun sustainableStateOf(rung: Rung): CapabilityState {
+            val (w, h) = rung.dimensions(portrait)
+            val sus = CapabilityRules.sustainable(evidence, w, h, rung.fps)
+            return if (sus == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
+                CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
+            } else sus
         }
 
         fun blocked(reason: String): StreamingSelection = StreamingSelection(
@@ -500,7 +597,11 @@ object StreamingProfileSelector {
         }
         if (ladder.isEmpty()) return blocked("The saved bitrate ceiling is below the minimum for every available output profile. Increase the ceiling or choose Custom settings.")
         val states = ladder.map { it to stateOf(it) }
-        val chosen = states.firstOrNull { it.second == CapabilityState.SUPPORTED }
+        val sustainableChosen = if (mode == StreamingMode.AUTO) {
+            ladder.firstOrNull { sustainableStateOf(it) == CapabilityState.SUPPORTED }?.let { it to CapabilityState.SUPPORTED }
+        } else null
+        val chosen = sustainableChosen
+            ?: states.firstOrNull { it.second == CapabilityState.SUPPORTED }
             ?: states.firstOrNull { it.second == CapabilityState.UNKNOWN }
             ?: return blocked(
                 "No hardware encoder setting up to ${requestedRung.nickname()} is advertised on this " +
@@ -511,6 +612,9 @@ object StreamingProfileSelector {
         val kbps = bitrateKbps(mode, rung, effectiveCeilingKbps)
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
         val topState = states.firstOrNull()?.second ?: CapabilityState.UNKNOWN
+        val perfPointSteppedDown = mode == StreamingMode.AUTO && rung != requestedRung &&
+            stateOf(requestedRung) == CapabilityState.SUPPORTED &&
+            sustainableStateOf(requestedRung) == CapabilityState.UNSUPPORTED
         return StreamingSelection(
             destinationId = destinationId,
             label = label,
@@ -527,6 +631,9 @@ object StreamingProfileSelector {
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
                 "Smart Auto applied a 75% upload safety margin ($uploadSafeKbps kbps ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
                     "Your saved ${requestedRung.nickname()} is unchanged."
+            } else if (perfPointSteppedDown) {
+                "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
+                    "Using ${rung.nickname()}, the highest sustainable setting. Your saved ${requestedRung.nickname()} is unchanged."
             } else reasonFor(mode, requestedRung, rung, state, topState)
         )
     }
