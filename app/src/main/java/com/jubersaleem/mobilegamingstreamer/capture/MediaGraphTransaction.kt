@@ -501,15 +501,18 @@ internal class MediaGraphTransaction(
             liveFence.groupGeneration != currentRecord.fence.groupGeneration ||
             liveFence.captureGeneration != currentRecord.fence.captureGeneration ||
             nonTerminalDestinations.isEmpty() ||
-            !currentRecord.requiredDestinations.containsAll(nonTerminalDestinations) ||
+            currentRecord.requiredDestinations != nonTerminalDestinations ||
+            liveFence.memberGenerations.keys != currentRecord.requiredDestinations ||
             nonTerminalDestinations.any { id ->
                 liveFence.memberGenerations[id] == null ||
                     liveFence.memberGenerations[id] != currentRecord.fence.memberGenerations[id]
             } ||
             appliedNow != currentRecord.requestedSpec
 
-        val mergedVerified = (currentRecord.verifiedDestinations + verifiedDestinations)
-            .intersect(nonTerminalDestinations)
+        // A member that was healthy on a previous tick may have stalled since.
+        // Only one current observation can qualify all members together; never
+        // combine old lineage with a different member's later fresh lineage.
+        val mergedVerified = verifiedDestinations.intersect(nonTerminalDestinations)
         val allDestinationsVerified = nonTerminalDestinations.all { it in mergedVerified }
 
         if (!fenceChanged && !codecContradicted && allDestinationsVerified && codecConsistent && nowMs <= deadline) {

@@ -131,12 +131,21 @@ class MediaGraphTransactionTest {
         assertEquals(setOf("yt"), partial.verifiedDestinations)
         assertEquals(0, harness.committedCount)
 
-        // All non-terminal destinations + consistent codec output commits the transaction
+        // A later observation of just the other member must not reuse old proof.
+        val otherOnly = tx.observeDownstream(
+            groupId = "group-a", nowMs = 5_000L,
+            nonTerminalDestinations = setOf("yt", "tw"),
+            verifiedDestinations = setOf("tw"), codecConsistent = true
+        )!!
+        assertEquals(MediaGraphTransaction.State.SWITCHED_AWAITING_DOWNSTREAM, otherOnly.state)
+        assertEquals(setOf("tw"), otherOnly.verifiedDestinations)
+
+        // A single observation must show all affected destinations ready.
         val committed = tx.observeDownstream(
             groupId = "group-a",
             nowMs = 6_000L,
             nonTerminalDestinations = setOf("yt", "tw"),
-            verifiedDestinations = setOf("tw"),
+            verifiedDestinations = setOf("yt", "tw"),
             codecConsistent = true
         )!!
         assertEquals(MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED, committed.state)
@@ -453,4 +462,19 @@ class MediaGraphTransactionTest {
         assertEquals(MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED, committed.state)
         assertEquals(0, rollbackCount)
     }
+    @Test fun losingAMemberDuringVerificationCannotQualifyTheRemainingMember() {
+        val tx = MediaGraphTransaction(sessionId = 10L)
+        val current = baseSpec()
+        val harness = FakeHarness(current)
+        tx.execute(1_000L, MediaGraphTransaction.Kind.VIDEO_PROFILE, current,
+            current.copy(fps = 60), directConstraints(), hooks = harness)
+        // A terminal or omitted destination is not proof of its recovery.
+        harness.fence = harness.fence.copy(memberGenerations = mapOf("yt" to 1L))
+        val result = tx.observeDownstream("group-a", 2_000L, setOf("yt"), setOf("yt"), true)!!
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, result.state)
+        assertEquals(0, harness.committedCount)
+        assertEquals(1, harness.rollbackCount)
+        assertTrue(tx.hasUncertainRollback("group-a"))
+    }
+
 }
