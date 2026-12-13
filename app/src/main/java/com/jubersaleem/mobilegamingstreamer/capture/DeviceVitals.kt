@@ -70,7 +70,9 @@ object DeviceVitals {
             totalMemoryBytes = memInfo?.totalMem,
             batteryPercent = battery.first,
             batteryTempDeciC = battery.second,
-            powerSaveMode = powerSave
+            powerSaveMode = powerSave,
+            // No trustworthy upload test endpoint is configured. Do not treat link speed as capacity.
+            conservativeWhenUploadUnknown = true
         )
     }
 

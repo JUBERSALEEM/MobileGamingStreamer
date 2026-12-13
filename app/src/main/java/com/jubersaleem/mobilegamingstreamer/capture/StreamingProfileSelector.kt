@@ -375,7 +375,12 @@ data class StartupPreflightConditions(
     val batteryPercent: Int? = null,
     val batteryTempDeciC: Int? = null,
     val powerSaveMode: Boolean? = null,
-    val estimatedUploadBps: Int? = null
+    // An estimate or measurement supplied by a trusted caller; null means unknown.
+    val estimatedUploadBps: Int? = null,
+    // Production may explicitly choose a conservative profile when uplink is unknown.
+    val conservativeWhenUploadUnknown: Boolean = false,
+    // Derived by selectAll after reserving aggregate per-destination AAC demand.
+    val perDestinationVideoBudgetKbps: Int? = null
 ) {
     fun autoFrameRateLimitReason(): String? = when {
         lowMemory == true -> "Android reports low available memory"
@@ -409,10 +414,14 @@ object StreamingProfileSelector {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions = StartupPreflightConditions()
     ): StreamingSelectionReport {
-        val perDestConditions = if (mode == StreamingMode.AUTO && requests.size > 1 &&
+        val perDestConditions = if (mode == StreamingMode.AUTO && requests.isNotEmpty() &&
             conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
         ) {
-            conditions.copy(estimatedUploadBps = (conditions.estimatedUploadBps / requests.size).coerceAtLeast(1))
+            val safeKbps = conditions.estimatedUploadBps.toLong() * 3L / 4_000L
+            val audioKbps = requests.sumOf { it.profile.audioBitrateKbps.toLong().coerceAtLeast(0L) }
+            val videoKbps = ((safeKbps - audioKbps).coerceAtLeast(0L) / requests.size)
+                .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
         val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions) }
         fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
@@ -579,10 +588,14 @@ object StreamingProfileSelector {
             return selectCustom(destinationId, label, requested, requestedRung, portrait, requestedText, ::stateOf)
         }
 
+        val unknownUpload = mode == StreamingMode.AUTO && conditions.conservativeWhenUploadUnknown &&
+            (conditions.estimatedUploadBps == null || conditions.estimatedUploadBps <= 0)
         val limitReason = if (mode == StreamingMode.AUTO) conditions.autoFrameRateLimitReason() else null
         val qualityCap = if (mode == StreamingMode.AUTO) conditions.autoResolutionCapQuality() else null
         val uploadSafeKbps = if (mode == StreamingMode.AUTO) {
-            conditions.estimatedUploadBps?.takeIf { it > 0 }?.let { (it * 3L / 4_000L).toInt().coerceAtLeast(1) }
+            conditions.perDestinationVideoBudgetKbps ?: conditions.estimatedUploadBps?.takeIf { it > 0 }?.let {
+                (it.toLong() * 3L / 4_000L - requested.audioBitrateKbps.coerceAtLeast(0)).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            } ?: if (unknownUpload) 2_000 else null
         } else null
         val effectiveCeilingKbps = when {
             requested.videoBitrateKbps > 0 && uploadSafeKbps != null -> minOf(requested.videoBitrateKbps, uploadSafeKbps)
@@ -592,6 +605,7 @@ object StreamingProfileSelector {
         }
         val ladder = candidatesFor(mode, requestedRung).filter {
             (limitReason == null || it.fps <= 30) &&
+                (!unknownUpload || (it.fps <= 30 && it.quality == "720p")) &&
                 (qualityCap == null || DestinationProfileRules.QUALITIES.indexOf(it.quality) <= DestinationProfileRules.QUALITIES.indexOf(qualityCap)) &&
                 (effectiveCeilingKbps <= 0 || BitratePolicy.rangeFor(it.quality, it.fps).minBps / 1000 <= effectiveCeilingKbps)
         }
@@ -624,13 +638,16 @@ object StreamingProfileSelector {
             requestedText = requestedText,
             selectedText = describe(rung, portrait, kbps),
             state = state,
-            reason = if (limitReason != null && (requestedRung.fps > 30 || (qualityCap != null && rung.quality != requestedRung.quality))) {
+            reason = if (unknownUpload) {
+                "Upload capacity is unknown; Smart Auto selected a conservative ${rung.nickname()} at $kbps kbps video per destination. " +
+                    "This is a policy target, not a measured capacity or a guarantee of delivery; saved profiles and destinations are unchanged."
+            } else if (limitReason != null && (requestedRung.fps > 30 || (qualityCap != null && rung.quality != requestedRung.quality))) {
                 "$limitReason; Auto starts at no more than 30 fps. " +
                     "Selected ${rung.nickname()} (${if (state == CapabilityState.SUPPORTED) "advertised" else "unverified"}); " +
                     "your saved ${requestedRung.nickname()} is unchanged. Sustainable performance and network capacity are not yet measured."
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
-                "Smart Auto applied a 75% upload safety margin ($uploadSafeKbps kbps ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
-                    "Your saved ${requestedRung.nickname()} is unchanged."
+                "Smart Auto applied a 75% upload safety margin after reserving audio ($uploadSafeKbps kbps video ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
+                    "Capacity is an estimate, not a guarantee of sustained delivery. Your saved ${requestedRung.nickname()} is unchanged."
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
                     "Using ${rung.nickname()}, the highest sustainable setting. Your saved ${requestedRung.nickname()} is unchanged."

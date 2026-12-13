@@ -326,6 +326,15 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('streamingMode = state.streamingMode', shell)
         self.assertIn('Screen capture interrupted', read('LiveGuidance.kt'))
 
+    def test_production_preflight_uses_conservative_unknown_uplink(self):
+        vitals = read('capture/DeviceVitals.kt')
+        activity = read('MainActivity.kt')
+        selector = read('capture/StreamingProfileSelector.kt')
+        self.assertIn('conservativeWhenUploadUnknown = true', vitals)
+        self.assertIn('DeviceVitals.readStartupConditions(this)', activity)
+        self.assertIn('requests.sumOf { it.profile.audioBitrateKbps', selector)
+        self.assertIn('not a measured capacity', selector)
+
     def test_shared_encoder_profile_step_down_records_transaction_and_applies_safe_fallback(self):
         service = read('capture/RtmpBroadcastService.kt')
         self.assertIn('ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)', service)

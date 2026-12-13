@@ -679,7 +679,7 @@ class StreamingProfileSelectorTest {
         val original = profile("1080p", 60)
         val evidence = device(encoder(budget(px2k, 60)))
 
-        // 4_000_000 bps upload -> 75% safe margin = 3_000 kbps -> steps down to 720p60 at 3_000 kbps
+        // 4 Mbps -> 3 Mbps safe total, less 128 kbps audio: 2872 kbps video.
         val uploadLimited = StreamingProfileSelector.selectAll(
             listOf(StreamRequest("a", "A", original)),
             StreamingMode.AUTO,
@@ -687,8 +687,8 @@ class StreamingProfileSelectorTest {
             StartupPreflightConditions(estimatedUploadBps = 4_000_000)
         ).selections.single()
         assertEquals("720p", uploadLimited.selected!!.quality)
-        assertEquals(60, uploadLimited.selected.fps)
-        assertEquals(3_000, uploadLimited.selected.videoBitrateKbps)
+        assertEquals(30, uploadLimited.selected.fps)
+        assertEquals(2_872, uploadLimited.selected.videoBitrateKbps)
         assertTrue(uploadLimited.reason.contains("75% upload safety margin"))
 
         // Critical battery temp >= 45.0°C (455 deci-C) caps AUTO at 720p30
@@ -718,6 +718,50 @@ class StreamingProfileSelectorTest {
         )
         assertEquals("720p", softwareRescued.selected!!.quality)
         assertEquals(30, softwareRescued.selected!!.fps)
+    }
+
+    @Test
+    fun unknownUploadUsesConservativePolicyWithoutClaimingMeasurementOrDroppingOutputs() {
+        val requests = listOf(StreamRequest("a", "A", profile("1440p", 60)),
+            StreamRequest("b", "B", profile("1080p", 60)))
+        val evidence = device(encoder(budget(px2k, 60)))
+        val conditions = StartupPreflightConditions(conservativeWhenUploadUnknown = true)
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, evidence, conditions)
+        assertTrue(report.startable)
+        assertEquals(setOf("a", "b"), report.selections.map { it.destinationId }.toSet())
+        for (row in report.selections) {
+            assertEquals("720p", row.selected!!.quality)
+            assertEquals(30, row.selected.fps)
+            assertEquals(2_000, row.selected.videoBitrateKbps)
+            assertTrue(row.reason.contains("unknown"))
+            assertTrue(row.reason.contains("not a measured capacity"))
+        }
+        val custom = StreamingProfileSelector.selectAll(listOf(requests.first()), StreamingMode.CUSTOM, evidence, conditions)
+        assertEquals("1440p", custom.selections.single().selected!!.quality)
+    }
+
+    @Test
+    fun uploadBudgetReservesEveryDestinationsAudioAndDoesNotOvercommit() {
+        val req = listOf(StreamRequest("a", "A", profile("1080p", 60)),
+            StreamRequest("b", "B", profile("1080p", 60)))
+        val report = StreamingProfileSelector.selectAll(req, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60))), StartupPreflightConditions(estimatedUploadBps = 8_000_000))
+        assertTrue(report.startable)
+        val totalKbps = report.selections.sumOf { it.selected!!.effectiveVideoBitrateKbps() + it.selected.audioBitrateKbps }
+        assertTrue(totalKbps <= 6_000)
+        assertEquals(2_872, report.selections.first().selected!!.videoBitrateKbps)
+        assertTrue(report.selections.all { it.reason.contains("not a guarantee") })
+    }
+
+    @Test
+    fun insufficientEstimatedCapacityBlocksRatherThanRemovingADestination() {
+        val req = listOf(StreamRequest("a", "A", profile("720p", 30)),
+            StreamRequest("b", "B", profile("720p", 30)))
+        val report = StreamingProfileSelector.selectAll(req, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60))), StartupPreflightConditions(estimatedUploadBps = 1_000_000))
+        assertFalse(report.startable)
+        assertEquals(setOf("a", "b"), report.selections.map { it.destinationId }.toSet())
+        assertTrue(report.selections.all { it.selected == null })
     }
 
     @Test
