@@ -8,13 +8,14 @@ APP = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
 class ReferenceRedesignTest(unittest.TestCase):
     def test_clay_volume_and_centered_control_labels(self):
         paint = (APP/'ClayStudioMaterial.kt').read_text()
-        self.assertIn('Brush.verticalGradient(tones)', paint)
+        self.assertIn('val bodyBrush = gradient.brush(tones)', paint)
+        self.assertIn('VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors)', (APP/'MgsStyle.kt').read_text())
+        self.assertIn('DIAGONAL -> androidx.compose.ui.graphics.Brush.linearGradient(colors)', (APP/'MgsStyle.kt').read_text())
         self.assertIn('offset = DpOffset(0.dp, 0.dp)', paint)
         self.assertIn('ClayRank.Card -> 8f', paint)
         self.assertIn('recipe.pressure * .55f', paint)
         self.assertIn('recipe.bevelDp * 2f', paint)
-        self.assertIn('else gradient.brush(tones)', paint)
-        self.assertIn('darkClayConvexFace(shape, upper, body, lower)', paint)
+        self.assertIn('darkClayConvexFace(shape, bodyBrush)', paint)
         self.assertIn('Brush.radialGradient(', paint)
         self.assertIn('clipPath(clip)', paint)
         self.assertNotIn('matteClayTexture', paint)
