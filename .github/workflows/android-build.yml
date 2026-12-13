@@ -10,6 +10,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      apk_only:
+        description: 'Build the selected APK only, without tests, screenshots or publishing'
+        required: false
+        default: false
+        type: boolean
       verify_only:
         description: 'Compile and test only; never assemble, sign, publish or release APKs'
         required: false
@@ -40,12 +45,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  apk-only:
+    if: github.event_name == 'workflow_dispatch' && inputs.apk_only == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build requested APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f debug-signing/debug.keystore
+          if [ "${{ inputs.variant }}" = debug ]; then
+            gradle :app:assembleDebug --no-daemon --console=plain
+          else
+            gradle :app:assembleRelease --no-daemon --console=plain
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-only-${{ github.sha }}-${{ inputs.variant }}
+          path: app/build/outputs/apk/${{ inputs.variant }}/app-${{ inputs.variant }}.apk
+          if-no-files-found: error
+
   verify-release-artifact:
-    if: inputs.release_verification_only == true
+    if: inputs.apk_only != true && inputs.release_verification_only == true
     uses: ./.github/workflows/release-verification.yml
 
   release-build:
-    if: inputs.verify_only != true && inputs.release_verification_only != true
+    if: inputs.apk_only != true && inputs.verify_only != true && inputs.release_verification_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -429,7 +465,7 @@ jobs:
   install-verify:
     name: Install and launch verification (emulator)
     needs: release-build
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.apk_only != true && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # Emulator capture and pixel evidence are required for an overall green run.
@@ -545,7 +581,7 @@ jobs:
           retention-days: 7
 
   scene-verification:
-    if: inputs.verify_only == true && inputs.release_verification_only != true
+    if: inputs.apk_only != true && inputs.verify_only == true && inputs.release_verification_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
