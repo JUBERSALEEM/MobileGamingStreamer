@@ -9,7 +9,7 @@ kernel = glob.glob(str(tools / 'run_kotlin_kernel/jars/*all.jar'))
 stdlib = glob.glob(str(tools / 'run_kotlin_kernel/jars/kotlin-stdlib-*.jar'))
 if not java.exists() or not kernel or not stdlib: raise SystemExit('Kotlin/JVM tooling unavailable')
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
-names = '''AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
+names = '''PreviewCpuPressure AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
 DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence VideoTimestampEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState

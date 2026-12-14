@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RTMP-only patch: report EOF/terminal status, generation-gate queued callbacks, observe successful per-media writes and retain original AAC/AVC media timestamps at that boundary. All packetizers/protocol unchanged.",
+  "purpose": "Pinned RTMP patch: terminal status, generation-gated callbacks, media-write evidence and direct-pipeline packetizer revision and publication fencing.",
   "files": [
     {
       "path": "com/pedro/rtmp/amf/AmfBoolean.kt",
@@ -237,12 +237,12 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
       "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
-      "localSha256": "82af78dc0fc625fb8a2ce427b8cf6116d8195c20f9f4cce6b218f0eb217d1a63"
+      "localSha256": "98fefcb3f4e7c6596f3386397e62bcd5cf0ee65cc49a69b3d7e4a5f2cc79d7ed"
     },
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
       "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
-      "localSha256": "240ace1e9b2b7641ad3ebc582ebee055eefed8394f433d9e3044bbad5c1c7c26"
+      "localSha256": "744b8e2c3f575456a99633d4482d4950e0b9b626536104e67bb118f51ba661ec"
     },
     {
       "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",

@@ -411,6 +411,10 @@ internal class DualOutputEngine(
                     val transform = OutputTransform.resolveFor(sourceWidth, sourceHeight, requestedProfile)
                     if (transform !is OutputTransform.Result.Success) return null
                     val candidateCodec = output.prepareCandidateCodec(requested) ?: return null
+                    if (!output.prepareVideoPublicationTransition()) {
+                        output.releaseCandidateCodec(candidateCodec)
+                        return null
+                    }
                     return VideoProfileSwitchState(
                         codecCandidate = candidateCodec,
                         requestedProfile = requestedProfile,
@@ -449,6 +453,7 @@ internal class DualOutputEngine(
                         }
                         val previousCodec = output.switchToCandidateCodec(candidate.codecCandidate)
                         if (previousCodec == null) {
+                            output.requestKeyframe()
                             newPresentation.retireProducer()
                             newPresentation.awaitCompletion()
                             return@runOnRenderOwner false
@@ -492,7 +497,11 @@ internal class DualOutputEngine(
                     if (output == null || pipeline == null) return false
                     if (candidate == null || !candidate.switched) return true
                     val restoreCodec = output.prepareCandidateCodec(prior) ?: return false
-                    return runOnRenderOwner {
+                    if (!output.prepareVideoPublicationTransition()) {
+                        output.releaseCandidateCodec(restoreCodec)
+                        return false
+                    }
+                    return try { runOnRenderOwner {
                         if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
                             output.releaseCandidateCodec(restoreCodec)
                             return@runOnRenderOwner false
@@ -523,6 +532,7 @@ internal class DualOutputEngine(
                         }
                         val failedCodec = output.switchToCandidateCodec(restoreCodec)
                         if (failedCodec == null) {
+                            output.requestKeyframe()
                             restorePresentation.retireProducer()
                             output.releaseCandidateCodec(restoreCodec)
                             restorePresentation.awaitCompletion()
@@ -555,7 +565,7 @@ internal class DualOutputEngine(
                         output.releaseCandidateCodec(failedCodec)
                         failedPresentation.awaitCompletion()
                         true
-                    }
+                    } } finally { output.cancelVideoPublicationTransition() }
                 }
 
                 override fun readbackRestored(): MediaGraphTransaction.Spec? {
@@ -567,6 +577,7 @@ internal class DualOutputEngine(
                 }
 
                 override fun cleanupCandidate(candidate: VideoProfileSwitchState?) {
+                    output?.cancelVideoPublicationTransition()
                     if (candidate != null && !candidate.switched) {
                         output?.releaseCandidateCodec(candidate.codecCandidate)
                     }

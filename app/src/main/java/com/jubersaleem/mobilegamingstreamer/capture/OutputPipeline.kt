@@ -167,6 +167,7 @@ class OutputPipeline(
         check(child !== this && child.encoderParent == null && !closed)
         check(child.width == width && child.height == height && child.fps == fps && child.bitrateBps == bitrateBps && child.iframeSeconds == iframeSeconds)
         val (formatGeneration, format) = synchronized(codecControlLock) { synchronized(groupLock) {
+            check(pausedVideoTransition == null) { "encoder transition in progress" }
             child.encoderParent = this
             child.startedAtMs = startedAtMs
             child.running.set(true)
@@ -198,6 +199,8 @@ class OutputPipeline(
     @Volatile private var codec: MediaCodec? = null
     // Setter/codec teardown linearize without holding any socket or engine lock.
     private val codecControlLock = Any()
+    private data class PausedVideoMember(val member: OutputPipeline, val client: RtmpClient, val transportGeneration: Long)
+    private var pausedVideoTransition: List<PausedVideoMember>? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
@@ -451,6 +454,7 @@ class OutputPipeline(
     }
 
     private fun configure(client: RtmpClient) {
+        client.enableVideoOwnership()
         // Declare audio before RTMP connect builds its metadata/packetizers.
         client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
         client.setAudioInfo(audioSampleRate, audioStereo)
@@ -496,7 +500,7 @@ class OutputPipeline(
         val owner = encoderParent ?: this
         val opened: Pair<Long, RtmpClient>? = synchronized(owner.codecControlLock) {
             synchronized(transportLock) {
-                if (closed) {
+                if (closed || owner.pausedVideoTransition != null) {
                     null
                 } else {
                     val gen = generation + 1
@@ -701,6 +705,48 @@ class OutputPipeline(
         return null
     }
 
+    /** Pause every destination first, then check that no old packetization/write is
+     * in flight. This is non-blocking and must be acquired before the render-owner
+     * switch. A busy sender leaves the current codec intact and can be retried. */
+    internal fun prepareVideoPublicationTransition(): Boolean {
+        if (encoderParent != null) return false
+        val prepared = synchronized(codecControlLock) {
+            if (pausedVideoTransition != null || !running.get() || closed || codec == null) false
+            else {
+                val members = synchronized(groupLock) { consumers.toList() }
+                val paused = ArrayList<PausedVideoMember>(members.size)
+                var ok = true
+                for (member in members) {
+                    val entry = synchronized(member.transportLock) {
+                        if (member.closed) null else PausedVideoMember(member, member.activeClient, member.generation)
+                    }
+                    if (entry == null || !entry.client.pauseVideoPublication()) { ok = false; break }
+                    paused.add(entry)
+                    member.awaitingKeyframe = true
+                }
+                if (ok && paused.all { it.client.videoPublicationIdle() }) {
+                    pausedVideoTransition = paused
+                    true
+                } else {
+                    paused.forEach { it.client.resumeVideoPublication() }
+                    false
+                }
+            }
+        }
+        if (!prepared) requestKeyframe()
+        return prepared
+    }
+
+    internal fun cancelVideoPublicationTransition() {
+        val cancelled = synchronized(codecControlLock) {
+            val paused = pausedVideoTransition ?: return@synchronized false
+            pausedVideoTransition = null
+            paused.forEach { it.client.resumeVideoPublication() }
+            true
+        }
+        if (cancelled) requestKeyframe()
+    }
+
     internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): PreparedCodecCandidate? {
         if (encoderParent != null) return null
         val previousCodec: MediaCodec?
@@ -730,6 +776,19 @@ class OutputPipeline(
                 destinationIds = memberIds
             )
             priorDrain = drainThread
+            val paused = pausedVideoTransition ?: return null
+            val liveMembers = synchronized(groupLock) { consumers.toList() }
+            if (liveMembers.size != paused.size || paused.any { entry ->
+                    entry.member !in liveMembers || synchronized(entry.member.transportLock) {
+                        entry.member.closed || entry.member.generation != entry.transportGeneration ||
+                            entry.member.activeClient !== entry.client
+                    } || !entry.client.videoPublicationIdle()
+                }) return null
+            // All publishers are paused and idle, so no old packetizer or socket
+            // write can survive the codec identity change.
+            paused.forEach { it.client.invalidatePausedVideoPublication() }
+            pausedVideoTransition = null
+            paused.forEach { it.client.resumeVideoPublication() }
             codec = candidate.codec
             inputSurface = candidate.surface
             activeWidth = candidate.spec.width

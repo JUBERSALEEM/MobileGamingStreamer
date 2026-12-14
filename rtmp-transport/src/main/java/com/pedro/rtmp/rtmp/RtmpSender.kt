@@ -50,10 +50,38 @@ class RtmpSender(
   val deliveryStats = DeliveryStats()
   private var audioPacket: BasePacket = AacPacket()
   private var videoPacket: BasePacket = H264Packet()
+  @Volatile private var videoOwnershipEnabled = false
+  private var hasVideoInfo = false
+  private val videoOwnership = SenderVideoOwnership<BasePacket>()
+
+  /** Enabled only by the direct pipeline, which guarantees unique monotonic video PTS. */
+  @Synchronized fun enableVideoOwnership() {
+    if (!videoOwnershipEnabled) {
+      videoOwnershipEnabled = true
+      if (hasVideoInfo) videoOwnership.install(videoPacket)
+    }
+  }
+
+  fun pauseVideoPublication(): Boolean {
+    if (!videoOwnershipEnabled) return false
+    videoOwnership.pause()
+    return true
+  }
+  fun videoPublicationIdle(): Boolean = videoOwnershipEnabled && videoOwnership.isIdle()
+  fun resumeVideoPublication() { if (videoOwnershipEnabled) videoOwnership.resume() }
+  fun invalidatePausedVideoPublication() { videoOwnership.invalidatePaused() }
+
+  fun enqueueVideo(buffer: ByteBuffer, info: MediaFrame.Info) {
+    if (!videoOwnershipEnabled) {
+      sendMediaFrame(buffer, info, MediaFrame.Type.VIDEO)
+    } else if (running && videoOwnership.register(info.timestamp, getCacheSize().coerceAtLeast(1))) {
+      sendMediaFrame(buffer, info, MediaFrame.Type.VIDEO)
+    }
+  }
   var socket: RtmpSocket? = null
 
-  override fun setVideoInfo(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
-    videoPacket = when (commandsManager.videoCodec) {
+  @Synchronized override fun setVideoInfo(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
+    val nextPacket = when (commandsManager.videoCodec) {
       VideoCodec.H265 -> {
         if (vps == null || pps == null) throw IllegalArgumentException("pps or vps can't be null with h265")
         H265Packet().apply { sendVideoInfo(sps, pps, vps) }
@@ -68,6 +96,9 @@ class RtmpSender(
       VideoCodec.VP8 -> Vp8Packet()
       VideoCodec.VP9 -> Vp9Packet().apply { sendVideoInfo(sps) }
     }
+    videoPacket = nextPacket
+    hasVideoInfo = true
+    if (videoOwnershipEnabled) videoOwnership.install(nextPacket)
   }
 
   override fun setAudioInfo(sampleRate: Int, isStereo: Boolean) {
@@ -83,7 +114,12 @@ class RtmpSender(
     while (scope.isActive && running) {
       val error = runCatching {
         consumeFrame { mediaFrame ->
-          getFlvPacket(mediaFrame) { flvPacket ->
+          val owned = if (videoOwnershipEnabled && mediaFrame.type == MediaFrame.Type.VIDEO)
+            videoOwnership.claim(mediaFrame.info.timestamp) ?: return@consumeFrame else null
+          if (owned != null && !videoOwnership.beginPublication(owned)) return@consumeFrame
+          try {
+          getFlvPacket(mediaFrame, owned?.packetizer) { flvPacket ->
+            if (owned != null && !videoOwnership.current(owned)) return@getFlvPacket
             var size = 0L
             if (flvPacket.type == FlvType.VIDEO) {
               videoFramesSent.incrementAndGet()
@@ -116,6 +152,9 @@ class RtmpSender(
             bytesSend.addAndGet(size)
             bytesSendPerSecond.addAndGet(size)
           }
+          } finally {
+            if (owned != null) videoOwnership.endPublication()
+          }
         }
       }.exceptionOrNull()
       if (error != null) {
@@ -133,14 +172,15 @@ class RtmpSender(
   }
 
   override suspend fun stopImp(clear: Boolean) {
+    videoOwnership.invalidate()
     audioPacket.reset(clear)
     videoPacket.reset(clear)
   }
 
-  private suspend fun getFlvPacket(mediaFrame: MediaFrame?, callback: suspend (FlvPacket) -> Unit) {
+  private suspend fun getFlvPacket(mediaFrame: MediaFrame?, packetizer: BasePacket?, callback: suspend (FlvPacket) -> Unit) {
     if (mediaFrame == null) return
     when (mediaFrame.type) {
-      MediaFrame.Type.VIDEO -> videoPacket.createFlvPacket(mediaFrame) { callback(it) }
+      MediaFrame.Type.VIDEO -> (packetizer ?: videoPacket).createFlvPacket(mediaFrame) { callback(it) }
       MediaFrame.Type.AUDIO -> audioPacket.createFlvPacket(mediaFrame) { callback(it) }
     }
   }

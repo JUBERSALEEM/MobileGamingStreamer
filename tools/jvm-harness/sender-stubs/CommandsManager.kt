@@ -1,0 +1,22 @@
+package com.pedro.rtmp.rtmp
+import com.pedro.common.*
+import com.pedro.rtmp.flv.FlvPacket
+import com.pedro.rtmp.utils.socket.RtmpSocket
+import java.util.concurrent.TimeUnit
+class CommandsManager {
+    var videoCodec = VideoCodec.H264
+    var audioCodec = AudioCodec.AAC
+    suspend fun sendVideoPacket(packet: FlvPacket, socket: RtmpSocket): Int {
+        socket.videoEntered.countDown()
+        check(socket.resumeVideo.await(5, TimeUnit.SECONDS))
+        socket.videoWritten.countDown()
+        return 2
+    }
+    suspend fun sendAudioPacket(packet: FlvPacket, socket: RtmpSocket): Int {
+        socket.audioEntered.countDown()
+        check(socket.resumeAudio.await(5, TimeUnit.SECONDS))
+        if (socket.audioCount.incrementAndGet() == 1) socket.audioWritten.countDown()
+        else socket.secondAudioWritten.countDown()
+        return 2
+    }
+}

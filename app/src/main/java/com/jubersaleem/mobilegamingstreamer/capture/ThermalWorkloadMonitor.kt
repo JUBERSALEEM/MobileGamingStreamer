@@ -178,7 +178,8 @@ object ThermalWorkloadMonitor {
                 batteryPercent = battery.first,
                 batteryTempDeciC = battery.second,
                 powerSaveMode = powerSave,
-                processCpuPercent = cpuPct
+                processCpuPercent = cpuPct,
+                availableCpuCount = Runtime.getRuntime().availableProcessors().takeIf { it > 0 }
             )
         }
         // A listener value is only as old as the callback, not this heartbeat. Read the

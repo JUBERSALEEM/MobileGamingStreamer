@@ -616,9 +616,18 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     rtt = 0
   }
 
+  /** Direct surface pipeline only: its video timestamps are unique and monotonic. */
+  fun enableVideoOwnership() = rtmpSender.enableVideoOwnership()
+
+  /** Non-blocking video-only publication barrier; audio is unaffected. */
+  fun pauseVideoPublication(): Boolean = rtmpSender.pauseVideoPublication()
+  fun videoPublicationIdle(): Boolean = rtmpSender.videoPublicationIdle()
+  fun resumeVideoPublication() = rtmpSender.resumeVideoPublication()
+  fun invalidatePausedVideoPublication() = rtmpSender.invalidatePausedVideoPublication()
+
   fun sendVideo(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
     if (!commandsManager.videoDisabled) {
-      rtmpSender.sendMediaFrame(videoBuffer, info.toMediaFrameInfo(), MediaFrame.Type.VIDEO)
+      rtmpSender.enqueueVideo(videoBuffer, info.toMediaFrameInfo())
     }
   }
 

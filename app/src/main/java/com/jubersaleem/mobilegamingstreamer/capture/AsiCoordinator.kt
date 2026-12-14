@@ -517,6 +517,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var memoryAtMs: Long? = null
     private var memoryAtTimeConflicted = false
     private var memoryLimited = false
+    private var previewCpuPressure = PreviewCpuPressure()
     private var memoryClearSince: Long? = null
     private var thermal = ThermalInput(null, null, null, null, 60)
     private var thermalUpdateAtMs: Long? = null
@@ -732,7 +733,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val budget = previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))
         val plan = updateThermal(now, ThermalInput(status, statusAtMs, headroom, headroomAtMs, budget.previewFps))
         val reported = if (plan.previewFps != budget.previewFps) budget.copy(previewFps = plan.previewFps,
-            constrained = true, message = "Local preview cap ${plan.previewFps} FPS: gradual recovery requires fresh memory, thermal and, during a stream, audio evidence and cooldown.") else budget
+            constrained = true, message = "Local preview cap ${plan.previewFps} FPS: memory, estimated app CPU, thermal and audio safeguards may apply; recovery requires fresh evidence and cooldown.") else budget
         return ThermalEvaluation(plan, reported)
     }
 
@@ -1009,10 +1010,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         batteryPercent: Int? = null,
         batteryTempDeciC: Int? = null,
         powerSaveMode: Boolean? = null,
-        processCpuPercent: Float? = null
+        processCpuPercent: Float? = null,
+        availableCpuCount: Int? = null
     ): Plan {
         require(now >= 0)
         if (retired || vitalsObservation?.let { now < it.atMs } == true) return prior
+        previewCpuPressure.observe(now, processCpuPercent, availableCpuCount)
         val validAvail = availMemoryBytes?.takeIf { it >= 0L }
         val validTotal = totalMemoryBytes?.takeIf { it > 0L }
         if (validAvail != null && validTotal != null && validAvail * 100L / validTotal < 8L) {
@@ -1221,7 +1224,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             headroomHistory.addLast(sampleAt to sample)
             while (headroomHistory.size > 6) headroomHistory.removeFirst()
         }
-        val target = minOf(input.previewFps.coerceIn(1, 60), if (memoryLimited || audioProtection.limited) 30 else 60)
+        val target = minOf(input.previewFps.coerceIn(1, 60), if (memoryLimited || audioProtection.limited) 30 else 60,
+            previewCpuPressure.previewCap())
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
         val cooldownReady = lastPreviewRecoveryMs?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -1705,6 +1709,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             next.memoryLow = memoryLow
             next.memoryAtMs = memoryAtMs
             next.memoryAtTimeConflicted = memoryAtTimeConflicted
+            next.previewCpuPressure = previewCpuPressure.copyHistory()
             next.memoryLimited = memoryLimited
             next.memoryClearSince = memoryClearSince
             next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId,
