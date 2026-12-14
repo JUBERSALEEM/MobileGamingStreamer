@@ -438,6 +438,17 @@ internal object Pcm16AudioMixer {
         val out = ByteArray(maxOf(ms, gs))
         val safeMicGain = if (microphoneGain.isFinite()) microphoneGain else 1f
         val safeGameGain = if (gameGain.isFinite()) gameGain else 1f
+        // A muted leg still occupies its timestamped place in the output, but
+        // its samples do not need decoding or multiplication. The returned
+        // array remains newly owned because the encoder queues Frame references.
+        if (safeMicGain == 0f) {
+            if (game != null && safeGameGain != 0f) mixSingle(game, gs, safeGameGain, out)
+            return out
+        }
+        if (game == null || safeGameGain == 0f) {
+            mixSingle(microphone, ms, safeMicGain, out)
+            return out
+        }
         var i = 0
         while (i < out.size) {
             val m = if (i < ms) readS16(microphone, i) * safeMicGain else 0f
@@ -449,6 +460,17 @@ internal object Pcm16AudioMixer {
             i += 2
         }
         return out
+    }
+
+    private fun mixSingle(input: ByteArray, size: Int, gain: Float, out: ByteArray) {
+        var i = 0
+        while (i < size) {
+            val sum = readS16(input, i) * gain
+            val a = abs(sum)
+            val lim = if (a <= 28000f) sum else (if (sum < 0f) -1f else 1f) * (28000f + (a - 28000f) * .22f).coerceAtMost(32400f)
+            writeS16(out, i, lim)
+            i += 2
+        }
     }
 
     fun scaleInPlace(pcm: ByteArray, gain: Float = 1f) {

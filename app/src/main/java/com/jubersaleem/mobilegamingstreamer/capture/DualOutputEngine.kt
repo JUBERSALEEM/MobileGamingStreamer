@@ -1379,7 +1379,7 @@ internal class DualOutputEngine(
                 false
             } else {
                 outputs[input.id] = output
-                synchronized(frameLock) { pipelines.add(pipeline) }
+                synchronized(frameLock) { pipelines.add(pipeline); pipelineTopologyVersion++ }
                 true
             }
         }
@@ -1788,6 +1788,7 @@ internal class DualOutputEngine(
         val outputClocks = activeOutputClocks
         outputClocks.clear()
         val continuousOutputs = HashSet<String>()
+        val duePipelines = ArrayList<Pipeline>() // render-owner confined; never escapes a frame
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             captureCommands.runPending()
@@ -1962,11 +1963,14 @@ internal class DualOutputEngine(
             //     new capture frame that arrives sooner than an output's period
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
-            val due = activePipelines.filter { pipeline ->
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) }
-                    .take(nowNs, gotFrame || pipeline.id in continuousOutputs)
+            duePipelines.clear()
+            var activeIndex = 0
+            while (activeIndex < activePipelines.size) {
+                val pipeline = activePipelines[activeIndex++]
+                if (outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) }
+                    .take(nowNs, gotFrame || pipeline.id in continuousOutputs)) duePipelines.add(pipeline)
             }
-            if (due.isEmpty()) continue
+            if (duePipelines.isEmpty()) continue
 
             // Monotonic presentation time on one clock for every frame.
             val ptsNs = SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)
@@ -1974,7 +1978,9 @@ internal class DualOutputEngine(
 
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
-            for (pipeline in due) {
+            var dueIndex = 0
+            while (dueIndex < duePipelines.size) {
+                val pipeline = duePipelines[dueIndex++]
                 workloadOffers[pipeline.id] = (workloadOffers[pipeline.id] ?: 0L) + 1
                 // Composition stays on its single owner. The codec window is NEVER
                 // current here; bounded immutable RGBA slots cross to its EGL worker.
@@ -2134,11 +2140,19 @@ internal class DualOutputEngine(
         return true
     }
 
+    // The pipeline membership and immutable lifecycle snapshot rarely change;
+    // do not rebuild an identical list on every captured/rendered frame.
+    // Both the version and cache are accessed only under frameLock.
+    private var pipelineTopologyVersion = 0L
+    private val renderSnapshotCache = RenderSnapshotCache<PipelineSet, Pipeline>()
     private fun snapshot(): List<Pipeline> = synchronized(frameLock) {
-        pipelines.filter { pipeline ->
-            groupFor(pipeline.id).any { member ->
-                val lifecycle = state.byId(member.id)
-                lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
+        val lifecycleSnapshot = state
+        renderSnapshotCache.get(lifecycleSnapshot, pipelineTopologyVersion) {
+            pipelines.filter { pipeline ->
+                groupFor(pipeline.id).any { member ->
+                    val lifecycle = lifecycleSnapshot.byId(member.id)
+                    lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
+                }
             }
         }
     }
@@ -2422,9 +2436,15 @@ internal class DualOutputEngine(
             }
         }
         val retired = synchronized(frameLock) {
-            val terminal = pipelines.filter { !groupAlive(it.id) }
-            pipelines.removeAll(terminal.toSet())
-            terminal
+            if (pipelines.none { !groupAlive(it.id) }) emptyList()
+            else {
+                val terminal = pipelines.filter { !groupAlive(it.id) }
+                if (terminal.isNotEmpty()) {
+                    pipelines.removeAll(terminal.toSet())
+                    pipelineTopologyVersion++
+                }
+                terminal
+            }
         }
         for (pipeline in retired) {
             outputs.remove(pipeline.id, pipeline.output)
@@ -2557,6 +2577,7 @@ internal class DualOutputEngine(
                         retirementSteps.attempt { pipeline.presentation.awaitCompletion() }
                     }
                     pipelines.clear()
+                    pipelineTopologyVersion++
                 }
                 if (current) {
                     retirementSteps.attempt { nativePreview.release() }
@@ -2576,6 +2597,7 @@ internal class DualOutputEngine(
             synchronized(frameLock) {
                 for (pipeline in pipelines) retirementSteps.attempt { pipeline.output.release() }
                 pipelines.clear()
+                pipelineTopologyVersion++
             }
         }
 

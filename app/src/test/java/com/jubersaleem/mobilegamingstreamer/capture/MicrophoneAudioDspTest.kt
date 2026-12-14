@@ -5,6 +5,7 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.roundToInt
 class MicrophoneAudioDspTest{
  @Test fun highPassRejectsLowFrequencyOffset(){val f=MicrophoneHighPass(48000,1);val x=pcm(10000,4096);var y=ByteArray(0);repeat(5){y=f.process(x)};assertTrue(abs(sample(y,y.size-2))<100)}
  @Test fun highPassPreservesSpeechBand(){val f=MicrophoneHighPass(48000,1);val y=f.process(sine(8000,1000.0,4096));assertTrue(peakOf(y)>7000)}
@@ -53,6 +54,34 @@ class MicrophoneAudioDspTest{
   val mixCopy=Pcm16AudioMixer.mix(x,null,1.4f,0f)
   val mixInPlace=x.copyOf().also{Pcm16AudioMixer.scaleInPlace(it,1.4f)}
   assertTrue(mixCopy.contentEquals(mixInPlace))
+ }
+ @Test fun mutedLegFastPathsMatchOriginalMixerAndNeverReuseInputs(){
+  val random=java.util.Random(718)
+  val gains=listOf(0f, -0f, 0.5f, 1f, 2f, -1f, Float.NaN, Float.POSITIVE_INFINITY)
+  repeat(300){
+   val mic=ByteArray(random.nextInt(130)).also{random.nextBytes(it)}
+   val game=if(random.nextBoolean()) ByteArray(random.nextInt(130)).also{random.nextBytes(it)} else null
+   for(mg in gains)for(gg in gains){
+    val expected=referenceMix(mic,game,mg,gg)
+    val actual=Pcm16AudioMixer.mix(mic,game,mg,gg)
+    assertTrue("unequal result mic=$mg game=$gg",expected.contentEquals(actual))
+    assertTrue(actual !== mic && actual !== game)
+   }
+  }
+ }
+ private fun referenceMix(mic:ByteArray,game:ByteArray?,mg:Float,gg:Float):ByteArray{
+  val ms=mic.size-mic.size%2;val gs=game?.size?.let{it-it%2}?:0
+  val out=ByteArray(maxOf(ms,gs));val mGain=if(mg.isFinite())mg else 1f;val gGain=if(gg.isFinite())gg else 1f
+  var i=0
+  while(i<out.size){
+   val m=if(i<ms) sample(mic,i)*mGain else 0f
+   val g=if(game!=null && i<gs) sample(game,i)*gGain else 0f
+   val sum=m+g;val a=abs(sum)
+   val lim=if(a<=28000f)sum else (if(sum<0f)-1f else 1f)*(28000f+(a-28000f)*.22f).coerceAtMost(32400f)
+   val value=lim.roundToInt().coerceIn(-32768,32767)
+   out[i]=value.toByte();out[i+1]=(value shr 8).toByte();i+=2
+  }
+  return out
  }
  private fun pcm(v:Int,n:Int):ByteArray{val a=ByteArray(n);for(i in a.indices step 2){a[i]=v.toByte();a[i+1]=(v shr 8).toByte()};return a}
  private fun sine(peak:Int,freqHz:Double,samples:Int,rate:Int=48000):ByteArray{val a=ByteArray(samples*2);for(i in 0 until samples){val v=(sin(2.0*PI*freqHz*i/rate)*peak).toInt();a[i*2]=v.toByte();a[i*2+1]=(v shr 8).toByte()};return a}
