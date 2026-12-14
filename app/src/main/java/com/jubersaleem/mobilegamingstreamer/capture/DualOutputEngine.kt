@@ -1793,6 +1793,7 @@ internal class DualOutputEngine(
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             captureCommands.runPending()
+            nativePreview.retireDetached()
             // Retirement depends on immutable lifecycle and topology, not on
             // each video frame. Recheck immediately after either changes.
             if (retirementChanges.take(state, pipelineTopologyVersion)) retireTerminalPipelinesOnRenderThread()

@@ -15,15 +15,16 @@ internal class IsolatedEncoderSurface(
     private val parent: EGLContext, private val window: EGLSurface,
     private val width: Int, private val height: Int,
     private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit,
-    private val diagnosticLane: Int = 1
+    private val diagnosticLane: Int = 1,
+    private val slotCount: Int = 2
 ) {
-    val mailbox = OutputFrameMailbox()
+    val mailbox = OutputFrameMailbox(slotCount)
     // Incremented only after a successful codec-window swap on the consumer.
     private val presented = java.util.concurrent.atomic.AtomicLong()
     fun presentedFrames(): Long = presented.get()
-    private val textures = IntArray(2)
-    private val fbos = IntArray(2)
-    private val fences = arrayOfNulls<EGLSync>(2)
+    private val textures = IntArray(slotCount)
+    private val fbos = IntArray(slotCount)
+    private val fences = arrayOfNulls<EGLSync>(slotCount)
     private val emptySyncAttribs = longArrayOf(EGL14.EGL_NONE.toLong())
     private val ready = CountDownLatch(1)
     private val producerRetired = CountDownLatch(1)
@@ -34,7 +35,8 @@ internal class IsolatedEncoderSurface(
         worker = Thread(::consume, "MGS-encoder-present").apply { isDaemon = true; start() }
         try {
             check(ready.await(2, TimeUnit.SECONDS) && setupError == null) { "Encoder EGL worker unavailable: ${setupError?.javaClass?.simpleName}" }
-            GLES20.glGenFramebuffers(2, fbos, 0)
+            GLES20.glGenFramebuffers(slotCount, fbos, 0)
+            check(fbos.all { it != 0 } && GLES20.glGetError() == GLES20.GL_NO_ERROR)
             for (i in textures.indices) {
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[i])
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[i], 0)
@@ -79,7 +81,7 @@ internal class IsolatedEncoderSurface(
         if (producerClosed) return
         producerClosed = true
         mailbox.close()
-        GLES20.glDeleteFramebuffers(2, fbos, 0)
+        GLES20.glDeleteFramebuffers(slotCount, fbos, 0)
         producerRetired.countDown()
     }
     fun awaitCompletion() { awaitWorkerExit(worker) }
@@ -118,7 +120,8 @@ internal class IsolatedEncoderSurface(
             check(program.build())
             // Shared textures are created AND destroyed on this worker's context.
             // A failed context creation therefore cannot leak producer allocations.
-            GLES20.glGenTextures(2, textures, 0)
+            GLES20.glGenTextures(slotCount, textures, 0)
+            check(textures.all { it != 0 } && GLES20.glGetError() == GLES20.GL_NO_ERROR)
             for (texture in textures) {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
@@ -192,7 +195,7 @@ internal class IsolatedEncoderSurface(
             if (context != EGL14.EGL_NO_CONTEXT) {
                 GLES20.glFinish() // teardown only; quarantine retained if driver never completes
                 program.release()
-                GLES20.glDeleteTextures(2, textures, 0)
+                GLES20.glDeleteTextures(slotCount, textures, 0)
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             }
             EGL14.eglDestroySurface(display, window)

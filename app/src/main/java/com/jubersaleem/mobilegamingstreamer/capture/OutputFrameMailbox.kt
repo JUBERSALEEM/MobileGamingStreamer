@@ -5,7 +5,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * A lease is never reused until the consumer acknowledges GPU completion.
  */
 internal class OutputFrameMailbox(private val capacity: Int = 2) {
-    init { require(capacity in 2..3) }
+    init { require(capacity in 1..3) }
     data class Lease(val slot: Int, val epoch: Long, val serial: Long)
     data class Frame(
         val lease: Lease,

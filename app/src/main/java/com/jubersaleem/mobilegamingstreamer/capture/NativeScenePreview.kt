@@ -106,13 +106,12 @@ internal class NativeScenePreview {
                 check(window != EGL14.EGL_NO_SURFACE)
                 // Worker owns window cleanup, including constructor failure.
                 presenter = IsolatedEncoderSurface(display, checkNotNull(configs[0]), context, window,
-                    size.first, size.second, {}, { workerFailed.set(true) }, diagnosticLane = 3).also {
-                    it.mailbox.setLimit(1)
-                }
+                    size.first, size.second, {}, { workerFailed.set(true) }, diagnosticLane = 3,
+                    slotCount = 1)
             } else acquired?.release()
             val active = request ?: return
             if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
-            val compositor = renderer ?: DirectSceneGlRenderer().also { check(it.build()); renderer = it }
+            val compositor = renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
             val draft = active.draft.get()
             presenter?.submit(System.nanoTime()) {
                 compositor.draw("monitor", size.first, size.second,
@@ -125,7 +124,19 @@ internal class NativeScenePreview {
             closeSurface()
         }
     }
+    /** Render owner calls this even when capture is suspended or no frame is due. */
+    fun retireDetached() {
+        if (request?.open == false) closeSurface()
+        else if (request != null && workerFailed.getAndSet(false)) {
+            failedRequest = request
+            closeSurface()
+        }
+        retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+    }
     private fun closeSurface() {
+        // These compositor resources are parent-context local, not referenced by
+        // the consumer, which samples only its leased handoff texture.
+        renderer?.release(); renderer = null
         val old = presenter; presenter = null
         val owner = request; request = null
         if (old != null) {
@@ -144,6 +155,6 @@ internal class NativeScenePreview {
         closeSurface()
         // Release runs on the native-cleanup path, not the streaming frame loop.
         retiring.forEach { it.join() }; retiring.clear()
-        renderer?.release(); renderer = null; failedRequest = null
+        failedRequest = null
     }
 }

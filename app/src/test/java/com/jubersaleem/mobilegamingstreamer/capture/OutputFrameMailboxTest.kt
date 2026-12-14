@@ -162,4 +162,38 @@ class OutputFrameMailboxTest {
         try { m.publish(a,1,1);fail("Stale lease accepted") } catch (_:IllegalStateException) {}
         m.publish(b,2,2);m.complete(m.take()!!)
     }
+    @Test fun singleSlotPreviewNeverReusesUntilConsumerCompletionAcrossInvalidation() {
+        val preview = OutputFrameMailbox(1)
+        enqueue(preview); val held = preview.take()!!
+        preview.invalidate()
+        assertFalse(preview.presentable(held, 2)); assertNull(preview.acquire())
+        preview.complete(held)
+        enqueue(preview, 3); val next = preview.take()!!
+        assertTrue(preview.presentable(next, 4))
+        preview.close(); assertFalse(preview.presentable(next, 5)); assertNull(preview.acquire())
+        preview.complete(next); assertNull(preview.take())
+    }
+    @Test fun oneSlotPacingCannotAdmitASecondLease() {
+        val preview = OutputFrameMailbox(1)
+        val first = preview.acquire()!!
+        assertNull(preview.acquire()); preview.abandon(first)
+        assertNotNull(preview.acquire())
+        try { preview.setLimit(2); fail("expected failure") } catch (_: IllegalArgumentException) {}
+    }
+    @Test fun replacementAndReconnectKeepOldLeaseIsolatedUntilCompletion() {
+        val old = OutputFrameMailbox(2)
+        enqueue(old, 1); val inFlight = old.take()!!
+        old.close()
+        val replacement = OutputFrameMailbox(2)
+        val newLease = enqueue(replacement, 2)
+        assertNotNull(newLease)
+        assertFalse(old.presentable(inFlight, 3))
+        assertNull(old.acquire())
+        assertEquals(1, old.owned())
+        old.complete(inFlight)
+        val current = replacement.take()!!
+        assertTrue(replacement.presentable(current, 3))
+        replacement.complete(current); replacement.close()
+        assertNull(replacement.take())
+    }
 }

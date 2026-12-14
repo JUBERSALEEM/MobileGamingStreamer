@@ -32,7 +32,8 @@ class MultistreamCadenceWiring(unittest.TestCase):
 
     def test_each_output_retains_texture_storage(self):
         text = (APP / 'capture/DirectSceneGlRenderer.kt').read_text()
-        self.assertIn('mutableMapOf<String, Target>()', text)
+        self.assertIn('RenderTargetCache<Target>(::dispose)', text)
+        self.assertIn('buffers.get(id, width, height)', text)
         self.assertIn('usedByOutput', text)
         self.assertIn('bitmap.generationId', text)
         self.assertNotIn('lockHardwareCanvas', text)

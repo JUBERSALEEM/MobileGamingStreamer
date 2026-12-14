@@ -27,7 +27,7 @@ internal class DirectSceneGlRenderer {
     private val usedByOutput = mutableMapOf<String, MutableSet<Bitmap>>()
     private val retained = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
     private val backgrounds = mutableMapOf<String, BackgroundTexture>()
-    private val buffers = mutableMapOf<String, Target>()
+    private val buffers = RenderTargetCache<Target>(::dispose)
     private val transitioning = HashSet<String>()
     private data class CachedPlan(val scene: SceneState, val width: Int, val height: Int,
         val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan)
@@ -159,6 +159,14 @@ internal class DirectSceneGlRenderer {
         val plan = plan(id, scene, width, height, aspect)
         bind(framebuffer, width, height)
         clear(plan.background.fallback.toInt())
+        if (plan.background.mode != BackgroundMode.BLUR) buffers.remove("$id:blur")
+        if (plan.background.mode == BackgroundMode.BLUR ||
+            (plan.background.mode == BackgroundMode.SOLID && (plan.background.color ushr 24 and 255) == 255L)) {
+            backgrounds.remove(id)?.bitmap?.let { bitmap ->
+                images.remove(bitmap)?.let { deleteTexture(it.name) }
+                bitmap.recycle()
+            }
+        }
         if (plan.background.mode == BackgroundMode.BLUR) {
             val bg = plan.background
             val cover = FitMath.place(width.toFloat(), height.toFloat(), aspect, LayerFit.FILL)
@@ -235,17 +243,27 @@ internal class DirectSceneGlRenderer {
         return name
     }
 
-    private fun target(id: String, width: Int, height: Int): Target {
-        buffers[id]?.let { if (it.width == width && it.height == height) return it else dispose(it) }
-        val texture = IntArray(1).also { GL.glGenTextures(1, it, 0) }[0]
-        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-        parameters(GL.GL_TEXTURE_2D)
-        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, width, height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null)
-        val framebuffer = IntArray(1).also { GL.glGenFramebuffers(1, it, 0) }[0]
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, framebuffer)
-        GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, texture, 0)
-        check(GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE)
-        return Target(width, height, texture, framebuffer).also { buffers[id] = it }
+    private fun target(id: String, width: Int, height: Int): Target = buffers.get(id, width, height) {
+        val texture = IntArray(1)
+        val framebuffer = IntArray(1)
+        try {
+            GL.glGenTextures(1, texture, 0)
+            check(texture[0] != 0)
+            GL.glBindTexture(GL.GL_TEXTURE_2D, texture[0])
+            parameters(GL.GL_TEXTURE_2D)
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, width, height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null)
+            GL.glGenFramebuffers(1, framebuffer, 0)
+            check(framebuffer[0] != 0)
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, framebuffer[0])
+            GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, texture[0], 0)
+            check(GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE)
+            check(GL.glGetError() == GL.GL_NO_ERROR)
+            Target(width, height, texture[0], framebuffer[0])
+        } catch (error: Throwable) {
+            if (framebuffer[0] != 0) GL.glDeleteFramebuffers(1, framebuffer, 0)
+            if (texture[0] != 0) GL.glDeleteTextures(1, texture, 0)
+            throw error
+        }
     }
 
     private fun quad(texture: Int, oes: Boolean, flip: Boolean, matrix: FloatArray, width: Int, height: Int,
@@ -345,7 +363,7 @@ internal class DirectSceneGlRenderer {
         transitioning.remove(id)
         plans.keys.filter { it == id || it.startsWith("$id:") }.forEach { plans.remove(it) }
         retained.clear()
-        buffers.keys.filter { it == id || it.startsWith("$id:") }.forEach { buffers.remove(it)?.let(::dispose) }
+        buffers.releaseOutput(id)
         backgrounds.keys.filter { it == id || it.startsWith("$id:") }.forEach { key ->
             backgrounds.remove(key)?.bitmap?.let { bitmap ->
                 images.remove(bitmap)?.let { deleteTexture(it.name) }; bitmap.recycle()
@@ -360,7 +378,7 @@ internal class DirectSceneGlRenderer {
     }
     fun release() {
         plans.clear(); strategies.clear(); transitioning.clear()
-        buffers.values.forEach(::dispose); buffers.clear(); usedByOutput.clear(); retained.clear()
+        buffers.clear(); usedByOutput.clear(); retained.clear()
         images.values.forEach { deleteTexture(it.name) }; images.clear()
         backgrounds.values.forEach { it.bitmap.recycle() }; backgrounds.clear(); used.clear()
         if (oesProgram != 0) GL.glDeleteProgram(oesProgram)

@@ -45,7 +45,7 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         draw = s.split('fun draw(texture:', 1)[1].split('private fun closeSurface()', 1)[0]
         self.assertNotIn('eglSwapBuffers(', draw)
         self.assertIn('IsolatedEncoderSurface(', draw)
-        self.assertIn('it.mailbox.setLimit(1)', draw)
+        self.assertIn('slotCount = 1', draw)
         self.assertIn('retiring.any { !it.isDone }', draw)
         self.assertIn('retiring.forEach { it.join() }', s)
 
