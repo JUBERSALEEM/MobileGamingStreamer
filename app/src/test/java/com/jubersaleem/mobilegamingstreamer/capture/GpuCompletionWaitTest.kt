@@ -4,15 +4,15 @@ import org.junit.Test
 class GpuCompletionWaitTest {
     @Test fun onlySignaledTransfersOwnership() {
         var now = 0L; var calls = 0
-        assertTrue(GpuCompletionWait.await({ slice -> now += slice; calls++
+        assertTrue(GpuCompletionWait.await({ _ -> now += 10_000_000; calls++
             if (calls == 3) GpuCompletionWait.Result.SIGNALED else GpuCompletionWait.Result.TIMEOUT }, { now }))
         assertEquals(3, calls)
     }
-    @Test fun timeoutNeverTransfersOwnershipAndWaitSlicesAreBounded() {
+    @Test fun timeoutNeverTransfersOwnershipAndUsesRemainingBudget() {
         var now = 0L; var maximum = 0L
         assertFalse(GpuCompletionWait.await({ slice -> maximum = maxOf(maximum, slice); now += slice
             GpuCompletionWait.Result.TIMEOUT }, { now }, 125_000_000))
-        assertEquals(125_000_000L, now); assertTrue(maximum <= 50_000_000)
+        assertEquals(125_000_000L, now); assertEquals(125_000_000L, maximum)
     }
     @Test fun failedFenceCannotBeTreatedAsCompletion() {
         assertFalse(GpuCompletionWait.await({ GpuCompletionWait.Result.FAILED }, { 0L }))
@@ -49,5 +49,24 @@ class GpuCompletionWaitTest {
         assertTrue(m.presentable(frame, now))
         assertTrue(m.recordPresented(frame))
         m.complete(frame)
+    }
+    @Test fun spuriousTimeoutRetriesOnlyWithRemainingBudget() {
+        var now = 0L
+        val requested = mutableListOf<Long>()
+        assertTrue(GpuCompletionWait.await({ timeout ->
+            requested.add(timeout)
+            now += 10L
+            if (requested.size == 2) GpuCompletionWait.Result.SIGNALED else GpuCompletionWait.Result.TIMEOUT
+        }, { now }, 100L))
+        assertEquals(listOf(100L, 90L), requested)
+    }
+    @Test fun staleProducerFenceFailureClosesMailboxBeforeLeaseReturns() {
+        val m = OutputFrameMailbox(1)
+        val lease = m.acquire()!!; m.publish(lease, 1L, 1L)
+        val frame = m.take()!!; m.invalidate()
+        assertFalse(m.presentable(frame, 2L))
+        assertFalse(GpuCompletionWait.await({ GpuCompletionWait.Result.FAILED }, { 0L }))
+        m.close(); m.complete(frame)
+        assertNull(m.acquire()); assertNull(m.take())
     }
 }

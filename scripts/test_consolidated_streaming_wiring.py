@@ -26,7 +26,8 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
     def test_consumer_ack_requires_scoped_gpu_completion_and_failure_closes_before_reuse(self):
         s = (JAVA/'capture/IsolatedEncoderSurface.kt').read_text()
         self.assertIn('GpuCompletionWait.await(', s)
-        self.assertIn('EGL15.eglClientWaitSync(display, completion', s)
+        self.assertIn('EGL15.eglClientWaitSync(display, sync', s)
+        self.assertIn('check(waitForFence(completion))', s)
         self.assertIn('EGL15.eglDestroySync(display, completion)', s)
         self.assertIn('GPU_FINISH_FALLBACK', s)
         consumer = s.split('val frame = mailbox.take()', 1)[1]

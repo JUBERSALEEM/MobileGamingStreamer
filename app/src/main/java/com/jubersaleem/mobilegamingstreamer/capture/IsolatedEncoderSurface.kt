@@ -25,11 +25,15 @@ internal class IsolatedEncoderSurface(
     private val textures = IntArray(slotCount)
     private val fbos = IntArray(slotCount)
     private val fences = arrayOfNulls<EGLSync>(slotCount)
+    // Worker-confined; retain a failed destroy for teardown retry/quarantine.
+    private var consumerFence: EGLSync? = null
     private val emptySyncAttribs = longArrayOf(EGL14.EGL_NONE.toLong())
     private val ready = CountDownLatch(1)
     private val producerRetired = CountDownLatch(1)
     @Volatile private var setupError: Throwable? = null
     private var producerClosed = false
+    // An unproven producer completion must keep native resources quarantined.
+    private var producerCompletionUnknown = false
     private val worker: Thread
     init {
         worker = Thread(::consume, "MGS-encoder-present").apply { isDaemon = true; start() }
@@ -72,7 +76,23 @@ internal class IsolatedEncoderSurface(
             return true
         } finally {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            if (!published) mailbox.abandon(lease)
+            if (!published) {
+                // Draw may have enqueued writes even if it returned false or fence
+                // creation/publication failed. This rare fallback executes only on
+                // the producer owner; never hand the texture to teardown unproven.
+                try {
+                    GLES20.glFinish()
+                    check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+                    fences[lease.slot]?.let { check(EGL15.eglDestroySync(display, it)) }
+                    fences[lease.slot] = null
+                } catch (error: Throwable) {
+                    producerCompletionUnknown = true
+                    mailbox.close()
+                    throw error
+                } finally {
+                    mailbox.abandon(lease)
+                }
+            }
         }
     }
     fun invalidate() = mailbox.invalidate()
@@ -82,9 +102,19 @@ internal class IsolatedEncoderSurface(
         producerClosed = true
         mailbox.close()
         GLES20.glDeleteFramebuffers(slotCount, fbos, 0)
-        producerRetired.countDown()
+        // If producer completion could not be proven, do not let the worker
+        // delete shared textures or let its parent EGL lease be released.
+        if (!producerCompletionUnknown) producerRetired.countDown()
     }
     fun awaitCompletion() { awaitWorkerExit(worker) }
+    private fun waitForFence(sync: EGLSync): Boolean = GpuCompletionWait.await({ timeout ->
+        when (EGL15.eglClientWaitSync(display, sync, 0, timeout)) {
+            EGL15.EGL_CONDITION_SATISFIED -> GpuCompletionWait.Result.SIGNALED
+            EGL15.EGL_TIMEOUT_EXPIRED -> GpuCompletionWait.Result.TIMEOUT
+            else -> GpuCompletionWait.Result.FAILED
+        }
+    }, System::nanoTime)
+
     private fun awaitConsumerGpu() {
         val at = Probe.start()
         val completion = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE,
@@ -96,18 +126,24 @@ internal class IsolatedEncoderSurface(
             Probe.record(Probe.Stage.GPU_FINISH_FALLBACK, at, lane = diagnosticLane)
             return
         }
+        consumerFence = completion
         try {
             GLES20.glFlush()
-            check(GpuCompletionWait.await({ timeout ->
-                when (EGL15.eglClientWaitSync(display, completion, 0, timeout)) {
-                    EGL15.EGL_CONDITION_SATISFIED -> GpuCompletionWait.Result.SIGNALED
-                    EGL15.EGL_TIMEOUT_EXPIRED -> GpuCompletionWait.Result.TIMEOUT
-                    else -> GpuCompletionWait.Result.FAILED
-                }
-            }, System::nanoTime)) { "Consumer GPU completion unavailable; slot quarantined" }
+            check(waitForFence(completion)) { "Consumer GPU completion unavailable; slot quarantined" }
         } finally {
-            EGL15.eglDestroySync(display, completion)
+            check(EGL15.eglDestroySync(display, completion)) { "Consumer fence destruction failed" }
+            consumerFence = null
             Probe.record(Probe.Stage.GPU_COMPLETION_WAIT, at, lane = diagnosticLane)
+        }
+    }
+    /** No timeout can prove a failed context has stopped touching shared objects.
+     * Keep the worker (and the parent lease) alive rather than reporting cleanup. */
+    private fun quarantineUnprovenCompletion(): Nothing {
+        mailbox.close()
+        try { onFailure() } catch (_: Throwable) { }
+        val never = CountDownLatch(1)
+        while (true) {
+            try { never.await() } catch (_: InterruptedException) { /* remain quarantined */ }
         }
     }
     private fun consume() {
@@ -132,6 +168,7 @@ internal class IsolatedEncoderSurface(
             }
             check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
             GLES20.glFinish() // startup allocation visibility, never the producer frame loop
+            check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
             ready.countDown()
             val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
             while (true) {
@@ -139,11 +176,13 @@ internal class IsolatedEncoderSurface(
                 val takenAtNs = System.nanoTime()
                 try {
                     val sync = checkNotNull(fences[frame.lease.slot])
-                    val waitAt = Probe.start()
-                    check(EGL15.eglWaitSync(display, sync, 0))
-                    Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
-                    // Expired or old-rotation frames are drained, not presented as fresh.
+                    // A stale frame has never been sampled by the consumer. Wait
+                    // directly for its producer fence instead of submitting a GPU
+                    // wait plus a second fence and flush to the consumer context.
                     if (mailbox.presentable(frame, takenAtNs)) {
+                        val waitAt = Probe.start()
+                        check(EGL15.eglWaitSync(display, sync, 0))
+                        Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
                         program.draw(textures[frame.lease.slot], identity, 0f, 0f, 1f, 1f,
                             width, height, 0, 0, width, height)
                         awaitConsumerGpu() // fence completion, not an unscoped queue drain
@@ -165,9 +204,11 @@ internal class IsolatedEncoderSurface(
                         }
                     } else {
                         Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
-                        awaitConsumerGpu()
+                        val waitAt = Probe.start()
+                        check(waitForFence(sync)) { "Stale producer fence unavailable; slot quarantined" }
+                        Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
                     }
-                    EGL15.eglDestroySync(display, sync)
+                    check(EGL15.eglDestroySync(display, sync)) { "Producer fence destruction failed" }
                     fences[frame.lease.slot] = null
                 } catch (error: Throwable) {
                     // Close BEFORE returning a lease: failed completion must never
@@ -188,12 +229,19 @@ internal class IsolatedEncoderSurface(
             // Wait for producer GPU work before deleting shared textures, even on failure.
             for (sync in fences) {
                 if (sync != null) {
-                    EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER)
-                    EGL15.eglDestroySync(display, sync)
+                    if (EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER) != EGL15.EGL_CONDITION_SATISFIED) {
+                        quarantineUnprovenCompletion()
+                    }
+                    if (!EGL15.eglDestroySync(display, sync)) quarantineUnprovenCompletion()
                 }
+            }
+            consumerFence?.let {
+                if (!EGL15.eglDestroySync(display, it)) quarantineUnprovenCompletion()
+                consumerFence = null
             }
             if (context != EGL14.EGL_NO_CONTEXT) {
                 GLES20.glFinish() // teardown only; quarantine retained if driver never completes
+                if (GLES20.glGetError() != GLES20.GL_NO_ERROR) quarantineUnprovenCompletion()
                 program.release()
                 GLES20.glDeleteTextures(slotCount, textures, 0)
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)

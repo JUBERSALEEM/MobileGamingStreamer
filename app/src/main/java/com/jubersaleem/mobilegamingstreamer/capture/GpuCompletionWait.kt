@@ -11,7 +11,10 @@ internal object GpuCompletionWait {
         while (true) {
             val remaining = budgetNs - (nowNs() - start)
             if (remaining <= 0) return false
-            when (wait(minOf(remaining, 50_000_000L))) {
+            // No cancellation is checked between slices. Waiting for the whole
+            // remaining budget avoids repeated driver wakeups on long fences;
+            // a spurious TIMEOUT is still bounded by the monotonic deadline.
+            when (wait(remaining)) {
                 Result.SIGNALED -> return true
                 Result.FAILED -> return false
                 Result.TIMEOUT -> Unit
