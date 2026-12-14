@@ -192,6 +192,7 @@ class OutputPipeline(
 
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
+    private val frameAdmission = EncoderFrameAdmission()
     private val keyframeCadence = KeyframeCadence()
 
     @Volatile private var codec: MediaCodec? = null
@@ -1005,11 +1006,29 @@ class OutputPipeline(
                 }
                 when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
                     VideoBacklogPolicy.Action.SEND -> {
-                        awaitingKeyframe = false
-                        buffer.position(info.offset)
-                        buffer.limit(info.offset + info.size)
+                        val owner = encoderParent ?: this
                         val sendAt = Probe.start()
-                        client.sendVideo(buffer, info)
+                        // RtmpClient.sendVideo copies into a bounded local sender queue;
+                        // it does not perform socket I/O. Replacement and reconnect use
+                        // the same owner -> transport lock order. A stale drain therefore
+                        // cannot submit after either generation has changed.
+                        val submitted = frameAdmission.submit(owner.codecControlLock, transportLock,
+                            encoderGen, { owner.encoderGeneration },
+                            { !closed && !suspended && generation == current && client === activeClient &&
+                                sentSpsPps && cachedVideoConfig?.generation == encoderGen }, info.presentationTimeUs) {
+                            buffer.position(info.offset)
+                            buffer.limit(info.offset + info.size)
+                            client.sendVideo(buffer, info)
+                            awaitingKeyframe = false
+                        }
+                        if (submitted != EncoderFrameAdmission.Result.SUBMITTED) {
+                            Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                            if (submitted == EncoderFrameAdmission.Result.NON_MONOTONIC) {
+                                awaitingKeyframe = true
+                                requestKeyframe()
+                            }
+                            return
+                        }
                         Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
                     }
                     VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
