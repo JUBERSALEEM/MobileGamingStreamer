@@ -27,6 +27,10 @@ internal class CaptureOwnerQueue {
         if (closed) result.complete(false) else pending.addLast(Work(action, result))
         return result
     }
+    /** The condition and action run together on the capture owner. The caller
+     * must also serialize changes to the tested identity on that owner. */
+    fun submitIfCurrent(isCurrent: () -> Boolean, action: () -> Unit): CompletableFuture<Boolean> =
+        submit { if (!isCurrent()) false else { action(); true } }
     fun runPending() {
         while (true) {
             val work = synchronized(this) { if (closed || pending.isEmpty()) null else pending.removeFirst() } ?: return

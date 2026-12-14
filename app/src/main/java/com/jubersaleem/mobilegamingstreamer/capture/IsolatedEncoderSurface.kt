@@ -34,6 +34,7 @@ internal class IsolatedEncoderSurface(
     private var producerClosed = false
     // An unproven producer completion must keep native resources quarantined.
     private var producerCompletionUnknown = false
+    @Volatile private var cleanupSucceeded = false
     private val worker: Thread
     init {
         worker = Thread(::consume, "MGS-encoder-present").apply { isDaemon = true; start() }
@@ -106,7 +107,10 @@ internal class IsolatedEncoderSurface(
         // delete shared textures or let its parent EGL lease be released.
         if (!producerCompletionUnknown) producerRetired.countDown()
     }
-    fun awaitCompletion() { awaitWorkerExit(worker) }
+    fun awaitCompletion() {
+        awaitWorkerExit(worker)
+        check(cleanupSucceeded) { "Encoder EGL worker exited without proving native cleanup" }
+    }
     private fun waitForFence(sync: EGLSync): Boolean = GpuCompletionWait.await({ timeout ->
         when (EGL15.eglClientWaitSync(display, sync, 0, timeout)) {
             EGL15.EGL_CONDITION_SATISFIED -> GpuCompletionWait.Result.SIGNALED
@@ -225,29 +229,44 @@ internal class IsolatedEncoderSurface(
             ready.countDown()
             // Failure can race a producer draw. Only the producer owner retires its
             // FBOs and acknowledges it will never submit into these textures again.
-            producerRetired.await()
-            // Wait for producer GPU work before deleting shared textures, even on failure.
-            for (sync in fences) {
-                if (sync != null) {
-                    if (EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER) != EGL15.EGL_CONDITION_SATISFIED) {
-                        quarantineUnprovenCompletion()
+            var interrupted = false
+            // An interrupt is not evidence that the producer stopped using its
+            // textures. Never let it skip the retirement barrier or cleanup.
+            while (true) {
+                try { producerRetired.await(); break }
+                catch (_: InterruptedException) { interrupted = true }
+            }
+            try {
+                // Wait for producer GPU work before deleting shared textures.
+                for (sync in fences) {
+                    if (sync != null) {
+                        if (EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER) != EGL15.EGL_CONDITION_SATISFIED) {
+                            quarantineUnprovenCompletion()
+                        }
+                        if (!EGL15.eglDestroySync(display, sync)) quarantineUnprovenCompletion()
                     }
-                    if (!EGL15.eglDestroySync(display, sync)) quarantineUnprovenCompletion()
                 }
+                consumerFence?.let {
+                    if (!EGL15.eglDestroySync(display, it)) quarantineUnprovenCompletion()
+                    consumerFence = null
+                }
+                if (context != EGL14.EGL_NO_CONTEXT) {
+                    GLES20.glFinish() // teardown only; must prove completion
+                    if (GLES20.glGetError() != GLES20.GL_NO_ERROR) quarantineUnprovenCompletion()
+                    program.release()
+                    GLES20.glDeleteTextures(slotCount, textures, 0)
+                    check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+                    check(EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT))
+                }
+                check(EGL14.eglDestroySurface(display, window))
+                if (context != EGL14.EGL_NO_CONTEXT) check(EGL14.eglDestroyContext(display, context))
+                cleanupSucceeded = true
+            } catch (_: Throwable) {
+                // An exception is not proof that a GL operation completed.
+                quarantineUnprovenCompletion()
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt()
             }
-            consumerFence?.let {
-                if (!EGL15.eglDestroySync(display, it)) quarantineUnprovenCompletion()
-                consumerFence = null
-            }
-            if (context != EGL14.EGL_NO_CONTEXT) {
-                GLES20.glFinish() // teardown only; quarantine retained if driver never completes
-                if (GLES20.glGetError() != GLES20.GL_NO_ERROR) quarantineUnprovenCompletion()
-                program.release()
-                GLES20.glDeleteTextures(slotCount, textures, 0)
-                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            }
-            EGL14.eglDestroySurface(display, window)
-            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
             Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, -1)
         }
     }

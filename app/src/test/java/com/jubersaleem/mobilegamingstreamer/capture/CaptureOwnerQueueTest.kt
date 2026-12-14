@@ -58,4 +58,30 @@ class CaptureOwnerQueueTest {
         release.countDown(); caller.join(5000); owner.join(5000)
         assertFalse(caller.isAlive); assertFalse(owner.isAlive); assertTrue(result)
     }
+    @Test fun queuedOldPresenterFailureCannotFailReplacementOrRemovedOutput() {
+        val q = CaptureOwnerQueue()
+        val old = Any(); val replacement = Any()
+        var active: Any? = old
+        var failures = 0
+        val late = q.submitIfCurrent({ active === old }) { failures++ }
+        active = replacement // adoption, serialized on the render owner
+        q.runPending()
+        assertFalse(late.get()); assertEquals(0, failures)
+        val current = q.submitIfCurrent({ active === replacement }) { failures++ }
+        q.runPending(); assertTrue(current.get()); assertEquals(1, failures)
+        val removed = q.submitIfCurrent({ active === replacement }) { failures++ }
+        active = null; q.runPending()
+        assertFalse(removed.get()); assertEquals(1, failures)
+    }
+    @Test fun queuedOldCodecFailureRejectsReplacedIdentityAndGeneration() {
+        val q = CaptureOwnerQueue()
+        val firstOwner = Any(); val replacementOwner = Any()
+        var owner = firstOwner; var generation = 7L; var failures = 0
+        val late = q.submitIfCurrent({ owner === firstOwner && generation == 7L }) { failures++ }
+        generation = 8L; q.runPending(); assertFalse(late.get()); assertEquals(0, failures)
+        val staleOwner = q.submitIfCurrent({ owner === firstOwner && generation == 8L }) { failures++ }
+        owner = replacementOwner; q.runPending(); assertFalse(staleOwner.get()); assertEquals(0, failures)
+        val current = q.submitIfCurrent({ owner === replacementOwner && generation == 8L }) { failures++ }
+        q.runPending(); assertTrue(current.get()); assertEquals(1, failures)
+    }
 }

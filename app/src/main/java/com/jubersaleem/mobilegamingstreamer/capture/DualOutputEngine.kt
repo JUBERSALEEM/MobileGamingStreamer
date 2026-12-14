@@ -431,16 +431,18 @@ internal class DualOutputEngine(
                             eglDisplay, eglConfig, candidate.codecCandidate.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
                         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@withCodecReplacement false
+                        val newPresenterToken = Any()
+                        val newEncoderGeneration = output.currentEncoderGeneration() + 1L
                         val newPresentation = try {
                             IsolatedEncoderSurface(
                                 eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface,
                                 requested.width, requested.height,
                                 onPresented = { pts ->
-                                    output.presentedLineage(pts)
-                                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                                    if (output.presentedLineage(pts, newEncoderGeneration))
+                                        Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
                                 },
                                 onFailure = {
-                                    for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL)
+                                    postPresenterFailure(groupId, newPresenterToken)
                                 },
                                 diagnosticLane = output.diagnosticLane
                             )
@@ -457,6 +459,7 @@ internal class DualOutputEngine(
                         val oldPresentation = synchronized(frameLock) {
                             val old = pipeline.presentation
                             pipeline.presentation = newPresentation
+                            pipeline.presenterToken = newPresenterToken
                             pipeline.profile = candidate.requestedProfile
                             pipeline.placement = candidate.requestedPlacement
                             pipeline.sourceWidth = sourceWidth
@@ -508,16 +511,18 @@ internal class DualOutputEngine(
                         if (restoreWindow == null || restoreWindow == EGL14.EGL_NO_SURFACE) {
                             return@withCodecReplacement false
                         }
+                        val restorePresenterToken = Any()
+                        val restoreEncoderGeneration = output.currentEncoderGeneration() + 1L
                         val restorePresentation = try {
                             IsolatedEncoderSurface(
                                 eglDisplay, checkNotNull(eglConfig), eglContext, restoreWindow,
                                 prior.width, prior.height,
                                 onPresented = { pts ->
-                                    output.presentedLineage(pts)
-                                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                                    if (output.presentedLineage(pts, restoreEncoderGeneration))
+                                        Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
                                 },
                                 onFailure = {
-                                    for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL)
+                                    postPresenterFailure(groupId, restorePresenterToken)
                                 },
                                 diagnosticLane = output.diagnosticLane
                             )
@@ -535,6 +540,7 @@ internal class DualOutputEngine(
                         val failedPresentation = synchronized(frameLock) {
                             val failed = pipeline.presentation
                             pipeline.presentation = restorePresentation
+                            pipeline.presenterToken = restorePresenterToken
                             pipeline.profile = candidate.priorProfile
                             pipeline.placement = candidate.priorPlacement
                             pipeline.sourceWidth = sourceWidth
@@ -782,6 +788,7 @@ internal class DualOutputEngine(
         val url: String,
         val output: OutputPipeline,
         var presentation: IsolatedEncoderSurface,
+        var presenterToken: Any,
         var placement: OutputTransform.Placement,
         var sourceWidth: Int,
         var sourceHeight: Int
@@ -1292,6 +1299,29 @@ internal class DualOutputEngine(
         return ManualBitrateResult(result.submittedMembers, belowFloor)
     }
 
+    /** Deliver worker failures on the render owner, serialized with presenter
+     * adoption/removal. A retired worker cannot fail a replacement. */
+    private fun postPresenterFailure(groupId: String, token: Any) {
+        captureCommands.submitIfCurrent(
+            isCurrent = { running.get() && !released.get() && synchronized(frameLock) {
+                pipelines.any { it.id == groupId && it.presenterToken === token }
+            } },
+            action = { for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL) }
+        )
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+    }
+
+    /** Codec identity is checked when this event runs, not only when the
+     * drain detected the error; a replacement may have won in between. */
+    private fun postEncoderFailure(owner: OutputPipeline, generation: Long, message: String) {
+        captureCommands.submitIfCurrent(
+            isCurrent = { running.get() && !released.get() && outputs[owner.id] === owner &&
+                owner.currentEncoderGeneration() == generation },
+            action = { outputFaulted(owner.id, message) }
+        )
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+    }
+
     private fun bringUp(input: PipelineInput, sourceWidth: Int, sourceHeight: Int) {
         val (outW, outH) = input.profile.dimensions()
         val resolution = OutputTransform.resolveFor(sourceWidth, sourceHeight, input.profile)
@@ -1314,6 +1344,7 @@ internal class DualOutputEngine(
             encoderName = admittedEncoders.getValue(groupFor(input.id).first().id),
             transport = pipelineTransport(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
+            onEncoderFatal = { owner, generation, message -> postEncoderFailure(owner, generation, message) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
@@ -1356,13 +1387,15 @@ internal class DualOutputEngine(
             return
         }
 
+        val presenterToken = Any()
+        val presenterEncoderGeneration = output.currentEncoderGeneration()
         val presentation = try {
             IsolatedEncoderSurface(eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface, outW, outH,
                 onPresented = { pts ->
-                    output.presentedLineage(pts)
-                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                    if (output.presentedLineage(pts, presenterEncoderGeneration))
+                        Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
                 }, onFailure = {
-                    for (member in groupFor(input.id)) failOutput(member.id, FailureReason.INTERNAL)
+                    postPresenterFailure(input.id, presenterToken)
                 }, diagnosticLane = output.diagnosticLane)
         } catch (error: Exception) {
             output.release()
@@ -1371,7 +1404,7 @@ internal class DualOutputEngine(
         }
         val pipeline = Pipeline(
             id = input.id, label = input.label, profile = input.profile,
-            url = input.url, output = output, presentation = presentation,
+            url = input.url, output = output, presentation = presentation, presenterToken = presenterToken,
             placement = placement, sourceWidth = sourceWidth, sourceHeight = sourceHeight
         )
         val registered = synchronized(stateLock) {

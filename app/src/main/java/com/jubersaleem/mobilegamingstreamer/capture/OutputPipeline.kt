@@ -67,6 +67,7 @@ class OutputPipeline(
      * Without it a dead loop leaves the output reporting LIVE with no media.
      */
     private val onFatal: ((String) -> Unit)? = null,
+    private val onEncoderFatal: ((OutputPipeline, Long, String) -> Unit)? = null,
     /**
      * Called on the drain thread when the transport reports that a video frame
      * has actually been written to the socket, with the generation that did
@@ -253,7 +254,9 @@ class OutputPipeline(
         lineage().offer(ptsNs, captureGeneration, captureSequence, producerTimestampNs, captureAcquiredAtMs)
     internal fun renderedLineage(ptsNs: Long, sampledScreen: Boolean) = lineage().rendered(ptsNs, sampledScreen)
     internal fun cancelLineage(ptsNs: Long) = lineage().cancel(ptsNs)
-    internal fun presentedLineage(ptsNs: Long) = lineage().presented(ptsNs)
+    internal fun presentedLineage(ptsNs: Long, expectedEncoderGeneration: Long): Boolean =
+        EncoderGenerationFence.applyIfCurrent(codecControlLock, expectedEncoderGeneration,
+            { encoderGeneration }, { running.get() && !closed }) { lineage().presented(ptsNs) }
     internal fun lineageMatch(captureGeneration: Long, nowMs: Long): VideoFrameLineage.Match? {
         val (ownerGeneration, client) = synchronized(transportLock) {
             if (closed || suspended) return null
@@ -937,9 +940,16 @@ class OutputPipeline(
                                     // MediaCodec contract guarantees before
                                     // the first frame; that path sends them.
                                 } else {
-                                    encoderOutputCounter.record(info.size, info.presentationTimeUs)
-                                    frameLineage.encoded(info.presentationTimeUs)
-                                    fanout { member -> member.acceptEncoded(buffer.duplicate(), info, activeGeneration) }
+                                    // A codec switch can occur after the earlier check, while
+                                    // getOutputBuffer is running. Serialize these in-memory
+                                    // observations with that switch; never attribute an old
+                                    // drain callback to the replacement generation.
+                                    val current = EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
+                                        { encoderGeneration }, { codec === active }) {
+                                        encoderOutputCounter.record(info.size, info.presentationTimeUs)
+                                        frameLineage.encoded(info.presentationTimeUs, activeGeneration)
+                                    }
+                                    if (current) fanout(activeGeneration) { member -> member.acceptEncoded(buffer.duplicate(), info, activeGeneration) }
                                 }
                             }
                         }
@@ -971,9 +981,9 @@ class OutputPipeline(
                                 consumers.toList()
                             }
                         } ?: continue
-                        fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(activeGeneration, actualWidth, actualHeight, geometryError) }
+                        fanout(activeGeneration, formatConsumers) { member -> member.onVideoFormat?.invoke(activeGeneration, actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
-                            reportDrainDeath(geometryError, active)
+                            reportDrainDeath(geometryError, active, activeGeneration)
                             break
                         }
                         val sps = format?.getByteBuffer("csd-0")
@@ -990,7 +1000,7 @@ class OutputPipeline(
                                     configured.forEach { member -> member.cachedVideoConfig = config }
                                 }
                             }
-                            fanout(configured) { member ->
+                            fanout(activeGeneration, configured) { member ->
                                 // Packetizer configuration is in-memory, not socket I/O. Serialize
                                 // it with replacement and reconnect's client swap.
                                 EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
@@ -1005,26 +1015,36 @@ class OutputPipeline(
                                 }
                             }
                         } else if (sps != null && pps == null) {
-                            lastError = "encoder produced SPS without PPS"
+                            EncoderGenerationFence.applyIfCurrent(codecControlLock, activeGeneration,
+                                { encoderGeneration }, { codec === active }) {
+                                lastError = "encoder produced SPS without PPS"
+                            }
                         }
                     }
                 }
             } catch (error: IllegalStateException) {
-                reportDrainDeath("drain failed: " + (error.message ?: "state"), active)
+                reportDrainDeath("drain failed: " + (error.message ?: "state"), active, activeGeneration)
                 break
             } catch (error: RuntimeException) {
-                reportDrainDeath("drain failed: " + (error.message ?: "runtime"), active)
+                reportDrainDeath("drain failed: " + (error.message ?: "runtime"), active, activeGeneration)
                 break
             }
         }
     }
 
-    private inline fun fanout(members: Iterable<OutputPipeline> = consumers, send: (OutputPipeline) -> Unit) {
+    private inline fun fanout(sourceGeneration: Long, members: Iterable<OutputPipeline> = consumers,
+        send: (OutputPipeline) -> Unit) {
         val failures = DestinationDeliveryIsolation.deliver(members,
             { member -> if (!member.closed) send(member) },
             { member, error ->
-                member.lastError = "destination delivery failed: ${error.javaClass.simpleName}"
-                member.onFatal?.invoke(checkNotNull(member.lastError))
+                val message = "destination delivery failed: ${error.javaClass.simpleName}"
+                val current = EncoderGenerationFence.applyIfCurrent(codecControlLock, sourceGeneration,
+                    { encoderGeneration }, { running.get() && !member.closed }) { member.lastError = message }
+                if (current) {
+                    val callback = member.onEncoderFatal
+                    if (callback != null) callback(member, sourceGeneration, message)
+                    else member.onFatal?.invoke(message)
+                }
             })
         if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
     }
@@ -1125,12 +1145,20 @@ class OutputPipeline(
         return bytes
     }
 
-    private fun reportDrainDeath(message: String, sourceCodec: MediaCodec? = null) {
-        // Only a death while still running is a fault. Release sets running
-        // false first, so an orderly stop never reaches the callback.
-        if (!running.get() || (sourceCodec != null && codec !== sourceCodec)) return
-        lastError = message
-        for (member in consumers) if (!member.closed) member.onFatal?.invoke(message)
+    private fun reportDrainDeath(message: String, sourceCodec: MediaCodec, sourceGeneration: Long) {
+        val members = synchronized(codecControlLock) {
+            if (!running.get() || codec !== sourceCodec || encoderGeneration != sourceGeneration) return
+            lastError = message
+            synchronized(groupLock) { consumers.toList() }
+        }
+        // No external callbacks while holding codecControlLock. The engine
+        // validates this identity again on its render owner before failing an
+        // output, since replacement may start after the lock is released.
+        for (member in members) if (!member.closed) {
+            val callback = member.onEncoderFatal
+            if (callback != null) callback(member, sourceGeneration, message)
+            else member.onFatal?.invoke(message)
+        }
     }
 
     /**
