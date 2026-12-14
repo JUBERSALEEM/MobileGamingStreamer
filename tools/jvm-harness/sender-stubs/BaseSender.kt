@@ -13,6 +13,7 @@ abstract class BaseSender(protected val connectChecker: ConnectChecker, protecte
     protected var isEnableLogs = false
     private val queue = LinkedBlockingQueue<MediaFrame>(16)
     private var job: Job? = null
+    val stopImpReturned = java.util.concurrent.CountDownLatch(1)
     abstract fun setVideoInfo(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?)
     abstract fun setAudioInfo(sampleRate: Int, isStereo: Boolean)
     protected abstract suspend fun onRun()
@@ -25,5 +26,5 @@ abstract class BaseSender(protected val connectChecker: ConnectChecker, protecte
     }
     fun getCacheSize(): Int = 16
     fun startForTest() { running = true; job = scope.launch { onRun() } }
-    suspend fun stopForTest() { running = false; job?.cancelAndJoin(); stopImp(true) }
+    suspend fun stopForTest() { running = false; stopImp(true); stopImpReturned.countDown(); job?.cancelAndJoin() }
 }

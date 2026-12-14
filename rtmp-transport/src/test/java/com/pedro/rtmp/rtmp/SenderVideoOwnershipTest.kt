@@ -80,4 +80,13 @@ class SenderVideoOwnershipTest {
         first.invalidatePaused(); second.invalidatePaused()
         assertFalse(second.current(claim))
     }
+    @Test fun stalePtsCannotAcquireNewRevisionAfterEvictionOrReinstall() {
+        val gate = SenderVideoOwnership<Any>(); gate.install(Any())
+        assertTrue(gate.register(10, 1)); assertTrue(gate.register(11, 1))
+        assertFalse(gate.register(10, 1))
+        gate.invalidate(); gate.install(Any())
+        assertFalse(gate.register(10, 1)); assertFalse(gate.register(11, 1))
+        assertNull(gate.claim(10))
+        assertTrue(gate.register(12, 1))
+    }
 }

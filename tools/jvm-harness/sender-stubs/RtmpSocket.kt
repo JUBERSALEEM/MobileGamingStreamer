@@ -4,6 +4,8 @@ class RtmpSocket {
     val videoEntered = CountDownLatch(1)
     val resumeVideo = CountDownLatch(1)
     val videoWritten = CountDownLatch(1)
+    val secondVideoWritten = CountDownLatch(1)
+    val videoCount = java.util.concurrent.atomic.AtomicInteger()
     val audioEntered = CountDownLatch(1)
     val resumeAudio = CountDownLatch(1)
     val audioWritten = CountDownLatch(1)

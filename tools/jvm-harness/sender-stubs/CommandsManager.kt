@@ -9,7 +9,8 @@ class CommandsManager {
     suspend fun sendVideoPacket(packet: FlvPacket, socket: RtmpSocket): Int {
         socket.videoEntered.countDown()
         check(socket.resumeVideo.await(5, TimeUnit.SECONDS))
-        socket.videoWritten.countDown()
+        if (socket.videoCount.incrementAndGet() == 1) socket.videoWritten.countDown()
+        else socket.secondVideoWritten.countDown()
         return 2
     }
     suspend fun sendAudioPacket(packet: FlvPacket, socket: RtmpSocket): Int {

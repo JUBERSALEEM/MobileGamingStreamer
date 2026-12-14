@@ -13,6 +13,9 @@ internal class SenderVideoOwnership<P : Any> {
   private var packetizer: P? = null
   private var paused = false
   private var inFlight = 0
+  // Do not permit a later frame to claim an older queued frame's ledger slot,
+  // even if the previous slot was evicted or a packetizer was reinstalled.
+  private var lastAdmittedPts: Long? = null
   private val pending = LinkedHashMap<Long, Claim<P>>()
 
   @Synchronized fun install(value: P) {
@@ -30,9 +33,10 @@ internal class SenderVideoOwnership<P : Any> {
   /** Register before queue submission. Overflow or an untracked frame fails closed. */
   @Synchronized fun register(ptsUs: Long, capacity: Int): Boolean {
     val current = packetizer ?: return false
-    if (paused || capacity <= 0 || pending.containsKey(ptsUs)) return false
+    if (paused || capacity <= 0 || lastAdmittedPts?.let { ptsUs <= it } == true) return false
     while (pending.size >= capacity) pending.remove(pending.keys.first())
     pending[ptsUs] = Claim(revision, current)
+    lastAdmittedPts = ptsUs
     return true
   }
 

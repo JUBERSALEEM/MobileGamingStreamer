@@ -53,6 +53,11 @@ class RtmpSender(
   @Volatile private var videoOwnershipEnabled = false
   private var hasVideoInfo = false
   private val videoOwnership = SenderVideoOwnership<BasePacket>()
+  // BaseSender.stop calls stopImp before cancelling and joining onRun. Packetizers
+  // are mutable, so defer their reset until the consumer is actually finished.
+  private val packetizerResetLock = Any()
+  private var senderLoopActive = false
+  private var deferredReset: Boolean? = null
 
   /** Enabled only by the direct pipeline, which guarantees unique monotonic video PTS. */
   @Synchronized fun enableVideoOwnership() {
@@ -110,6 +115,8 @@ class RtmpSender(
   }
 
   override suspend fun onRun() {
+    synchronized(packetizerResetLock) { senderLoopActive = true }
+    try {
     val generation = deliveryStats.generation()
     while (scope.isActive && running) {
       val error = runCatching {
@@ -119,7 +126,9 @@ class RtmpSender(
           if (owned != null && !videoOwnership.beginPublication(owned)) return@consumeFrame
           try {
           getFlvPacket(mediaFrame, owned?.packetizer) { flvPacket ->
-            if (owned != null && !videoOwnership.current(owned)) return@getFlvPacket
+            // Once admitted, the permit owns the whole packetization, including
+            // sequence header and every following socket write. A new format may
+            // be installed concurrently, but must not truncate this publication.
             var size = 0L
             if (flvPacket.type == FlvType.VIDEO) {
               videoFramesSent.incrementAndGet()
@@ -169,12 +178,28 @@ class RtmpSender(
         return
       }
     }
+    } finally {
+      synchronized(packetizerResetLock) {
+        senderLoopActive = false
+        deferredReset?.let { clear ->
+          audioPacket.reset(clear)
+          videoPacket.reset(clear)
+          deferredReset = null
+        }
+      }
+    }
   }
 
   override suspend fun stopImp(clear: Boolean) {
     videoOwnership.invalidate()
-    audioPacket.reset(clear)
-    videoPacket.reset(clear)
+    synchronized(packetizerResetLock) {
+      if (senderLoopActive) {
+        deferredReset = (deferredReset == true || clear)
+      } else {
+        audioPacket.reset(clear)
+        videoPacket.reset(clear)
+      }
+    }
   }
 
   private suspend fun getFlvPacket(mediaFrame: MediaFrame?, packetizer: BasePacket?, callback: suspend (FlvPacket) -> Unit) {

@@ -7,7 +7,7 @@ open class AudioPacket : BasePacket() {
     override suspend fun createFlvPacket(mediaFrame: MediaFrame, callback: suspend (FlvPacket) -> Unit) {
         callback(FlvPacket(byteArrayOf(0xaf.toByte(), 1), type = FlvType.AUDIO))
     }
-    override fun reset(resetInfo: Boolean) {}
+    override fun reset(resetInfo: Boolean) { com.pedro.rtmp.flv.video.packet.PacketResetProbe.audioResets.incrementAndGet() }
 }
 class AacPacket : AudioPacket()
 class G711Packet : AudioPacket()
