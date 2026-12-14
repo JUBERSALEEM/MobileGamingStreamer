@@ -326,11 +326,7 @@ internal class DualOutputEngine(
             if (released.get() || !running.get()) false else action()
         }
         synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
-        return try {
-            future.get(5, TimeUnit.SECONDS) == true
-        } catch (_: Throwable) {
-            false
-        }
+        return awaitOwnerCommand(future, 5_000L)
     }
     private class VideoProfileSwitchState(
         val codecCandidate: OutputPipeline.PreparedCodecCandidate,
