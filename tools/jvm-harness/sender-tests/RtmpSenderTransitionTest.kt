@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import com.pedro.rtmp.flv.video.packet.PacketResetProbe
+import com.jubersaleem.mobilegamingstreamer.capture.VideoPublicationBatch
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,10 +52,10 @@ class RtmpSenderTransitionTest {
             sender.enqueueVideo(ByteBuffer.wrap(byteArrayOf(5)), MediaFrame.Info(102))
             socket.resumeVideo.countDown()
             assertTrue(socket.audioEntered.await(5, TimeUnit.SECONDS))
-            assertTrue(sender.pauseVideoPublication())
-            assertTrue(sender.videoPublicationIdle())
-            sender.invalidatePausedVideoPublication()
-            sender.resumeVideoPublication()
+            val batch = checkNotNull(VideoPublicationBatch.acquire(listOf(sender),
+                pause = { it.pauseVideoPublication() }, idle = { it.videoPublicationIdle() },
+                resume = { it.resumeVideoPublication() }, invalidate = { it.invalidatePausedVideoPublication() }))
+            assertTrue(batch.commit { true })
             sender.setVideoInfo(ByteBuffer.wrap(byteArrayOf(6)), ByteBuffer.wrap(byteArrayOf(7)), null)
             socket.resumeAudio.countDown()
             assertTrue(socket.audioWritten.await(5, TimeUnit.SECONDS))
@@ -130,12 +131,39 @@ class RtmpSenderTransitionTest {
             assertTrue(sb.audioEntered.await(5, TimeUnit.SECONDS))
             sb.resumeAudio.countDown()
             assertTrue(sb.audioWritten.await(5, TimeUnit.SECONDS))
-            assertTrue(a.pauseVideoPublication()); assertTrue(b.pauseVideoPublication())
-            assertFalse(a.videoPublicationIdle()); assertTrue(b.videoPublicationIdle())
-            // Failed group transition must resume every sender without touching audio.
-            a.resumeVideoPublication(); b.resumeVideoPublication()
+            fun acquire() = VideoPublicationBatch.acquire(listOf(a, b),
+                pause = { it.pauseVideoPublication() }, idle = { it.videoPublicationIdle() },
+                resume = { it.resumeVideoPublication() }, invalidate = { it.invalidatePausedVideoPublication() })
+            // The very same group barrier used by OutputPipeline refuses to
+            // invalidate either sender while A owns a socket write.
+            assertTrue(acquire() == null)
             sa.resumeVideo.countDown()
             assertTrue(sa.secondVideoWritten.await(5, TimeUnit.SECONDS))
+            // FIFO audio proves A has completed its video permit, not just its write.
+            a.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(101), MediaFrame.Type.AUDIO)
+            assertTrue(sa.audioEntered.await(5, TimeUnit.SECONDS))
+            sa.resumeAudio.countDown(); assertTrue(sa.audioWritten.await(5, TimeUnit.SECONDS))
+            val changedOwner = checkNotNull(acquire())
+            assertFalse(changedOwner.commit { it !== b })
+            changedOwner.cancel() // reconnect/candidate failure: retain both old packetizers
+            a.enqueueVideo(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(102))
+            b.enqueueVideo(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(102))
+            a.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(103), MediaFrame.Type.AUDIO)
+            b.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(103), MediaFrame.Type.AUDIO)
+            assertTrue(sa.secondAudioWritten.await(5, TimeUnit.SECONDS))
+            assertTrue(sb.secondAudioWritten.await(5, TimeUnit.SECONDS))
+            assertTrue(sa.videoCount.get() == 4); assertTrue(sb.videoCount.get() == 4)
+            val replacement = checkNotNull(acquire())
+            assertTrue(replacement.commit { true })
+            a.setVideoInfo(ByteBuffer.wrap(byteArrayOf(7)), ByteBuffer.wrap(byteArrayOf(8)), null)
+            b.setVideoInfo(ByteBuffer.wrap(byteArrayOf(7)), ByteBuffer.wrap(byteArrayOf(8)), null)
+            a.enqueueVideo(ByteBuffer.wrap(byteArrayOf(9)), MediaFrame.Info(104))
+            b.enqueueVideo(ByteBuffer.wrap(byteArrayOf(9)), MediaFrame.Info(104))
+            a.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(10)), MediaFrame.Info(105), MediaFrame.Type.AUDIO)
+            b.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(10)), MediaFrame.Info(105), MediaFrame.Type.AUDIO)
+            assertTrue(sa.thirdAudioWritten.await(5, TimeUnit.SECONDS))
+            assertTrue(sb.thirdAudioWritten.await(5, TimeUnit.SECONDS))
+            assertTrue(sa.videoCount.get() == 6); assertTrue(sb.videoCount.get() == 6)
         } finally {
             sa.resumeVideo.countDown(); sa.resumeAudio.countDown()
             sb.resumeVideo.countDown(); sb.resumeAudio.countDown()

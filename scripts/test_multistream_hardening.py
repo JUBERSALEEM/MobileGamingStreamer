@@ -23,6 +23,13 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("codecRetirementBarrier.withRetirement", release)
         self.assertIn("if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)", rollback)
 
+    def test_real_sender_batch_is_used_for_shared_codec_handoff(self):
+        prepare = function(PIPELINE, "internal fun prepareVideoPublicationTransition()", "internal fun cancelVideoPublicationTransition()")
+        switch = function(PIPELINE, "internal fun switchToCandidateCodec(", "internal fun releaseCandidateCodec(")
+        self.assertIn("VideoPublicationBatch.acquire(entries", prepare)
+        self.assertIn("paused.commit", switch)
+        self.assertLess(switch.index("paused.commit"), switch.index("codec = candidate.codec"))
+
     def test_audio_fanout_uses_selected_destinations_and_independent_cursor(self):
         callback = function(ENGINE, "override fun getAudioData(", "override fun onAudioFormat")
         self.assertIn("AudioDestinationFanout.deliver(inputs,", callback)

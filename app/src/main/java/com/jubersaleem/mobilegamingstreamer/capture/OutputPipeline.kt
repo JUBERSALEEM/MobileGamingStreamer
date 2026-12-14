@@ -206,7 +206,7 @@ class OutputPipeline(
     // Setter/codec teardown linearize without holding any socket or engine lock.
     private val codecControlLock = Any()
     private data class PausedVideoMember(val member: OutputPipeline, val client: RtmpClient, val transportGeneration: Long)
-    private var pausedVideoTransition: List<PausedVideoMember>? = null
+    private var pausedVideoTransition: VideoPublicationBatch<PausedVideoMember>? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
@@ -724,22 +724,23 @@ class OutputPipeline(
             if (pausedVideoTransition != null || !running.get() || closed || codec == null) false
             else {
                 val members = synchronized(groupLock) { consumers.toList() }
-                val paused = ArrayList<PausedVideoMember>(members.size)
-                var ok = true
-                for (member in members) {
-                    val entry = synchronized(member.transportLock) {
+                val entries = members.mapNotNull { member ->
+                    synchronized(member.transportLock) {
                         if (member.closed) null else PausedVideoMember(member, member.activeClient, member.generation)
                     }
-                    if (entry == null || !entry.client.pauseVideoPublication()) { ok = false; break }
-                    paused.add(entry)
-                    member.awaitingKeyframe = true
                 }
-                if (ok && paused.all { it.client.videoPublicationIdle() }) {
-                    pausedVideoTransition = paused
-                    true
-                } else {
-                    paused.forEach { it.client.resumeVideoPublication() }
-                    false
+                if (entries.size != members.size) false else {
+                    val batch = VideoPublicationBatch.acquire(entries,
+                        pause = { entry ->
+                            entry.client.pauseVideoPublication().also { paused ->
+                                if (paused) entry.member.awaitingKeyframe = true
+                            }
+                        },
+                        idle = { it.client.videoPublicationIdle() },
+                        resume = { it.client.resumeVideoPublication() },
+                        invalidate = { it.client.invalidatePausedVideoPublication() })
+                    pausedVideoTransition = batch
+                    batch != null
                 }
             }
         }
@@ -751,7 +752,7 @@ class OutputPipeline(
         val cancelled = synchronized(codecControlLock) {
             val paused = pausedVideoTransition ?: return@synchronized false
             pausedVideoTransition = null
-            paused.forEach { it.client.resumeVideoPublication() }
+            paused.cancel()
             true
         }
         if (cancelled) requestKeyframe()
@@ -788,17 +789,14 @@ class OutputPipeline(
             priorDrain = drainThread
             val paused = pausedVideoTransition ?: return null
             val liveMembers = synchronized(groupLock) { consumers.toList() }
-            if (liveMembers.size != paused.size || paused.any { entry ->
-                    entry.member !in liveMembers || synchronized(entry.member.transportLock) {
-                        entry.member.closed || entry.member.generation != entry.transportGeneration ||
-                            entry.member.activeClient !== entry.client
-                    } || !entry.client.videoPublicationIdle()
+            if (liveMembers.size != paused.entries.size || !paused.commit { entry ->
+                    entry.member in liveMembers && synchronized(entry.member.transportLock) {
+                        !entry.member.closed && entry.member.generation == entry.transportGeneration &&
+                            entry.member.activeClient === entry.client
+                    }
                 }) return null
-            // All publishers are paused and idle, so no old packetizer or socket
-            // write can survive the codec identity change.
-            paused.forEach { it.client.invalidatePausedVideoPublication() }
+            // Every paused publication finished before ownership was invalidated.
             pausedVideoTransition = null
-            paused.forEach { it.client.resumeVideoPublication() }
             codec = candidate.codec
             inputSurface = candidate.surface
             activeWidth = candidate.spec.width

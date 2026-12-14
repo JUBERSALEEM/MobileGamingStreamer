@@ -16,8 +16,11 @@ class CommandsManager {
     suspend fun sendAudioPacket(packet: FlvPacket, socket: RtmpSocket): Int {
         socket.audioEntered.countDown()
         check(socket.resumeAudio.await(5, TimeUnit.SECONDS))
-        if (socket.audioCount.incrementAndGet() == 1) socket.audioWritten.countDown()
-        else socket.secondAudioWritten.countDown()
+        when (socket.audioCount.incrementAndGet()) {
+            1 -> socket.audioWritten.countDown()
+            2 -> socket.secondAudioWritten.countDown()
+            else -> socket.thirdAudioWritten.countDown()
+        }
         return 2
     }
 }

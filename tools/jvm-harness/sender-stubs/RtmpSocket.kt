@@ -10,5 +10,6 @@ class RtmpSocket {
     val resumeAudio = CountDownLatch(1)
     val audioWritten = CountDownLatch(1)
     val secondAudioWritten = CountDownLatch(1)
+    val thirdAudioWritten = CountDownLatch(1)
     val audioCount = java.util.concurrent.atomic.AtomicInteger()
 }
