@@ -189,6 +189,11 @@ data class PipelineLifecycle(
     fun reconnectAttemptStarted(): PipelineLifecycle =
         if (state == PipelineState.RECONNECTING) copy(reconnectAttempts = reconnectAttempts + 1) else this
 
+    /** Undo a locally deferred attempt which never opened a transport. */
+    fun reconnectAttemptDeferred(): PipelineLifecycle =
+        if (state == PipelineState.RECONNECTING && reconnectAttempts > 0)
+            copy(reconnectAttempts = reconnectAttempts - 1) else this
+
     /**
      * The pipeline failed for good. Valid from any active state, including
      * RECONNECTING when the budget is spent or the failure is permanent.
@@ -240,6 +245,8 @@ data class PipelineSet(
         byId(id)?.let { replace(it.beginReconnect(reason)) } ?: this
     fun reconnectAttemptStarted(id: String): PipelineSet =
         byId(id)?.let { replace(it.reconnectAttemptStarted()) } ?: this
+    fun reconnectAttemptDeferred(id: String): PipelineSet =
+        byId(id)?.let { replace(it.reconnectAttemptDeferred()) } ?: this
 
     /** Start every pipeline (session GO LIVE). */
     fun startAll(): PipelineSet = PipelineSet(pipelines.map { it.start() })

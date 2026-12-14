@@ -493,14 +493,16 @@ class OutputPipeline(
      * Open a NEW transport generation for a reconnect attempt, to the SAME
      * [url] the output was created with. The encoder and surface are reused.
      *
-     * @return the new generation, or [NO_TRANSPORT] when the pipeline is already
-     *   released (nothing is connected then).
+     * @return the new generation, [TRANSPORT_TRANSITION_BUSY] while encoder
+     *   replacement owns the transport, or [NO_TRANSPORT] after release.
      */
     fun openTransport(url: String): Long {
         val owner = encoderParent ?: this
+        var transitionBusy = false
         val opened: Pair<Long, RtmpClient>? = synchronized(owner.codecControlLock) {
             synchronized(transportLock) {
                 if (closed || owner.pausedVideoTransition != null) {
+                    transitionBusy = !closed && owner.pausedVideoTransition != null
                     null
                 } else {
                     val gen = generation + 1
@@ -517,7 +519,7 @@ class OutputPipeline(
                 }
             }
         }
-        if (opened == null) return NO_TRANSPORT
+        if (opened == null) return if (transitionBusy) TRANSPORT_TRANSITION_BUSY else NO_TRANSPORT
         val (gen, client) = opened
         try {
             client.connect(url)
@@ -1170,6 +1172,8 @@ class OutputPipeline(
 
         /** Returned by [openTransport] when no transport can open. */
         const val NO_TRANSPORT = -1L
+        /** Retryable local contention, not a failed network attempt. */
+        const val TRANSPORT_TRANSITION_BUSY = -2L
 
         private const val TAG = "MGS-Pipeline"
     }

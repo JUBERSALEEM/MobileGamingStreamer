@@ -1361,6 +1361,8 @@ internal class DualOutputEngine(
 
     /** One pending timer per output: a retry delay, or an attempt's watchdog. Guarded by [stateLock]. */
     private val timers = HashMap<String, ScheduledFuture<*>>()
+    /** Bounded local wait for a profile switch; guarded by stateLock. */
+    private val transitionWaitSince = HashMap<String, Long>()
 
     /** Created on first recovery; shut down with the engine. Guarded by [stateLock]. */
     private var scheduler: ScheduledExecutorService? = null
@@ -1498,16 +1500,39 @@ internal class DualOutputEngine(
         // Decide and mark the attempt under the lock; connect outside it. A
         // connect can block on the network, and holding stateLock across it
         // would stall the sender threads and every other output's transitions.
-        val (target, url) = synchronized(stateLock) {
+        val (target, url, attempt) = synchronized(stateLock) {
             timers.remove(id)
             val target = outputs[id] ?: return
             val url = inputs.firstOrNull { it.id == id }?.url ?: return
             // Stop, session end, or a recovery already in progress all cancel this attempt.
             if (state.byId(id)?.state != PipelineState.RECONNECTING) return
             state = state.reconnectAttemptStarted(id)
-            Pair(target, url)
+            Triple(target, url, state.byId(id)?.reconnectAttempts ?: return)
         }
+        val priorGeneration = target.currentGeneration()
         val generation = target.openTransport(url)
+        if (generation == OutputPipeline.TRANSPORT_TRANSITION_BUSY) {
+            val expired = synchronized(stateLock) {
+                val current = state.byId(id)
+                if (released.get() || outputs[id] !== target || current?.state != PipelineState.RECONNECTING ||
+                    current.reconnectAttempts != attempt || target.currentGeneration() != priorGeneration) false
+                else {
+                    state = state.reconnectAttemptDeferred(id)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val since = transitionWaitSince.getOrPut(id) { now }
+                    if (now - since >= OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS) {
+                        transitionWaitSince.remove(id)
+                        true
+                    } else {
+                        scheduleLocked(id, 500L) { attemptReconnect(id) }
+                        false
+                    }
+                }
+            }
+            if (expired) failOutput(id, FailureReason.TRANSPORT_FAILED, target to priorGeneration)
+            return
+        }
+        synchronized(stateLock) { transitionWaitSince.remove(id) }
         if (generation == OutputPipeline.NO_TRANSPORT) return
         synchronized(stateLock) {
             // The watchdog arms only if this generation is still current and the
@@ -1574,12 +1599,15 @@ internal class DualOutputEngine(
      * cancelled, and its transport stops sending. Its siblings are untouched.
      * Callbacks fire after the lock is released.
      */
-    private fun failOutput(id: String, reason: FailureReason) {
+    private fun failOutput(id: String, reason: FailureReason,
+        expectedReconnect: Pair<OutputPipeline, Long>? = null) {
         if (released.get()) return
         val (target, superseded) = synchronized(stateLock) {
             val before = state.byId(id)?.state
             if (before == null || !before.isActive) return
             val target = outputs[id]
+            if (expectedReconnect != null && (before != PipelineState.RECONNECTING ||
+                    target !== expectedReconnect.first || target.currentGeneration() != expectedReconnect.second)) return
             val old = target?.supersedeTransport()
             cancelTimerLocked(id)
             state = state.fail(id, reason)
