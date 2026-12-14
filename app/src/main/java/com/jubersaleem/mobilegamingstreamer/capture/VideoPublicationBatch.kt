@@ -31,6 +31,9 @@ internal class VideoPublicationBatch<T : Any> private constructor(
         fun <T : Any> acquire(entries: List<T>, pause: (T) -> Boolean,
             idle: (T) -> Boolean, resume: (T) -> Unit,
             invalidate: (T) -> Unit): VideoPublicationBatch<T>? {
+            // A vanished group is not a successfully quiesced group. Never
+            // transfer a shared codec after all destinations disappeared.
+            if (entries.isEmpty()) return null
             val paused = ArrayList<T>(entries.size)
             var acquired = false
             try {

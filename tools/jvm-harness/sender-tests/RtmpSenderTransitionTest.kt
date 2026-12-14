@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
 
 /** Runs the real RtmpSender with deterministic fake queue/packetizer/socket dependencies. */
 class RtmpSenderTransitionTest {
@@ -169,5 +170,39 @@ class RtmpSenderTransitionTest {
             sb.resumeVideo.countDown(); sb.resumeAudio.countDown()
             a.stopForTest(); b.stopForTest()
         }
+    }
+    @Test fun dequeuedOldFrameCannotUseReplacementPacketizer() = runBlocking {
+        val sender = RtmpSender(object : ConnectChecker { override fun onConnectionFailed(reason: String) { error(reason) } }, CommandsManager())
+        val socket = RtmpSocket(); sender.socket = socket
+        val dequeued = CountDownLatch(1); val resume = CountDownLatch(1)
+        sender.onDequeuedForTest = { frame ->
+            if (frame.type == MediaFrame.Type.VIDEO && frame.info.timestamp == 100L) {
+                dequeued.countDown(); check(resume.await(5, TimeUnit.SECONDS))
+            }
+        }
+        sender.enableVideoOwnership()
+        sender.setVideoInfo(ByteBuffer.wrap(byteArrayOf(1)), ByteBuffer.wrap(byteArrayOf(2)), null)
+        sender.deliveryStats.reset(); sender.startForTest()
+        try {
+            sender.enqueueVideo(ByteBuffer.wrap(byteArrayOf(3)), MediaFrame.Info(100))
+            assertTrue(dequeued.await(5, TimeUnit.SECONDS))
+            val batch = checkNotNull(VideoPublicationBatch.acquire(listOf(sender),
+                pause = { it.pauseVideoPublication() }, idle = { it.videoPublicationIdle() },
+                resume = { it.resumeVideoPublication() }, invalidate = { it.invalidatePausedVideoPublication() }))
+            assertTrue(batch.commit { true })
+            sender.setVideoInfo(ByteBuffer.wrap(byteArrayOf(4)), ByteBuffer.wrap(byteArrayOf(5)), null)
+            sender.enqueueVideo(ByteBuffer.wrap(byteArrayOf(6)), MediaFrame.Info(101))
+            sender.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(7)), MediaFrame.Info(102), MediaFrame.Type.AUDIO)
+            socket.resumeVideo.countDown(); socket.resumeAudio.countDown(); resume.countDown()
+            assertTrue(socket.audioWritten.await(5, TimeUnit.SECONDS))
+            // Only the new frame produced its sequence header and NAL packet.
+            assertTrue(socket.videoCount.get() == 2)
+        } finally { resume.countDown(); socket.resumeVideo.countDown(); socket.resumeAudio.countDown(); sender.stopForTest() }
+    }
+    @Test fun emptyDestinationGroupCannotCommitAReplacement() {
+        val batch = VideoPublicationBatch.acquire(emptyList<RtmpSender>(),
+            pause = { error("no destination") }, idle = { error("no destination") },
+            resume = { error("no destination") }, invalidate = { error("no destination") })
+        assertTrue(batch == null)
     }
 }

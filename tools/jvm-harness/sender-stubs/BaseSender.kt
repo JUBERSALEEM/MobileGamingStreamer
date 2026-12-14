@@ -14,6 +14,7 @@ abstract class BaseSender(protected val connectChecker: ConnectChecker, protecte
     private val queue = LinkedBlockingQueue<MediaFrame>(16)
     private var job: Job? = null
     val stopImpReturned = java.util.concurrent.CountDownLatch(1)
+    var onDequeuedForTest: ((MediaFrame) -> Unit)? = null
     abstract fun setVideoInfo(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?)
     abstract fun setAudioInfo(sampleRate: Int, isStereo: Boolean)
     protected abstract suspend fun onRun()
@@ -22,7 +23,9 @@ abstract class BaseSender(protected val connectChecker: ConnectChecker, protecte
         if (running) queue.offer(MediaFrame(buffer.duplicate(), info, type))
     }
     protected suspend fun consumeFrame(consumer: suspend (MediaFrame) -> Unit) {
-        consumer(runInterruptible(Dispatchers.IO) { queue.take() })
+        val frame = runInterruptible(Dispatchers.IO) { queue.take() }
+        onDequeuedForTest?.invoke(frame)
+        consumer(frame)
     }
     fun getCacheSize(): Int = 16
     fun startForTest() { running = true; job = scope.launch { onRun() } }
