@@ -1789,10 +1789,13 @@ internal class DualOutputEngine(
         outputClocks.clear()
         val continuousOutputs = HashSet<String>()
         val duePipelines = ArrayList<Pipeline>() // render-owner confined; never escapes a frame
+        val retirementChanges = RenderChangeGate<PipelineSet>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             captureCommands.runPending()
-            retireTerminalPipelinesOnRenderThread()
+            // Retirement depends on immutable lifecycle and topology, not on
+            // each video frame. Recheck immediately after either changes.
+            if (retirementChanges.take(state, pipelineTopologyVersion)) retireTerminalPipelinesOnRenderThread()
             if (!running.get()) break
             if (captureResetRequested) {
                 captureResetRequested = false
@@ -2142,8 +2145,9 @@ internal class DualOutputEngine(
 
     // The pipeline membership and immutable lifecycle snapshot rarely change;
     // do not rebuild an identical list on every captured/rendered frame.
-    // Both the version and cache are accessed only under frameLock.
-    private var pipelineTopologyVersion = 0L
+    // The cache is under frameLock; the volatile version also wakes the
+    // render-owner retirement scan when topology changes without a state change.
+    @Volatile private var pipelineTopologyVersion = 0L
     private val renderSnapshotCache = RenderSnapshotCache<PipelineSet, Pipeline>()
     private fun snapshot(): List<Pipeline> = synchronized(frameLock) {
         val lifecycleSnapshot = state

@@ -58,4 +58,16 @@ class RenderSnapshotCacheTest {
         state = state.onConnected("follower")
         assertEquals(listOf("owner", "independent"), snapshot())
     }
+    @Test fun retirementScanRunsOncePerLifecycleOrTopologyChange() {
+        val gate = RenderChangeGate<PipelineSet>()
+        val start = PipelineSet(listOf(PipelineLifecycle("a"))).startAll()
+        assertTrue(gate.take(start, 0))
+        repeat(100) { assertFalse(gate.take(start, 0)) }
+        assertTrue(gate.take(start, 1)) // new pipeline even if lifecycle is unchanged
+        assertFalse(gate.take(start, 1))
+        val terminal = start.fail("a", FailureReason.INTERNAL)
+        assertTrue(gate.take(terminal, 1))
+        assertFalse(gate.take(terminal, 1))
+        assertTrue(gate.take(terminal.copy(), 1))
+    }
 }

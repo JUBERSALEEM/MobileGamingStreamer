@@ -17,3 +17,16 @@ internal class RenderSnapshotCache<S : Any, P : Any> {
         return value
     }
 }
+
+/** Render-owner change detector. Identity matters even for equal lifecycle values:
+ * a new immutable lifecycle snapshot may represent a new owner episode. */
+internal class RenderChangeGate<S : Any> {
+    private var state: S? = null
+    private var version = Long.MIN_VALUE
+    fun take(current: S, topologyVersion: Long): Boolean {
+        if (state === current && version == topologyVersion) return false
+        state = current
+        version = topologyVersion
+        return true
+    }
+}
