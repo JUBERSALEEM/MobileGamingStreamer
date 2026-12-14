@@ -48,8 +48,8 @@ class RtmpSender(
 ): BaseSender(connectChecker, "RtmpSender") {
 
   val deliveryStats = DeliveryStats()
-  private var audioPacket: BasePacket = AacPacket()
-  private var videoPacket: BasePacket = H264Packet()
+  @Volatile private var audioPacket: BasePacket = AacPacket()
+  @Volatile private var videoPacket: BasePacket = H264Packet()
   @Volatile private var videoOwnershipEnabled = false
   private var hasVideoInfo = false
   private val videoOwnership = SenderVideoOwnership<BasePacket>()
@@ -57,13 +57,16 @@ class RtmpSender(
   // are mutable, so defer their reset until the consumer is actually finished.
   private val packetizerResetLock = Any()
   private var senderLoopActive = false
-  private var deferredReset: Boolean? = null
+  private data class PacketizerReset(val audio: BasePacket, val video: BasePacket, val clear: Boolean)
+  private var deferredReset: PacketizerReset? = null
 
   /** Enabled only by the direct pipeline, which guarantees unique monotonic video PTS. */
   @Synchronized fun enableVideoOwnership() {
-    if (!videoOwnershipEnabled) {
-      videoOwnershipEnabled = true
-      if (hasVideoInfo) videoOwnership.install(videoPacket)
+    synchronized(packetizerResetLock) {
+      if (!videoOwnershipEnabled) {
+        videoOwnershipEnabled = true
+        if (hasVideoInfo) videoOwnership.install(videoPacket)
+      }
     }
   }
 
@@ -101,17 +104,20 @@ class RtmpSender(
       VideoCodec.VP8 -> Vp8Packet()
       VideoCodec.VP9 -> Vp9Packet().apply { sendVideoInfo(sps) }
     }
-    videoPacket = nextPacket
-    hasVideoInfo = true
-    if (videoOwnershipEnabled) videoOwnership.install(nextPacket)
+    synchronized(packetizerResetLock) {
+      videoPacket = nextPacket
+      hasVideoInfo = true
+      if (videoOwnershipEnabled) videoOwnership.install(nextPacket)
+    }
   }
 
   override fun setAudioInfo(sampleRate: Int, isStereo: Boolean) {
-    audioPacket = when (commandsManager.audioCodec) {
+    val nextPacket = when (commandsManager.audioCodec) {
       AudioCodec.G711 -> G711Packet().apply { sendAudioInfo() }
       AudioCodec.AAC, AudioCodec.HE_AAC -> AacPacket().apply { sendAudioInfo(sampleRate, isStereo, commandsManager.audioCodec) }
       AudioCodec.OPUS -> OpusPacket().apply { sendAudioInfo(sampleRate, isStereo) }
     }
+    synchronized(packetizerResetLock) { audioPacket = nextPacket }
   }
 
   override suspend fun onRun() {
@@ -181,9 +187,9 @@ class RtmpSender(
     } finally {
       synchronized(packetizerResetLock) {
         senderLoopActive = false
-        deferredReset?.let { clear ->
-          audioPacket.reset(clear)
-          videoPacket.reset(clear)
+        deferredReset?.let { request ->
+          request.audio.reset(request.clear)
+          request.video.reset(request.clear)
           deferredReset = null
         }
       }
@@ -191,13 +197,15 @@ class RtmpSender(
   }
 
   override suspend fun stopImp(clear: Boolean) {
-    videoOwnership.invalidate()
     synchronized(packetizerResetLock) {
+      videoOwnership.invalidate()
+      val previous = deferredReset
+      val request = PacketizerReset(audioPacket, videoPacket, previous?.clear == true || clear)
       if (senderLoopActive) {
-        deferredReset = (deferredReset == true || clear)
+        deferredReset = request
       } else {
-        audioPacket.reset(clear)
-        videoPacket.reset(clear)
+        request.audio.reset(request.clear)
+        request.video.reset(request.clear)
       }
     }
   }

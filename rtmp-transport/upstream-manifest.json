@@ -242,7 +242,7 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
       "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
-      "localSha256": "2b973c4065a1ef7ff0fed114e28f41217a255b494266d250aa47f88f0302fb0a"
+      "localSha256": "14773522d2e5446e729f2ce3860cb2c9d55e36f6a7c21634d3209e9d412214d5"
     },
     {
       "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",

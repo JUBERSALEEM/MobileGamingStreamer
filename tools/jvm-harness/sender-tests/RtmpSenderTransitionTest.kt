@@ -102,8 +102,44 @@ class RtmpSenderTransitionTest {
             assertTrue(sender.stopImpReturned.await(5, TimeUnit.SECONDS))
             assertTrue(PacketResetProbe.videoResets.get() == videoResets)
             assertTrue(PacketResetProbe.audioResets.get() == audioResets)
+            sender.setVideoInfo(ByteBuffer.wrap(byteArrayOf(7)), ByteBuffer.wrap(byteArrayOf(8)), null)
+            val replacement = PacketResetProbe.lastCreatedVideo
+            socket.resumeVideo.countDown()
+            stop.await()
+            assertFalse(PacketResetProbe.resetVideoObjects.contains(replacement))
         } finally { socket.resumeVideo.countDown(); socket.resumeAudio.countDown(); stop.await() }
         assertTrue(PacketResetProbe.videoResets.get() == videoResets + 1)
         assertTrue(PacketResetProbe.audioResets.get() == audioResets + 1)
+    }
+    @Test fun blockedDestinationDoesNotHoldIndependentSenderOrItsAudio() = runBlocking {
+        fun sender() = RtmpSender(object : ConnectChecker { override fun onConnectionFailed(reason: String) { error(reason) } }, CommandsManager()).apply {
+            enableVideoOwnership()
+            setVideoInfo(ByteBuffer.wrap(byteArrayOf(1)), ByteBuffer.wrap(byteArrayOf(2)), null)
+            deliveryStats.reset(); startForTest()
+        }
+        val a = sender(); val b = sender()
+        val sa = RtmpSocket(); val sb = RtmpSocket(); a.socket = sa; b.socket = sb
+        try {
+            a.enqueueVideo(ByteBuffer.wrap(byteArrayOf(3)), MediaFrame.Info(100))
+            b.enqueueVideo(ByteBuffer.wrap(byteArrayOf(4)), MediaFrame.Info(100))
+            assertTrue(sa.videoEntered.await(5, TimeUnit.SECONDS))
+            assertTrue(sb.videoEntered.await(5, TimeUnit.SECONDS))
+            sb.resumeVideo.countDown()
+            assertTrue(sb.secondVideoWritten.await(5, TimeUnit.SECONDS))
+            b.sendMediaFrame(ByteBuffer.wrap(byteArrayOf(5)), MediaFrame.Info(101), MediaFrame.Type.AUDIO)
+            assertTrue(sb.audioEntered.await(5, TimeUnit.SECONDS))
+            sb.resumeAudio.countDown()
+            assertTrue(sb.audioWritten.await(5, TimeUnit.SECONDS))
+            assertTrue(a.pauseVideoPublication()); assertTrue(b.pauseVideoPublication())
+            assertFalse(a.videoPublicationIdle()); assertTrue(b.videoPublicationIdle())
+            // Failed group transition must resume every sender without touching audio.
+            a.resumeVideoPublication(); b.resumeVideoPublication()
+            sa.resumeVideo.countDown()
+            assertTrue(sa.secondVideoWritten.await(5, TimeUnit.SECONDS))
+        } finally {
+            sa.resumeVideo.countDown(); sa.resumeAudio.countDown()
+            sb.resumeVideo.countDown(); sb.resumeAudio.countDown()
+            a.stopForTest(); b.stopForTest()
+        }
     }
 }
