@@ -429,15 +429,17 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        val client = synchronized(transportLock) {
-            if (closed || suspended) return
-            activeClient
-        }
         // Each destination gets independent cursor/metadata state, not another sender's mutations.
         val frameInfo = MediaCodec.BufferInfo().apply {
             set(info.offset, info.size, info.presentationTimeUs, info.flags)
         }
-        client.sendAudio(buffer.duplicate(), frameInfo)
+        // RootEncoder copies to its bounded local queue here; it does not do socket I/O.
+        // Serialize that admission with supersede/release so an old client cannot
+        // receive audio after its transport generation has been retired.
+        synchronized(transportLock) {
+            if (closed || suspended) return
+            activeClient.sendAudio(buffer.duplicate(), frameInfo)
+        }
     }
 
     /**
