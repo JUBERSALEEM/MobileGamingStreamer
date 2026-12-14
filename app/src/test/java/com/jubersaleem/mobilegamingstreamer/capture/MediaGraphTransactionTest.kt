@@ -477,4 +477,56 @@ class MediaGraphTransactionTest {
         assertTrue(tx.hasUncertainRollback("group-a"))
     }
 
+    @Test fun rollbackRequiresFreshCompleteEvidenceAndMatchingOwnerFence() {
+        val tx = MediaGraphTransaction(sessionId = 10L)
+        val current = baseSpec(); val requested = current.copy(width = 1920, height = 1080)
+        val harness = FakeHarness(current, switchSuccess = false)
+        val failed = tx.execute(1_000, MediaGraphTransaction.Kind.VIDEO_PROFILE, current, requested,
+            directConstraints(), hooks = harness)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED, failed.state)
+        assertTrue(failed.rollbackLocallyRestored)
+        fun qualify(at: Long, start: Long, fence: MediaGraphTransaction.Fence?, spec: MediaGraphTransaction.Spec?,
+            destinations: Set<String>, codec: Boolean) = tx.requalifyRollback("group-a", at, start, fence, spec, destinations, codec)!!
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            qualify(3_000, 999, harness.fence, current, current.destinationIds, true).state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            qualify(3_000, 1_000, harness.fence.copy(groupGeneration = 2), current, current.destinationIds, true).state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            qualify(3_000, 1_000, harness.fence, current, setOf("yt"), true).state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            qualify(3_000, 1_000, harness.fence, current, current.destinationIds, false).state)
+        val restored = qualify(3_000, 1_000, harness.fence, current, current.destinationIds, true)
+        assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED, restored.state)
+        assertFalse(tx.hasUncertainRollback("group-a"))
+        assertEquals(MediaGraphTransaction.State.SWITCHED_AWAITING_DOWNSTREAM,
+            tx.execute(4_000, MediaGraphTransaction.Kind.VIDEO_PROFILE, current, requested,
+                directConstraints(), hooks = FakeHarness(current)).state)
+    }
+    @Test fun failedRollbackCannotBeQualifiedByLaterLocalReadback() {
+        val tx = MediaGraphTransaction(sessionId = 10L)
+        val current = baseSpec(); val requested = current.copy(width = 1920, height = 1080)
+        val harness = FakeHarness(current, switchSuccess = false, rollbackSuccess = false)
+        val failed = tx.execute(1_000, MediaGraphTransaction.Kind.VIDEO_PROFILE, current, requested,
+            directConstraints(), hooks = harness)
+        assertFalse(failed.rollbackLocallyRestored)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            tx.requalifyRollback("group-a", 4_000, 2_000, harness.fence, current,
+                current.destinationIds, true)!!.state)
+        assertTrue(tx.hasUncertainRollback("group-a"))
+    }
+    @Test fun reconnectRebasesRollbackFenceAndInvalidatesEarlierEvidence() {
+        val tx = MediaGraphTransaction(sessionId = 10L)
+        val current = baseSpec(); val requested = current.copy(width = 1920, height = 1080)
+        val harness = FakeHarness(current, switchSuccess = false)
+        tx.execute(1_000, MediaGraphTransaction.Kind.VIDEO_PROFILE, current, requested, directConstraints(), hooks = harness)
+        val newer = harness.fence.copy(memberGenerations = mapOf("yt" to 2L, "tw" to 1L))
+        val rebased = tx.rebaseRollbackFence("group-a", 2_000, newer, current)!!
+        assertEquals(newer, rebased.fence)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            tx.requalifyRollback("group-a", 3_000, 1_000, newer, current, current.destinationIds, true)!!.state)
+        assertEquals(MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+            tx.requalifyRollback("group-a", 3_000, 2_000, harness.fence, current, current.destinationIds, true)!!.state)
+        assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED,
+            tx.requalifyRollback("group-a", 3_000, 2_000, newer, current, current.destinationIds, true)!!.state)
+    }
 }

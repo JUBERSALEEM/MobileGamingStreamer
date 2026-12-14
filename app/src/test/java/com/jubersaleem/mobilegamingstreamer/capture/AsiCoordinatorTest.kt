@@ -517,4 +517,16 @@ class AsiCoordinatorTest {
         val heldByPowerSave = asi.updateGroups(190_000L, listOf(group("g1", proposed = 60, slots = 2, pressure = false, shared = false)), true)
         assertEquals(30, heldByPowerSave.groups.getValue("g1").commandedFps)
     }
+    @Test fun rollbackHoldClearsOnlyThroughExplicitRequalification() {
+        val asi = AsiCoordinator()
+        asi.observeMediaTransaction(100, 4, "g1", "SWITCHED_AWAITING_DOWNSTREAM")
+        asi.observeMediaTransaction(101, 4, "g1", "ROLLBACK_UNVERIFIED")
+        assertTrue(asi.isBitrateTargetUncertain("g1"))
+        asi.observeMediaTransaction(102, 4, "g1", "ROLLED_BACK_VERIFIED")
+        assertTrue(asi.isBitrateTargetUncertain("g1"))
+        assertEquals("ROLLBACK_UNVERIFIED", asi.snapshot().mediaTransactions.getValue("g1").state)
+        asi.observeMediaTransaction(103, 4, "g1", "ROLLED_BACK_VERIFIED", rollbackRequalified = true)
+        assertFalse(asi.isBitrateTargetUncertain("g1"))
+        assertEquals("ROLLED_BACK_VERIFIED", asi.snapshot().mediaTransactions.getValue("g1").state)
+    }
 }

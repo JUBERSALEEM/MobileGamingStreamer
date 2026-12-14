@@ -156,6 +156,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     // A failed callback can have changed codec state before throwing or returning
     // false. Never drive automatic decisions from the previous target afterwards.
     private val uncertainBitrateGroups = mutableSetOf<String>()
+    private val rollbackAddedBitrateUncertainty = mutableSetOf<String>()
     private var retired = false
     private var appliedWorkloadSequence = -1L
     private var appliedWorkloadGroups: Map<String, GroupPlan> = emptyMap()
@@ -442,6 +443,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val completedAt = completedRawAt.coerceAtLeast(validationAt)
         if (succeeded) {
             uncertainBitrateGroups.remove(group)
+            rollbackAddedBitrateUncertainty.remove(group)
             bitrateOutputEffect.applied(group, command.id, command.target, completedAt)
             if (!command.manual && command.previous > 0 && command.target < command.previous) {
                 recordIntervention(group, InterventionKind.BITRATE_STEP_DOWN, completedAt)
@@ -449,6 +451,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             prior = prior.copy(executedBitrates = prior.executedBitrates +
                 (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
         } else {
+            rollbackAddedBitrateUncertainty.remove(group)
             uncertainBitrateGroups.add(group)
             bitrateOutputEffect.failed(group)
             prior = prior.copy(executedBitrates = prior.executedBitrates - group)
@@ -1064,7 +1067,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         id: Long,
         groupId: String,
         state: String,
-        detail: String = ""
+        detail: String = "",
+        rollbackRequalified: Boolean = false
     ): Plan {
         require(now >= 0)
         if (retired || groupId.isBlank() || id <= 0L) return prior
@@ -1074,8 +1078,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             if (now < previous.updatedAtMs || id < previous.id) return prior
             // A rejected concurrent request must not displace the in-flight owner.
             if (id != previous.id && previous.state in pendingStates) return prior
-            // A terminal result is immutable: late callbacks cannot resurrect or re-commit it.
-            if (id == previous.id && previous.state !in pendingStates) return prior
+            // Only the transaction owner's explicit fresh-evidence path may
+            // advance an unverified rollback; late ordinary callbacks cannot.
+            if (id == previous.id && previous.state !in pendingStates &&
+                !(previous.state == "ROLLBACK_UNVERIFIED" && state == "ROLLED_BACK_VERIFIED" && rollbackRequalified)) return prior
             if (id == previous.id && state in pendingStates &&
                 pendingStates.indexOf(state) < pendingStates.indexOf(previous.state)) return prior
         }
@@ -1092,11 +1098,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 recordIntervention(groupId, InterventionKind.PROFILE_STEP_DOWN, now)
             }
             "ROLLBACK_UNVERIFIED" -> {
+                if (groupId !in uncertainBitrateGroups) rollbackAddedBitrateUncertainty.add(groupId)
                 uncertainBitrateGroups.add(groupId)
                 val group = appliedWorkloadGroups[groupId] ?: prior.groups[groupId]
                 if (group != null) {
                     uncertainWorkload[groupId] = WorkloadCeiling(group.commandedFps, group.commandedSlots)
                 }
+            }
+            "ROLLED_BACK_VERIFIED" -> {
+                if (rollbackAddedBitrateUncertainty.remove(groupId)) uncertainBitrateGroups.remove(groupId)
             }
         }
         evaluateInterventions(now)
@@ -1281,7 +1291,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // late output cannot be attributed to that old command or a new codec.
         removed.forEach { id ->
             issue(id, now, null, 0, shared = id == "shared", manual = false)
-            if (id in prior.executedBitrates || id in uncertainBitrateGroups) uncertainBitrateGroups.add(id)
+            if (id in prior.executedBitrates || id in uncertainBitrateGroups) {
+                rollbackAddedBitrateUncertainty.remove(id)
+                uncertainBitrateGroups.add(id)
+            }
             // The old command can no longer acquire attributable output. Keep
             // its target uncertain, but discard its effect accumulator so it
             // cannot deadlock a separately safety-gated manual resubmission.

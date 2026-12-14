@@ -584,20 +584,51 @@ internal class DualOutputEngine(
         }
     }
     private val transactionSocketEpochs = ConcurrentHashMap<Long, Long>()
+    private val rollbackQualificationEpochs = ConcurrentHashMap<Long, Long>()
     private fun observeMediaGraphTransactions(nowMs: Long) {
-        val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
-        transactionSocketEpochs.keys.retainAll(activeTx.values.map { it.transactionId }.toSet())
+        val activeTx = mediaGraphTransactions.snapshot().filterValues {
+            !it.isTerminal || it.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
+        }
+        val activeIds = activeTx.values.map { it.transactionId }.toSet()
+        transactionSocketEpochs.keys.retainAll(activeIds)
+        rollbackQualificationEpochs.keys.retainAll(activeIds)
         if (activeTx.isEmpty()) return
         val nowSocket = System.nanoTime() / 1_000_000L
-        val snap = asi.snapshot()
         for ((groupId, record) in activeTx) {
-            val switchedAt = record.switchedAtMs ?: continue
+            val rollback = record.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
+            if (rollback && !record.rollbackLocallyRestored) continue
+            val expectedEncoderGen = outputs[groupId]?.currentEncoderGeneration() ?: continue
+            if (rollback && expectedEncoderGen != record.fence.groupGeneration) continue
+            val members = groupFor(groupId)
+            val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
+            val generations = nonTerminal.mapNotNull { memberId ->
+                outputs[memberId]?.let { memberId to it.currentGeneration() }
+            }.toMap()
+            val liveFence = MediaGraphTransaction.Fence(asi.sessionId, expectedEncoderGen,
+                captureGeneration.get(), generations)
+            val liveSpec = if (rollback) outputs[groupId]?.activeSpec(nonTerminal, audioBitrate, pcmIngress.currentGeneration()) else null
+            if (rollback && liveFence != record.fence) {
+                val rebased = mediaGraphTransactions.rebaseRollbackFence(groupId, nowMs, liveFence, liveSpec)
+                if (rebased != null && rebased.fence != record.fence) {
+                    rollbackQualificationEpochs.remove(record.transactionId)
+                    transactionSocketEpochs.remove(record.transactionId)
+                }
+                continue
+            }
+            val targetSpec = if (rollback) record.currentSpec else record.requestedSpec
+            val switchedAt = if (rollback) rollbackQualificationEpochs.getOrPut(record.transactionId) {
+                // A rollback uses the same transaction id as its candidate;
+                // never reuse the candidate's earlier socket evidence epoch.
+                transactionSocketEpochs.remove(record.transactionId)
+                // Start new local cadence/bitrate windows; a setter or local
+                // configuration value alone is never restoration evidence.
+                asi.onProfileSwitched(nowMs, groupId, targetSpec.fps, targetSpec.bitrateBps, record.fence.groupGeneration)
+                nowMs
+            } else record.switchedAtMs ?: continue
+            val snap = asi.snapshot()
             // Both lineage timestamps use nanoTime's socket clock, which must
             // not be compared to elapsedRealtime across device suspend.
             val socketEpoch = transactionSocketEpochs.getOrPut(record.transactionId) { nowSocket }
-            val expectedEncoderGen = outputs[groupId]?.currentEncoderGeneration() ?: continue
-            val members = groupFor(groupId)
-            val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
             val verified = nonTerminal.filter { memberId ->
                 val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowSocket, includeRates = false)
                 val match = obs?.second
@@ -611,17 +642,33 @@ internal class DualOutputEngine(
                 it.encoderGeneration == expectedEncoderGen && it.startMs >= switchedAt && it.frames > 0
             } == true
             val formatVerified = outputs[groupId]?.hasVerifiedVideoFormat(expectedEncoderGen,
-                record.requestedSpec.width, record.requestedSpec.height) == true
+                targetSpec.width, targetSpec.height) == true
             val fpsEffect = snap.fpsOutputEffects[groupId]
             val codecConsistent = ProfileOutputQualification.isConsistent(
-                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, expectedEncoderGen,
+                nowMs, if (rollback) switchedAt else record.startedAtMs, targetSpec.bitrateBps, expectedEncoderGen,
                 postSwitchWindow, formatVerified, effect) && ProfileOutputQualification.fpsConsistent(
-                nowMs, record.startedAtMs, record.requestedSpec.fps, expectedEncoderGen, fpsEffect)
+                nowMs, if (rollback) switchedAt else record.startedAtMs, targetSpec.fps, expectedEncoderGen, fpsEffect)
             val codecContradicted = ProfileOutputQualification.isContradicted(
-                nowMs, record.startedAtMs, record.requestedSpec.bitrateBps, expectedEncoderGen, effect) ||
+                nowMs, if (rollback) switchedAt else record.startedAtMs, targetSpec.bitrateBps, expectedEncoderGen, effect) ||
                 ProfileOutputQualification.fpsContradicted(
-                    nowMs, record.startedAtMs, record.requestedSpec.fps, expectedEncoderGen, fpsEffect)
-            val updated = mediaGraphTransactions.observeDownstream(
+                    nowMs, if (rollback) switchedAt else record.startedAtMs, targetSpec.fps, expectedEncoderGen, fpsEffect)
+            val updated = if (rollback) {
+                // Recheck owner and every transport after collecting lineage;
+                // observations from a concurrent reconnect must not be merged.
+                val confirmedMembers = groupFor(groupId).filter {
+                    state.byId(it.id)?.state?.isTerminal != true
+                }.map { it.id }.toSet()
+                val confirmedGenerations = confirmedMembers.mapNotNull { memberId ->
+                    outputs[memberId]?.let { memberId to it.currentGeneration() }
+                }.toMap()
+                val confirmedFence = MediaGraphTransaction.Fence(asi.sessionId,
+                    outputs[groupId]?.currentEncoderGeneration() ?: continue,
+                    captureGeneration.get(), confirmedGenerations)
+                val confirmedSpec = outputs[groupId]?.activeSpec(confirmedMembers, audioBitrate, pcmIngress.currentGeneration())
+                if (confirmedFence != liveFence || confirmedSpec != liveSpec) continue
+                mediaGraphTransactions.requalifyRollback(groupId, nowMs, switchedAt, confirmedFence, confirmedSpec,
+                    verified, codecConsistent && !codecContradicted)
+            } else mediaGraphTransactions.observeDownstream(
                 groupId = groupId,
                 nowMs = nowMs,
                 nonTerminalDestinations = nonTerminal,
@@ -630,7 +677,9 @@ internal class DualOutputEngine(
                 codecContradicted = codecContradicted
             )
             if (updated != null && updated.state != record.state) {
-                asi.observeMediaTransaction(nowMs, updated.transactionId, updated.groupId, updated.state.name, updated.reason)
+                val eventAt = maxOf(nowMs, asi.snapshot().mediaTransactions[updated.groupId]?.updatedAtMs ?: nowMs)
+                asi.observeMediaTransaction(eventAt, updated.transactionId, updated.groupId, updated.state.name, updated.reason,
+                    rollbackRequalified = rollback && updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)
             }
         }
     }
@@ -1607,7 +1656,8 @@ internal class DualOutputEngine(
             if (before == null || !before.isActive) return
             val target = outputs[id]
             if (expectedReconnect != null && (before != PipelineState.RECONNECTING ||
-                    target !== expectedReconnect.first || target.currentGeneration() != expectedReconnect.second)) return
+                    target == null || target !== expectedReconnect.first ||
+                    target.currentGeneration() != expectedReconnect.second)) return
             val old = target?.supersedeTransport()
             cancelTimerLocked(id)
             state = state.fail(id, reason)

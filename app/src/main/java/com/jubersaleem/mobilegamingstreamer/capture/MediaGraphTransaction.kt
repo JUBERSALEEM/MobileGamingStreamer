@@ -100,6 +100,8 @@ internal class MediaGraphTransaction(
         val requestedSpec: Spec,
         val appliedReadback: Spec? = null,
         val restoredReadback: Spec? = null,
+        /** Restoration command and ownership checks succeeded; not downstream proof. */
+        val rollbackLocallyRestored: Boolean = false,
         val state: State,
         val reason: String,
         val startedAtMs: Long,
@@ -430,6 +432,7 @@ internal class MediaGraphTransaction(
                     requestedSpec = requested,
                     appliedReadback = appliedSpec,
                     restoredReadback = restoredSpec,
+                    rollbackLocallyRestored = localRestored,
                     state = State.ROLLBACK_UNVERIFIED,
                     reason = if (localRestored) {
                         "Candidate switch or applied readback failed; prior configuration read back locally, downstream restoration unverified"
@@ -538,8 +541,12 @@ internal class MediaGraphTransaction(
                 false
             }
             val restoredSpec = try { entry.hooks.readbackRestored() } catch (_: Throwable) { null }
+            val restoreFence = try { entry.hooks.currentFence() } catch (_: Throwable) { null }
             entry.cleanupCandidateOnce()
-            val localRestored = rolledBack && restoredSpec == currentRecord.currentSpec
+            val localRestored = rolledBack && restoredSpec == currentRecord.currentSpec &&
+                restoreFence != null && restoreFence.sessionId == sessionId && restoreFence.groupGeneration > 0L &&
+                restoreFence.captureGeneration > 0L && restoreFence.memberGenerations.keys == currentRecord.currentSpec.destinationIds &&
+                restoreFence.memberGenerations.values.all { it > 0L }
             val cause = when {
                 fenceChanged -> "Owner, capture or destination generation changed before verification"
                 codecContradicted -> "Post-switch codec output contradicted target"
@@ -547,6 +554,8 @@ internal class MediaGraphTransaction(
             }
             val finished = currentRecord.copy(
                 restoredReadback = restoredSpec,
+                rollbackLocallyRestored = localRestored,
+                fence = restoreFence ?: currentRecord.fence,
                 state = State.ROLLBACK_UNVERIFIED,
                 reason = if (localRestored) "$cause; prior configuration read back locally, downstream restoration unverified"
                 else "$cause; prior configuration restoration could not be verified",
@@ -565,6 +574,47 @@ internal class MediaGraphTransaction(
         entry.record = updated
         latestByGroup[groupId] = updated
         return updated
+    }
+
+    /** A reconnect or capture reattachment can change lineage after restoration.
+     * Rebase only the transport/capture fence, never the codec generation or
+     * selected membership. All previous evidence must then be discarded. */
+    @Synchronized
+    fun rebaseRollbackFence(groupId: String, nowMs: Long, liveFence: Fence?, liveSpec: Spec?): Record? {
+        val record = latestByGroup[groupId] ?: return null
+        if (retired || record.state != State.ROLLBACK_UNVERIFIED || !record.rollbackLocallyRestored ||
+            liveSpec != record.currentSpec || liveFence == null || liveFence.sessionId != sessionId ||
+            liveFence.groupGeneration != record.fence.groupGeneration || liveFence.captureGeneration <= 0L ||
+            liveFence.memberGenerations.keys != record.currentSpec.destinationIds ||
+            liveFence.memberGenerations.values.any { it <= 0L } ||
+            nowMs < (record.completedAtMs ?: return record)) return record
+        if (liveFence == record.fence) return record
+        val rebased = record.copy(fence = liveFence, completedAtMs = nowMs, verifiedDestinations = emptySet(),
+            reason = "Restoration ownership changed; fresh codec and destination lineage must be requalified")
+        recordOutcome(rebased)
+        return rebased
+    }
+
+    /** A prior rollback remains blocked until fresh local codec output and every
+     * selected destination's video and required audio lineage are observed in
+     * the same ownership fence. This is not receiver playback verification. */
+    @Synchronized
+    fun requalifyRollback(groupId: String, nowMs: Long, evidenceStartedAtMs: Long,
+        liveFence: Fence?, liveSpec: Spec?, freshDestinations: Set<String>, codecConsistent: Boolean): Record? {
+        val record = latestByGroup[groupId] ?: return null
+        if (retired || record.state != State.ROLLBACK_UNVERIFIED || !record.rollbackLocallyRestored ||
+            record.restoredReadback != record.currentSpec || liveSpec != record.currentSpec ||
+            liveFence == null || liveFence != record.fence || liveFence.sessionId != sessionId ||
+            liveFence.memberGenerations.keys != record.currentSpec.destinationIds ||
+            record.currentSpec.destinationIds.isEmpty() || freshDestinations != record.currentSpec.destinationIds ||
+            !codecConsistent || evidenceStartedAtMs < (record.completedAtMs ?: return record) ||
+            nowMs < evidenceStartedAtMs) return record
+        val qualified = record.copy(state = State.ROLLED_BACK_VERIFIED,
+            reason = "Restored codec output and all destination video/required audio lineage requalified locally; receiver playback remains unverified",
+            completedAtMs = nowMs, verifiedDestinations = freshDestinations,
+            requiredDestinations = record.currentSpec.destinationIds)
+        recordOutcome(qualified)
+        return qualified
     }
 
     companion object {
