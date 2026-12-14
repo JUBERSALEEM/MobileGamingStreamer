@@ -14,6 +14,15 @@ def function(text, signature, next_signature):
 
 
 class MultistreamHardening(unittest.TestCase):
+    def test_codec_handoff_and_retirement_share_barrier_and_cancelled_restore_releases(self):
+        switch = function(ENGINE, "override fun switchToCandidate(candidate:", "override fun readbackApplied()")
+        rollback = function(ENGINE, "override fun rollbackToPrior(prior:", "override fun readbackRestored()")
+        release = function(PIPELINE, "    fun release() {", "    companion object {")
+        self.assertIn("output.withCodecReplacement", switch)
+        self.assertIn("output.withCodecReplacement", rollback)
+        self.assertIn("codecRetirementBarrier.withRetirement", release)
+        self.assertIn("if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)", rollback)
+
     def test_audio_fanout_uses_selected_destinations_and_independent_cursor(self):
         callback = function(ENGINE, "override fun getAudioData(", "override fun onAudioFormat")
         self.assertIn("AudioDestinationFanout.deliver(inputs,", callback)

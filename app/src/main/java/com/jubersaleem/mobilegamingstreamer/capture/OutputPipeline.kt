@@ -107,6 +107,12 @@ class OutputPipeline(
     @Volatile private var activeEncoderName: String = encoderName
     @Volatile private var encoderGeneration: Long = 1L
 
+    private val codecRetirementBarrier = CodecRetirementBarrier()
+
+    /** Covers codec transfer AND presentation-owner transfer as one operation. */
+    internal fun <T> withCodecReplacement(action: () -> T): T =
+        codecRetirementBarrier.withReplacement(action)
+
     internal data class PreparedCodecCandidate(
         val codec: MediaCodec,
         val surface: Surface,
@@ -823,7 +829,10 @@ class OutputPipeline(
         }
         awaitWorkerExit(priorDrain)
         synchronized(codecControlLock) {
-            if (!running.get() || closed || codec !== candidate.codec) return null
+            // A destination may retire while its shared codec is changing, but
+            // that does not undo ownership already transferred to candidate.
+            // Whole-codec retirement is serialized by codecRetirementBarrier.
+            check(running.get() && codec === candidate.codec)
             lineage().advanceEncoderGeneration(nextGen)
             drainThread = Thread({ drain(candidate.codec, nextGen) }, "MGS-pipeline-$id-$nextGen").apply {
                 isDaemon = true
@@ -1139,6 +1148,7 @@ class OutputPipeline(
         }
         check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
         releaseCompletion.runOnce {
+          codecRetirementBarrier.withRetirement {
             synchronized(transportLock) {
                 closed = true
                 generation += 1
@@ -1165,6 +1175,7 @@ class OutputPipeline(
             steps.attempt { releaseDestination() }
             steps.finish()
             Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+          }
         }.join()
     }
 

@@ -117,4 +117,37 @@ class ResourceCompletionTest {
         assertEquals(CaptureOwner.BROADCAST, gate.holder())
         assertNull(gate.acquire(CaptureOwner.DESIGNER))
     }
+    @Test fun retirementCannotReleaseAdoptedCodecDuringProducerHandoff() {
+        val barrier = CodecRetirementBarrier()
+        val adopted = CountDownLatch(1); val finishHandoff = CountDownLatch(1)
+        val retiring = CountDownLatch(1); val retired = CountDownLatch(1)
+        val order = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val replacement = Thread {
+            barrier.withReplacement {
+                order.add("adopt-codec"); adopted.countDown()
+                check(finishHandoff.await(5, TimeUnit.SECONDS))
+                order.add("transfer-presentation")
+            }
+        }
+        val retirement = Thread {
+            check(adopted.await(5, TimeUnit.SECONDS)); retiring.countDown()
+            barrier.withRetirement { order.add("release-codec"); retired.countDown() }
+        }
+        replacement.start(); retirement.start()
+        try {
+            assertTrue(retiring.await(5, TimeUnit.SECONDS))
+            assertFalse(retired.await(100, TimeUnit.MILLISECONDS))
+        } finally { finishHandoff.countDown(); replacement.join(5000); retirement.join(5000) }
+        assertFalse(replacement.isAlive); assertFalse(retirement.isAlive)
+        assertEquals(listOf("adopt-codec", "transfer-presentation", "release-codec"), order.toList())
+    }
+
+    @Test fun failedHandoffReleasesBarrierForRetirement() {
+        val barrier = CodecRetirementBarrier()
+        try { barrier.withReplacement { throw IllegalStateException("handoff failed") } }
+        catch (_: IllegalStateException) { }
+        var retired = false
+        barrier.withRetirement { retired = true }
+        assertTrue(retired)
+    }
 }

@@ -425,12 +425,12 @@ internal class DualOutputEngine(
 
                 override fun switchToCandidate(candidate: VideoProfileSwitchState, requested: MediaGraphTransaction.Spec): Boolean {
                     if (output == null || pipeline == null) return false
-                    return runOnRenderOwner {
-                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) return@runOnRenderOwner false
+                    return runOnRenderOwner { output.withCodecReplacement {
+                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) return@withCodecReplacement false
                         val windowSurface = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, candidate.codecCandidate.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
-                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@runOnRenderOwner false
+                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@withCodecReplacement false
                         val newPresentation = try {
                             IsolatedEncoderSurface(
                                 eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface,
@@ -445,14 +445,14 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
                         val previousCodec = output.switchToCandidateCodec(candidate.codecCandidate)
                         if (previousCodec == null) {
                             output.requestKeyframe()
                             newPresentation.retireProducer()
                             newPresentation.awaitCompletion()
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
                         val oldPresentation = synchronized(frameLock) {
                             val old = pipeline.presentation
@@ -478,7 +478,7 @@ internal class DualOutputEngine(
                         output.releaseCandidateCodec(previousCodec)
                         oldPresentation.awaitCompletion()
                         true
-                    }
+                    } }
                 }
 
                 override fun readbackApplied(): MediaGraphTransaction.Spec? {
@@ -497,17 +497,16 @@ internal class DualOutputEngine(
                         output.releaseCandidateCodec(restoreCodec)
                         return false
                     }
-                    return try { runOnRenderOwner {
+                    var restoreAdopted = false
+                    return try { runOnRenderOwner { output.withCodecReplacement {
                         if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
-                            output.releaseCandidateCodec(restoreCodec)
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
                         val restoreWindow = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, restoreCodec.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
                         if (restoreWindow == null || restoreWindow == EGL14.EGL_NO_SURFACE) {
-                            output.releaseCandidateCodec(restoreCodec)
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
                         val restorePresentation = try {
                             IsolatedEncoderSurface(
@@ -523,17 +522,16 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            output.releaseCandidateCodec(restoreCodec)
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
                         val failedCodec = output.switchToCandidateCodec(restoreCodec)
                         if (failedCodec == null) {
                             output.requestKeyframe()
                             restorePresentation.retireProducer()
-                            output.releaseCandidateCodec(restoreCodec)
                             restorePresentation.awaitCompletion()
-                            return@runOnRenderOwner false
+                            return@withCodecReplacement false
                         }
+                        restoreAdopted = true
                         val failedPresentation = synchronized(frameLock) {
                             val failed = pipeline.presentation
                             pipeline.presentation = restorePresentation
@@ -561,7 +559,12 @@ internal class DualOutputEngine(
                         output.releaseCandidateCodec(failedCodec)
                         failedPresentation.awaitCompletion()
                         true
-                    } } finally { output.cancelVideoPublicationTransition() }
+                    } } } finally {
+                        output.cancelVideoPublicationTransition()
+                        // A queued render command can be cancelled before it ever
+                        // runs. The caller still owns its prepared codec then.
+                        if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)
+                    }
                 }
 
                 override fun readbackRestored(): MediaGraphTransaction.Spec? {
