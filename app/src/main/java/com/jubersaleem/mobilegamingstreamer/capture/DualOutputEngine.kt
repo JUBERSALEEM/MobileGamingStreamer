@@ -2795,6 +2795,17 @@ internal class DualOutputEngine(
             }
         }
 
+        // Quarantine gate: a retirement that failed its safety gates must never
+        // destroy shared EGL. Its resources are retained by the coordinator; the
+        // shutdown must keep the display/context alive and remain unfinished.
+        val quarantined = retirementCoordinator.quarantined()
+        if (quarantined.isNotEmpty()) {
+            val summary = quarantined.joinToString("; ") { "${it.label}#${it.generation}: ${it.reason.javaClass.simpleName}" }
+            Log.w(TAG, "EGL teardown withheld: quarantined retirement(s) remain: $summary")
+            retirementSteps.attempt { throw IllegalStateException("Quarantined retirement(s) remain: $summary") }
+            eglSafeToDestroy = false
+        }
+
         if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglSafeToDestroy) {
             try {
                 EGL14.eglMakeCurrent(

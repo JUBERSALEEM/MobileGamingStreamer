@@ -25,15 +25,23 @@ import java.util.concurrent.atomic.AtomicInteger
  *    up front or defers; joining the future is done by the render-owning caller
  *    at teardown (shutdown), never on the render loop.
  *
- * Cleanup order, enforced inside the coordinator worker:
- *  1. Await the drain worker (join only; the drain may be blocked on codec/socket).
- *  2. Await the presenter worker (= its own EGL owner thread finishing and
- *     proving its cleanup), covering codec window/textures/EGL resources.
- *  3. Call the caller's cleanup body, which is allowed to stop/release the
- *     codec and the input surface and to release the shared destination —
- *     never before both workers have proved completion.
+ * Safety gates and cleanup order, enforced inside the coordinator worker:
+ *  1. DRAIN GATE — await the drain worker (join only; the drain may be blocked
+ *     on codec/socket). The drain must be positively confirmed exited BEFORE any
+ *     codec/surface/destination release may run.
+ *  2. PRESENTER GATE — await the presenter worker (= its own EGL owner thread
+ *     finishing and proving its cleanup). The presenter must positively confirm
+ *     its completion before any codec/surface/destination release may run.
+ *  3. ONLY IF both gates pass — call the caller's cleanup body, allowed to stop
+ *     the codec and the input surface and to release the shared destination.
+ *     Best-effort; recorded failures are surfaced, never silently ignored.
  *  4. Only then does the reservation's slot release and the outstanding
  *     bookkeeping drop.
+ *
+ * If either gate fails (or a worker cannot start), NO cleanup executes. The
+ * generation is quarantined: its resources are retained, the future completes
+ * exceptionally preserving the original failure, and the quarantine is tracked
+ * for shutdown tracking. Quarantines are never silently dropped.
  *
  * Failures leave completion exceptional and the resources retained — it is
  * never reported as success.
@@ -48,6 +56,9 @@ internal class RetirementCoordinator(
     companion object {
         const val DEFAULT_CAPACITY = 4
     }
+
+    /** A retirement that failed its safety gates — resources retained, completion unproven. */
+    data class QuarantineRecord(val label: String, val generation: Long, val reason: Throwable)
 
     /** Everything owned by a retired generation; ownership transfers ONLY via retire(). */
     data class RetiredEncoder(
@@ -97,6 +108,7 @@ internal class RetirementCoordinator(
     private var closed = false
     private val pending = ArrayDeque<Pair<RetiredEncoder, CompletableFuture<Unit>>>()
     private val outstanding = mutableListOf<CompletableFuture<Unit>>()
+    private val quarantined = mutableListOf<QuarantineRecord>()
 
     /** True when the next detachment could be admitted. */
     fun canAdmit(): Boolean = synchronized(lock) { !closed && held + inFlight < capacity }
@@ -184,6 +196,12 @@ internal class RetirementCoordinator(
     /** How many emergency obligations are waiting for an admitted slot. */
     fun deferredCount(): Int = synchronized(lock) { pending.size }
 
+    /** How many retirements failed their safety gates; shutdown must not destroy shared EGL while this is non-empty. */
+    fun quarantineCount(): Int = synchronized(lock) { quarantined.size }
+
+    /** Snapshot of the quarantined obligations; shutdown diagnostics report every one of them. */
+    fun quarantined(): List<QuarantineRecord> = synchronized(lock) { quarantined.toList() }
+
     private fun admitPendingLocked() {
         while (pending.isNotEmpty() && held + inFlight < capacity) {
             val (spec, future) = pending.removeFirst()
@@ -199,6 +217,7 @@ internal class RetirementCoordinator(
             synchronized(lock) {
                 inFlight = (inFlight - 1).coerceAtLeast(0)
                 outstanding.remove(future)
+                if (f != null) quarantined.add(QuarantineRecord(spec.label, spec.generation, f))
                 admitPendingLocked()
             }
             if (f == null) future.complete(Unit) else future.completeExceptionally(f)
@@ -206,17 +225,20 @@ internal class RetirementCoordinator(
         val run = Runnable {
             var fault: Throwable? = null
             try {
-                val steps = CleanupSteps()
-                // Order: drain exit -> presenter finish -> codec/surface/destination cleanup.
-                if (spec.drainThread != null) steps.attempt { awaitWorkerExit(spec.drainThread) }
-                if (spec.presenter != null) steps.attempt { spec.presenter.awaitCompletion() }
-                steps.attempt { spec.cleanup(steps) }
-                steps.finish()
+                // SAFETY GATES — worker completion must be positively confirmed
+                // before any codec/surface/destination release may run.
+                if (spec.drainThread != null) awaitWorkerExit(spec.drainThread)
+                if (spec.presenter != null) spec.presenter.awaitCompletion()
             } catch (error: Throwable) {
                 fault = error
-            } finally {
-                finish(fault)
             }
+            if (fault == null) {
+                // Gates passed: best-effort cleanup, never bypassing the gates.
+                val steps = CleanupSteps()
+                steps.attempt { spec.cleanup(steps) }
+                try { steps.finish() } catch (error: Throwable) { fault = error }
+            }
+            finish(fault)
         }
         try {
             workerFactory(run).start()

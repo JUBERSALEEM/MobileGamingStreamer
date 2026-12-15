@@ -312,5 +312,186 @@ class RetirementCoordinatorTest {
         assertTrue(coordinator.reserve() != null)
     }
 
+    @Test fun hungDrainBlocksAllReleasesAndPresenterAwait() {
+        // The drain is still alive: every gate (presenter, resources) must wait.
+        val drainRelease = CountDownLatch(1)
+        val drain = Thread { drainRelease.await() }.apply { isDaemon = true; start() }
+        val presenterSpy = AtomicInteger(0)
+        val codecStop = AtomicInteger(0); val surfaceRelease = AtomicInteger(0); val destRelease = AtomicInteger(0)
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { presenterSpy.incrementAndGet() }
+        }
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-hung-drain", 1L,
+            drainThread = drain, presenter = presenter,
+            cleanup = { steps ->
+                steps.attempt { codecStop.incrementAndGet() }
+                steps.attempt { surfaceRelease.incrementAndGet() }
+                steps.attempt { destRelease.incrementAndGet() }
+            }))
+        // While the drain is alive: future is still pending, nothing has run.
+        assertFalse(future.isDone)
+        Thread.sleep(100)
+        assertEquals(0, presenterSpy.get())
+        assertEquals(0, codecStop.get())
+        assertEquals(0, surfaceRelease.get())
+        assertEquals(0, destRelease.get())
+        // Shutdown tracking: outstanding holds the obligation; quarantine empty — it is not proven, not failed.
+        assertTrue(coordinator.outstandingFutures().contains(future))
+        assertEquals(0, coordinator.quarantineCount())
+        // Let the drain exit: gates pass, cleanup runs.
+        drainRelease.countDown()
+        future.get(5, TimeUnit.SECONDS)
+        assertTrue(future.isDone)
+        assertEquals(1, codecStop.get())
+        assertEquals(1, surfaceRelease.get())
+        assertEquals(1, destRelease.get())
+        assertEquals(1, presenterSpy.get())
+    }
+
+    @Test fun presenterGateFailurePreventsAllReleasesAndQuarantines() {
+        val ready = CountDownLatch(1); val release = CountDownLatch(1)
+        val drain = Thread { ready.countDown(); release.await() }.apply { isDaemon = true; start() }
+        assertTrue(ready.await(3, TimeUnit.SECONDS))
+        val codecStop = AtomicInteger(0); val surfaceRelease = AtomicInteger(0); val destRelease = AtomicInteger(0)
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { error("EGL worker exited without proving native cleanup") }
+        }
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-presenter-fail", 7L,
+            drainThread = drain, presenter = presenter,
+            cleanup = { steps ->
+                steps.attempt { codecStop.incrementAndGet() }
+                steps.attempt { surfaceRelease.incrementAndGet() }
+                steps.attempt { destRelease.incrementAndGet() }
+            }))
+        release.countDown()
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        // NOT marked successful, NOT released, quarantined and preserved.
+        assertEquals(0, codecStop.get())
+        assertEquals(0, surfaceRelease.get())
+        assertEquals(0, destRelease.get())
+        assertTrue(future.isCompletedExceptionally)
+        assertEquals(1, coordinator.quarantineCount())
+        val record = coordinator.quarantined().single()
+        assertEquals("gen-presenter-fail", record.label)
+        assertEquals(7L, record.generation)
+        assertTrue(record.reason.message?.contains("EGL worker exited") == true)
+        assertEquals(0, coordinator.reservedSlots())
+        assertFalse(coordinator.outstandingFutures().contains(future))
+    }
+
+    @Test fun successfulDrainAndPresenterRunCleanupInOrder() {
+        val drainRelease = CountDownLatch(1)
+        val drain = Thread { drainRelease.await() }.apply { isDaemon = true; start() }
+        val order = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { order.add("presenter-await"); order.add("presenter-done") }
+        }
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-clean", 3L,
+            drainThread = drain, presenter = presenter,
+            cleanup = { steps ->
+                steps.attempt { order.add("codec-stop") }
+                steps.attempt { order.add("surface-release") }
+                steps.attempt { order.add("destination-release") }
+            }))
+        // Nothing may happen while the drain is still alive.
+        assertFalse(future.isDone)
+        drainRelease.countDown()
+        future.get(5, TimeUnit.SECONDS)
+        assertFalse(future.isCompletedExceptionally)
+        assertEquals(listOf("presenter-await", "presenter-done", "codec-stop", "surface-release", "destination-release"), order.toList())
+        assertEquals(0, coordinator.quarantineCount())
+    }
+
+    @Test fun quarantineDoesNotBlockUnrelatedObligations() {
+        val ordering = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val failingPresenter = object : RetireablePresenter {
+            override fun awaitCompletion() { error("worker failed") }
+        }
+        val healthyPresenter = object : RetireablePresenter {
+            override fun awaitCompletion() { ordering.add("healthy-presenter-done") }
+        }
+        val coordinator = RetirementCoordinator(capacity = 2)
+        val failed = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-bad", 1L,
+            drainThread = null, presenter = failingPresenter,
+            cleanup = { steps -> steps.attempt { ordering.add("bad-cleanup-must-not-run") } }))
+        val healthy = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-good", 2L,
+            drainThread = null, presenter = healthyPresenter,
+            cleanup = { steps -> steps.attempt { ordering.add("good-cleanup") } }))
+        try { failed.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        healthy.get(5, TimeUnit.SECONDS)
+        // The unrelated obligation completes normally and the bad one left no residue.
+        assertTrue(healthy.isDone)
+        assertFalse(healthy.isCompletedExceptionally)
+        assertFalse(ordering.contains("bad-cleanup-must-not-run"))
+        assertEquals(1, ordering.count { it == "good-cleanup" })
+        assertEquals(1, ordering.count { it == "healthy-presenter-done" })
+        assertEquals(1, coordinator.quarantineCount())
+        assertTrue(coordinator.quarantined().single().label == "gen-bad")
+        assertEquals(0, coordinator.reservedSlots())
+    }
+
+    @Test fun quarantineRemainsVisibleAfterCloseAndShutdownTracking() {
+        val coordinator = RetirementCoordinator(capacity = 2)
+        coordinator.close()
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { error("unproven") }
+        }
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-post-close", 4L,
+            drainThread = null, presenter = presenter,
+            cleanup = { steps -> steps.attempt { error("must-not-run") } }))
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        // Future failed AND is tracked in shutdown-facing diagnostics.
+        assertTrue(coordinator.quarantineCount() >= 1)
+        val record = coordinator.quarantined().first { it.label == "gen-post-close" }
+        assertTrue(record.reason.message?.contains("unproven") == true)
+        // Shutdown semantics: quarantine is observable, not silently gone.
+        assertTrue(coordinator.quarantined().any { it.label == "gen-post-close" })
+    }
+
+    @Test fun bestEffortCleanupRunsAfterGatesPassButFailureIsQuarantined() {
+        val healthyPresenter = object : RetireablePresenter {
+            override fun awaitCompletion() { }
+        }
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-cleanup-fail", 5L,
+            drainThread = null, presenter = healthyPresenter,
+            cleanup = { steps ->
+                steps.attempt { error("codec stop failed") }
+                steps.attempt { error("surface release failed") }
+            }))
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        assertTrue(future.isCompletedExceptionally)
+        // Gates passed; cleanup fault is surfaced as quarantine, not success.
+        assertEquals(1, coordinator.quarantineCount())
+        assertTrue(coordinator.quarantined().single().reason.message?.contains("codec stop failed") == true)
+        assertEquals(0, coordinator.reservedSlots())
+    }
+
+    @Test fun unprovenPresenterHangsShutdownTrackingNotFutureCompletion() {
+        // A presenter that never completes must not be quarantined (not proven,
+        // not failed) — shutdown stays blocked awaiting its outstanding future.
+        val parked = CountDownLatch(1)
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { parked.await() }
+        }
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder("gen-hang", 9L,
+            drainThread = null, presenter = presenter,
+            cleanup = { steps -> steps.attempt { } }))
+        try {
+            future.get(400, TimeUnit.MILLISECONDS)
+            fail("hanging presenter must keep the retirement pending")
+        } catch (_: java.util.concurrent.TimeoutException) { }
+        assertFalse(future.isDone)
+        assertTrue(coordinator.outstandingFutures().contains(future))
+        assertEquals(0, coordinator.quarantineCount())
+        parked.countDown()
+        future.get(5, TimeUnit.SECONDS)
+        assertTrue(future.isDone)
+    }
+
     private fun fail(message: String): Nothing = throw AssertionError(message)
 }

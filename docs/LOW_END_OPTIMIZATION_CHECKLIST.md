@@ -30,14 +30,26 @@ Retirement lifecycle (source-implemented, JVM/fake-EGL tested): every detached g
 shutdown) is handed to a bounded `RetirementCoordinator`. Admission (`reserve()`) never blocks
 the render owner: it returns null and the stream keeps running instead of stalling the frame
 loop; normal retirements hold a slot until cleanup genuinely completes; emergency retirements
-are deferred (queued) rather than dropped and never spawn unbounded threads. Every cleanup
-awaits drain exit and presenter completion (EGL worker, textures/context) before the codec and
-input surface are stopped/released; failures complete the future exceptionally, never as
-success. Capacity is enforced under one lock for held reservations and in-flight retirements;
-a reservation is consumed exactly once; cancellation is idempotent; failed cleanup cannot
-double-release. Shutdown closes new admission but tracks already-owned obligations, awaits
-every outstanding future (including deferred ones) and only then destroys the shared EGL
-display/context/surface — sibling pipelines are untouched by one output's retirement.
+are deferred (queued) rather than dropped and never spawn unbounded threads. Capacity is
+enforced under one lock for held reservations and in-flight retirements; a reservation is
+consumed exactly once; cancellation is idempotent; failed cleanup cannot double-release.
+
+Safety gates before any resource release: the coordinator first positively confirms drain-worker
+exit (join, bounded by genuine exit — a hung or unproven drain keeps the future pending and the
+shutdown blocked on the outstanding future) and then the presenter worker's completion (it
+proves its own EGL teardown). Only after BOTH gates pass may best-effort cleanup (codec stop/
+release, input-surface release, destination release) run — failures are recorded and never
+reported as success. If either gate fails or a worker cannot start, NO resource is released
+at all: the generation is quarantined, the retirement future completes exceptionally with the
+original failure, and the quarantine is tracked (`quarantined()`) for shutdown diagnostics.
+Quarantined retirements are never dropped: unrelated obligations proceed normally and capacity
+is released for new work, but the quarantine is preserved. A hung drain/presenter keeps the
+retirement pending; a hard gate failure completes the future exceptionally.
+
+Shutdown closes new admission but tracks already-owned obligations, awaits every outstanding
+future (including deferred ones), and then checks the quarantine before destroying the shared
+EGL display/context/surface: any quarantine present withholds EGL teardown and fails the
+release with an explicit diagnostic. Sibling pipelines are untouched by one output's retirement.
 
 Still required: Android/EGL build, real context-loss and resize/replacement scenarios,
 physical-device verification, and genuine receiver/playback evidence. A hung driver or an
