@@ -18,6 +18,10 @@ main += [base/'PreviewPublicationPolicy.kt']
 tests += [tb/'PreviewPublicationPolicyTest.kt']
 main += [tb/'LegacyAudioStudioReference.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
+# Phase 07 device-capability qualification: pure decision layer over the
+# existing evidence stack (StreamingProfileSelector + owned pure files).
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderConfig.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/BitratePolicy.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputPlan.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderGroupPlan.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingProfileSelector.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceCapabilityQualification.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderHealthMonitor.kt']
+tests += [tb/'DeviceCapabilityQualificationTest.kt', tb/'EncoderHealthMonitorTest.kt']
 main += [root/'tools/jvm-harness/stubs/DualOutputEngineStub.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt']
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']
