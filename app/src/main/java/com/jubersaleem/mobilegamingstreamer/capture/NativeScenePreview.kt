@@ -84,7 +84,10 @@ internal class NativeScenePreview {
                 request?.let { failedRequest = it }
                 closeSurface()
             }
-            retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+            // Backwards pass: no removal-predicate allocation per frame.
+            for (i in retiring.size - 1 downTo 0) {
+                if (retiring[i].isDone && !retiring[i].isCompletedExceptionally) retiring.removeAt(i)
+            }
             val changed = if (acquired !== request) true else acquired?.size?.get() != size
             if (changed) {
                 closeSurface()
@@ -131,7 +134,10 @@ internal class NativeScenePreview {
             failedRequest = request
             closeSurface()
         }
-        retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+        // Backwards pass: no removal-predicate allocation per frame.
+        for (i in retiring.size - 1 downTo 0) {
+            if (retiring[i].isDone && !retiring[i].isCompletedExceptionally) retiring.removeAt(i)
+        }
     }
     private fun closeSurface() {
         // These compositor resources are parent-context local, not referenced by

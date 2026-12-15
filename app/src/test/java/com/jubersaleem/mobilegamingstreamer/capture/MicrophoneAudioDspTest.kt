@@ -69,6 +69,58 @@ class MicrophoneAudioDspTest{
    }
   }
  }
+ private fun readLegacyS16(d: ByteArray, i: Int): Float = ((d[i].toInt() and 255) or (d[i + 1].toInt() shl 8)).toShort().toInt().toFloat()
+ private fun writeLegacyS16(d: ByteArray, i: Int, v: Float) { val s = v.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()); d[i] = (s and 255).toByte(); d[i + 1] = ((s shr 8) and 255).toByte() }
+ @Test fun hotPathMatchesValidatedLegacyChainAcrossCalls() {
+   for (channels in 1..2) {
+     val legacyHighPass = MicrophoneHighPass(48000, channels, 80f)
+     val legacyRumble = MicrophoneHighPass(48000, channels, 80f)
+     val legacyGate = VoiceNoiseGate(48000, channels)
+     val legacyNr = VoiceNoiseReducer(48000, channels, false)
+     val legacyAgc = VoiceAutoGain(48000, channels, maxGainDb = 6f)
+     val legacyComp = VoiceCompressor(48000, channels)
+     val legacyPresence = VoicePresenceEq(48000, channels, gainDb = 1f)
+     val live = VoiceOptimizer(48000, channels)
+     val battery = listOf(
+       AudioStudioSettings(microphone = true, noiseReduction = true, noiseMix = 0.65f),
+       AudioStudioSettings(microphone = true, noiseReduction = true, noiseMix = Float.NaN),
+       AudioStudioSettings(microphone = true, noiseReduction = true, noiseMix = 1.5f),
+       AudioStudioSettings(microphone = true, noiseReduction = false),
+       AudioStudioSettings(microphone = true, noiseReduction = true, autoGain = false, clarity = false),
+       AudioStudioSettings(microphone = false),
+       AudioStudioSettings(microphone = true, noiseReduction = true, noiseMix = 0.65f, autoGain = true, clarity = true)
+     )
+     repeat(60) { frame ->
+       val settings = battery[(frame / 10) % battery.size]
+       val frameBytes = (16 + (frame % 4) * 4) * channels * 2
+       val input = ByteArray(frameBytes) { (frame * 37 + it * 11).toByte() }
+       val s = settings.validated()
+       val legacyOut: ByteArray = if (!s.microphone) input.copyOfRange(0, input.size) else {
+         val stage = legacyHighPass.process(input, 0, input.size)
+         legacyRumble.processInPlace(stage)
+         if (s.noiseReduction) {
+           val dry = if (s.noiseMix < 1f) stage.copyOf() else null
+           legacyNr.processInPlace(stage)
+           legacyGate.processInPlace(stage)
+           if (dry != null) {
+             var i = 0
+             while (i + 1 < stage.size) {
+               writeLegacyS16(stage, i, readLegacyS16(dry, i) * (1f - s.noiseMix) + readLegacyS16(stage, i) * s.noiseMix)
+               i += 2
+             }
+           }
+         }
+         if (s.autoGain) legacyAgc.processInPlace(stage, allowBoost = legacyNr.speechLikely)
+         legacyComp.processInPlace(stage)
+         if (s.clarity) legacyPresence.processInPlace(stage)
+         stage
+       }
+       val liveOut = live.process(input, 0, input.size, settings, false)
+       assertTrue("frame=$frame channels=$channels mism settings=$settings", legacyOut.contentEquals(liveOut))
+     }
+   }
+ }
+
  private fun referenceMix(mic:ByteArray,game:ByteArray?,mg:Float,gg:Float):ByteArray{
   val ms=mic.size-mic.size%2;val gs=game?.size?.let{it-it%2}?:0
   val out=ByteArray(maxOf(ms,gs));val mGain=if(mg.isFinite())mg else 1f;val gGain=if(gg.isFinite())gg else 1f

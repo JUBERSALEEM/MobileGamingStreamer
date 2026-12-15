@@ -407,26 +407,33 @@ internal class VoiceOptimizer(
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset,
         settings: AudioStudioSettings = AudioStudioSettings(), nativeNs: Boolean = false): ByteArray {
-        val s = settings.validated()
-        if (!s.microphone) return input.copyOfRange(offset, offset + size)
+        // Zero-allocation sanitization of exactly the fields the chain uses; the same
+        // bounds as validated() (the non-clamped booleans cannot be invalid). Settings
+        // are already sanitized at load/save time, so this per-frame path must not
+        // re-copy the immutable settings class.
+        if (!settings.microphone) return input.copyOfRange(offset, offset + size)
+        val noiseReduction = settings.noiseReduction
+        val autoGainOn = settings.autoGain
+        val clarity = settings.clarity
+        val noiseMix = AudioStudioSettings.safe(settings.noiseMix, 0f, 1f, 1f)
         val stage = highPass.process(input, offset, size)
         rumblePass?.processInPlace(stage)
         // Chain order contract: noiseReducer.process(stage) precedes autoGain.process(stage, allowBoost = ...)
-        if (s.noiseReduction && !nativeNs) {
-            val dry = if (s.noiseMix < 1f) stage.copyOf() else null
+        if (noiseReduction && !nativeNs) {
+            val dry = if (noiseMix < 1f) stage.copyOf() else null
             noiseReducer.processInPlace(stage)
             gate.processInPlace(stage)
             if (dry != null) {
                 var i = 0
                 while (i + 1 < stage.size) {
-                    writeS16(stage, i, readS16(dry, i) * (1f - s.noiseMix) + readS16(stage, i) * s.noiseMix)
+                    writeS16(stage, i, readS16(dry, i) * (1f - noiseMix) + readS16(stage, i) * noiseMix)
                     i += 2
                 }
             }
         }
-        if (s.autoGain) autoGain.processInPlace(stage, allowBoost = noiseReducer.speechLikely && !nativeNs)
+        if (autoGainOn) autoGain.processInPlace(stage, allowBoost = noiseReducer.speechLikely && !nativeNs)
         compressor.processInPlace(stage)
-        if (s.clarity) presence.processInPlace(stage)
+        if (clarity) presence.processInPlace(stage)
         return stage
     }
 }

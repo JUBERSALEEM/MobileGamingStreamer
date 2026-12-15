@@ -36,7 +36,7 @@ class RealtimeAndCaptureOwnershipStructureTest {
         assertTrue(
             "presentation must be tracked per output, not once for all outputs",
             engine.contains("val outputClocks = activeOutputClocks") &&
-                engine.contains("outputClocks.getOrPut(pipeline.id)")
+                engine.contains("outputClocks[pipeline.id]")
         )
     }
 

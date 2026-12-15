@@ -49,8 +49,9 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         setter = pipeline.split('fun setVideoBitrate(', 1)[1].split('/** Ask the codec', 1)[0]
         self.assertIn('synchronized(codecControlLock)', setter)
         self.assertIn('active.setParameters(', setter)
-        release = pipeline.split('fun release() {', 1)[1]
+        release = pipeline.split('internal fun releaseWith(', 1)[1]
         self.assertIn('synchronized(codecControlLock)', release)
+        self.assertIn('coordinator.retireEmergency(', release)
 
     def test_workload_and_learning_use_every_dependent_destination_media(self):
         engine = (CAP / 'DualOutputEngine.kt').read_text()

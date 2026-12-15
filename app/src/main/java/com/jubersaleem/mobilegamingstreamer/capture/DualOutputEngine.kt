@@ -291,7 +291,7 @@ internal class DualOutputEngine(
         }) { accepted ->
             val budgets = accepted.plan.groups
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) },
+                outputClocks.get(pipeline.id) ?: OutputFrameClock(pipeline.output.currentFps()).also { outputClocks[pipeline.id] = it },
                 budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
             pacingSnapshot = OutputPacingActuation.snapshot(changes)
             val submitted = OutputPacingActuation.applyBatch(changes)
@@ -1925,6 +1925,12 @@ internal class DualOutputEngine(
         val outputClocks = activeOutputClocks
         outputClocks.clear()
         val continuousOutputs = HashSet<String>()
+        // Scene-continuous decisions are immutable while the scene revision and
+        // topology are unchanged; rebuilding them every frame re-scans the scene
+        // sources and the inputs list per pipeline per frame for zero gain.
+        val continuousSceneIds = HashSet<String>()
+        var continuousSceneRevision = Long.MIN_VALUE
+        var continuousSceneTopologyVersion = Long.MIN_VALUE
         val duePipelines = ArrayList<Pipeline>() // render-owner confined; never escapes a frame
         val retirementChanges = RenderChangeGate<PipelineSet>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
@@ -1975,9 +1981,21 @@ internal class DualOutputEngine(
                 Log.e(TAG, "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown", failure)
             }
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
+            val sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision
+            val topologyVersion = pipelineTopologyVersion
+            if (sceneRevision != continuousSceneRevision || topologyVersion != continuousSceneTopologyVersion) {
+                continuousSceneRevision = sceneRevision
+                continuousSceneTopologyVersion = topologyVersion
+                continuousSceneIds.clear()
+                for (pipeline in activePipelines) {
+                    if (sceneNeedsContinuousFrames(pipeline.id)) continuousSceneIds.add(pipeline.id)
+                }
+            }
             continuousOutputs.clear()
-            for (pipeline in activePipelines) {
-                if (sceneNeedsContinuousFrames(pipeline.id) || activeVideo) continuousOutputs.add(pipeline.id)
+            if (activeVideo) {
+                for (pipeline in activePipelines) continuousOutputs.add(pipeline.id)
+            } else {
+                continuousOutputs.addAll(continuousSceneIds)
             }
             val wakeNowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
             val waitMs = activePipelines.minOfOrNull { pipeline ->
@@ -2108,7 +2126,7 @@ internal class DualOutputEngine(
             var activeIndex = 0
             while (activeIndex < activePipelines.size) {
                 val pipeline = activePipelines[activeIndex++]
-                if (outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) }
+                if ((outputClocks[pipeline.id] ?: OutputFrameClock(pipeline.output.currentFps()).also { outputClocks[pipeline.id] = it })
                     .take(nowNs, gotFrame || pipeline.id in continuousOutputs)) duePipelines.add(pipeline)
             }
             if (duePipelines.isEmpty()) continue

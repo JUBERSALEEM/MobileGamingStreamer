@@ -14,11 +14,15 @@ class GameStreamAudioEffect(private val rate:()->Int, private val stereo:()->Boo
         if(format!=key){processor=StereoGameProcessor(sampleRate,channels);master=StreamMasterProcessor(channels);format=key}
         val s=AudioStudioStore.settings
         // The capture array belongs to RootEncoder and may be reused on the
-        // next read. When game DSP is bypassed it is safe to read directly:
-        // mix() creates a distinct output before the callback returns.
-        val game=if(s.game)processor!!.process(pcmBuffer,s) else pcmBuffer
-        val gained=Pcm16AudioMixer.mix(ByteArray(0),game,0f,s.gameGain)
-        val result=master!!.processOwned(gained,s)
+        // next read, so it must never be mutated in place. One fresh output
+        // buffer per frame (the returned buffer is owned by the encoder queue);
+        // all DSP passes mutate it in place, so this path allocates one full
+        // frame instead of a copy plus a mixer output.
+        val work=ByteArray(pcmBuffer.size)
+        System.arraycopy(pcmBuffer,0,work,0,pcmBuffer.size)
+        if(s.game)processor!!.processOwned(work,s)
+        Pcm16AudioMixer.scaleInPlace(work,s.gameGain)
+        val result=master!!.processOwned(work,s)
         AudioStudioStore.attached=true
         AudioStudioStore.hasMicrophone=false;AudioStudioStore.hasGame=true
         AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
