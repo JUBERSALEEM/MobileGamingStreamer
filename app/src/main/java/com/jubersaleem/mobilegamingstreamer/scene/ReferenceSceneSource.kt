@@ -350,8 +350,14 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         }
                     }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
-                    val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
-                    val transition = ReferenceScenes.transition(profile?.sceneId.orEmpty())
+                    val sceneId = profile?.sceneId.orEmpty()
+                    val scene = ReferenceScenes.programme(sceneId)
+                    // hasTransition() is the volatile-read gate: the frame path must
+                    // never pay a synchronized map lookup + timeline frame allocation
+                    // when no transition is in flight. transition() itself still runs
+                    // on every frame where one is, so the chokes (and their cleanup)
+                    // are untouched.
+                    val transition = if (ReferenceScenes.hasTransition(sceneId)) ReferenceScenes.transition(sceneId) else null
                     // IMAGE remains conservative until every animated-image decode has
                     // a generation notification; no animation/widget feature is disabled.
                     val revision = ReferenceScenes.programmeRevision

@@ -17,8 +17,16 @@ internal object NativeScenePreviewRegistry {
         return captureEpoch
     }
     @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
-        if (epoch != captureEpoch) return
+        // Latch-free pre-check: a steady LIVE publication with unchanged dims
+        // never takes the latch or writes the volatile state. The double-check
+        // below keeps the contract under races (another thread may have
+        // published the same values between the two reads).
         val previous = captureSession.value
+        if (!PreviewPublicationPolicy.stale(
+                previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE,
+                previous.width, previous.height,
+                epoch == captureEpoch, width, height)) return
+        if (epoch != captureEpoch) return
         if (previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE &&
             previous.width == width && previous.height == height) return
         captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(
@@ -139,7 +147,7 @@ internal class NativeScenePreview {
             previewDraw.width = size.first
             previewDraw.height = size.second
             previewDraw.latchScene = draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId)
-            previewDraw.latchTransition = if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId)
+            previewDraw.latchTransition = if (draft != null) null else { if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(active.sceneId)) com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId) else null }
             previewDraw.texture = texture
             previewDraw.matrix = matrix
             previewDraw.sourceWidth = width

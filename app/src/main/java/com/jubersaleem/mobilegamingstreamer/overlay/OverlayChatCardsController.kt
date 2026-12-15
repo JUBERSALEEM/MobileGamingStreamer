@@ -53,7 +53,9 @@ class OverlayChatCardsController(
                 refresh()
             } catch (_: Exception) {
             }
-            if (ticking) handler.postDelayed(this, TICK_MS)
+            // Stop the whole loop while the overlay is hidden by the user — a
+            // waking tick is only useful while something is actually visible.
+            if (ticking && !service.isUserHidden()) handler.postDelayed(this, TICK_MS)
         }
     }
 
@@ -181,6 +183,11 @@ class OverlayChatCardsController(
 
     private fun refresh() {
         val box = container ?: return
+        // Hidden overlay: nothing is shown, nothing refreshes.
+        if (OverlayRefreshPolicy.chatHidden(true, service.isUserHidden())) {
+            box.visibility = View.GONE
+            return
+        }
         val now = System.currentTimeMillis()
         val snap = ChatBus.current
         if (snap !== lastSeenSnapshot) {

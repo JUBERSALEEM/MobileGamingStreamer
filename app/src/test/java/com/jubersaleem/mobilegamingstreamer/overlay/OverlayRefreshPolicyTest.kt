@@ -17,4 +17,11 @@ class OverlayRefreshPolicyTest {
         assertFalse(OverlayRefreshPolicy.shouldRefresh(true, false))
         assertTrue(OverlayRefreshPolicy.shouldRefresh(true, true))
     }
+    /** Chat must stay quiet while hidden by the user or detached entirely. */
+    @Test fun chatIsHiddenWhenUserDismissedOrDetached() {
+        assertFalse(OverlayRefreshPolicy.chatHidden(true, false))
+        assertTrue(OverlayRefreshPolicy.chatHidden(true, true))
+        assertTrue(OverlayRefreshPolicy.chatHidden(false, false))
+        assertTrue(OverlayRefreshPolicy.chatHidden(false, true))
+    }
 }

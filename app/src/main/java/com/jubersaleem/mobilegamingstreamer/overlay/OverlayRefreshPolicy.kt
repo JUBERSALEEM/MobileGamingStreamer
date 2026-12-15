@@ -4,6 +4,11 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 internal object OverlayRefreshPolicy {
     fun shouldRefresh(attached: Boolean, visible: Boolean): Boolean = attached && visible
 
+    /** The chat surface (panel, or the layer-2 cards) must not refresh while the
+     * overlay is hidden or detached — a 1.5s wake + bus read + hint repaint costs
+     * the same as a tick even when nothing is visible. */
+    fun chatHidden(attached: Boolean, userHidden: Boolean): Boolean = !attached || userHidden
+
     /** Defer optional formatting under the preview safety budget; event callbacks remain immediate. */
     fun intervalMs(previewConstrained: Boolean): Long = if (previewConstrained) 3_000L else 1_000L
 }

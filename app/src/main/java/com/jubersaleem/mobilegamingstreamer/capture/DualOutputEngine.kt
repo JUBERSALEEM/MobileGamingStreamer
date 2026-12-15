@@ -2266,9 +2266,14 @@ internal class DualOutputEngine(
         if (referenceContext != null) {
             val currentProfile = pipeline.profile
             val (width, height) = currentProfile.dimensions()
+            val sceneId = currentProfile.sceneId
             return sceneRenderer.draw(pipeline.id, width, height,
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(currentProfile.sceneId),
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(currentProfile.sceneId),
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(sceneId),
+                // volatile presence check first; transition() is only paid on frames
+                // where a transition is actually in flight.
+                if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(sceneId))
+                    com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(sceneId)
+                else null,
                 screenTexture = sharedTextureId, screenMatrix = producerTextureTransform,
                 screenWidth = sourceWidth, screenHeight = sourceHeight)
         }

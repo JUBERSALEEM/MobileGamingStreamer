@@ -690,6 +690,10 @@ class FloatingControlService : Service() {
             setPadding(0, dp(4), 0, dp(5))
         }
         statusLabel = status
+        // Fresh Views in the rebuilt panel: clear the render guards so the
+        // first paint is not suppressed.
+        lastStatusLabelText = null
+        lastStatusLabelColor = null
         content.addView(status)
 
         // Separate STREAM / ASI / CHAT / AUDIO / SETUP surfaces,
@@ -926,6 +930,7 @@ class FloatingControlService : Service() {
             setPadding(0, dp(6), 0, 0)
         }
         footerLabel = footer
+        lastFooterText = null
         setupSection.addView(footer)
         applyPanelLayout()
 
@@ -1320,6 +1325,9 @@ class FloatingControlService : Service() {
      * identical — the formatter still runs (cheap, pure), only the view
      * assignments and button state churn are avoided. */
     private var lastAsiValue: FloatingAsiModel.View? = null
+    private var lastStatusLabelText: String? = null
+    private var lastStatusLabelColor: Int? = null
+    private var lastFooterText: String? = null
 
     private fun renderAsi() {
         val value = floatingAsi()
@@ -1456,6 +1464,9 @@ class FloatingControlService : Service() {
     /** Layer-2 cards ask before showing (the open panel already holds the log). */
     fun isPanelVisible(): Boolean = panel?.visibility == View.VISIBLE
 
+    /** The overlay is hidden by the user (bubble stays; chat and cards stay quiet). */
+    fun isUserHidden(): Boolean = dashUserHidden
+
     /** Layer-2 card tap: raise the full Stream Controls panel. */
     fun openPanelFromCards() {
         try {
@@ -1472,6 +1483,9 @@ class FloatingControlService : Service() {
         applyPanelLayout()
         bubble?.visibility = View.VISIBLE
         bubble?.alpha = 1f
+        // The user dismissed the overlay entirely: no chat, no ticks, no rebuilds.
+        chatController?.stop()
+        chatCards?.stop()
         scheduleDim()
     }
 
@@ -1484,6 +1498,9 @@ class FloatingControlService : Service() {
         refreshDashboardForDisplay()
         renderDashboard()
         compact?.visibility = View.VISIBLE
+        // The chat panel lives in the panel; hidden panel = stopped chat tick.
+        chatController?.stop()
+        chatCards?.start()
         handler.removeCallbacks(pillTicker)
         if (compact != null) handler.post(pillTicker)
     }
@@ -1517,6 +1534,8 @@ class FloatingControlService : Service() {
         renderFooter()
         panel?.let { showPopup(it) }
         applyPanelLayout()
+        chatController?.start()
+        chatCards?.start()
         handler.removeCallbacks(sessionTicker)
         handler.post(sessionTicker)
     }
@@ -1671,7 +1690,7 @@ class FloatingControlService : Service() {
             directPhaseDetail.isNotBlank() &&
             (status == FloatingStatus.STARTING || status == FloatingStatus.ERROR)
         ) directPhaseDetail else broadcastMessage
-        statusLabel?.text = when (status) {
+        val statusText = when (status) {
             FloatingStatus.LIVE -> "● LIVE  •  $message"
             FloatingStatus.DEGRADED -> "⚠ DEGRADED  •  $message"
             FloatingStatus.PARTIAL -> "◐ PARTLY LIVE  •  $message"
@@ -1681,15 +1700,19 @@ class FloatingControlService : Service() {
             FloatingStatus.ERROR -> "⚠ ERROR  •  $message"
             FloatingStatus.IDLE -> "○ IDLE  •  $message"
         }
-        statusLabel?.setTextColor(
-            when (status) {
-                FloatingStatus.LIVE -> clayPalette.secondary.toArgb()
-                FloatingStatus.PARTIAL, FloatingStatus.DEGRADED -> clayPalette.warning.toArgb()
-                FloatingStatus.ERROR -> clayPalette.danger.toArgb()
-                FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> clayPalette.warning.toArgb()
-                FloatingStatus.IDLE -> clayPalette.muted.toArgb()
-            }
-        )
+        val statusColor = when (status) {
+            FloatingStatus.LIVE -> clayPalette.secondary.toArgb()
+            FloatingStatus.PARTIAL, FloatingStatus.DEGRADED -> clayPalette.warning.toArgb()
+            FloatingStatus.ERROR -> clayPalette.danger.toArgb()
+            FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> clayPalette.warning.toArgb()
+            FloatingStatus.IDLE -> clayPalette.muted.toArgb()
+        }
+        if (statusText != lastStatusLabelText || statusColor != lastStatusLabelColor) {
+            statusLabel?.text = statusText
+            statusLabel?.setTextColor(statusColor)
+            lastStatusLabelText = statusText
+            lastStatusLabelColor = statusColor
+        }
         stopButton?.apply {
             isEnabled = status != FloatingStatus.STOPPING
             text = when {
@@ -1748,7 +1771,6 @@ class FloatingControlService : Service() {
 
     private fun renderStreamAudioState() {
         streamAudioSwitch?.setChecked(FloatingToggles.streamAudioSwitchOn(streamAudioMuted))
-        renderFooter()
         renderFooter()
     }
 
@@ -1828,7 +1850,10 @@ class FloatingControlService : Service() {
             val ageSec = (System.currentTimeMillis() - statsAt) / 1000L
             lines.add("Stats updated ${ageSec}s ago" + if (ageSec > 90L) " (stale)" else "")
         }
-        footerLabel?.text = lines.joinToString("\n")
+        val text = lines.joinToString("\n")
+        if (text == lastFooterText) return
+        lastFooterText = text
+        footerLabel?.text = text
     }
 
     private fun toggleSpeakerMute() {

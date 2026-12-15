@@ -46,6 +46,10 @@ class OverlayChatController(
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            // The chat panel lives inside the full panel; while it is hidden
+            // the tick must not wake up or read the bus at all. Service-side
+            // start/stop is the primary contract; this is the belt-and-braces.
+            if (!service.isPanelVisible()) return
             try {
                 refresh()
             } catch (_: Exception) {
