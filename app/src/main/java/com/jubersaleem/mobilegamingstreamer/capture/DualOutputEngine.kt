@@ -157,6 +157,9 @@ internal class DualOutputEngine(
     private val released = AtomicBoolean(false)
     private val releaseCompletion = ResourceCompletion()
     private val retiredReleases = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Unit>>()
+    /** Bounded, shared lifecycle for detached generations — admission is reserved
+     *  before any active generation is detached; nothing waits on the render owner. */
+    private val retirementCoordinator = RetirementCoordinator()
 
     /**
      * Why the last start() refused, naming each destination and its cause.
@@ -408,7 +411,8 @@ internal class DualOutputEngine(
                     if (transform !is OutputTransform.Result.Success) return null
                     val candidateCodec = output.prepareCandidateCodec(requested) ?: return null
                     if (!output.prepareVideoPublicationTransition()) {
-                        output.releaseCandidateCodec(candidateCodec)
+                        // Never detached; retire through the same coordinator path.
+                        retireUnstartedCodec(output, candidateCodec)
                         return null
                     }
                     return VideoProfileSwitchState(
@@ -425,12 +429,26 @@ internal class DualOutputEngine(
 
                 override fun switchToCandidate(candidate: VideoProfileSwitchState, requested: MediaGraphTransaction.Spec): Boolean {
                     if (output == null || pipeline == null) return false
-                    return runOnRenderOwner { output.withCodecReplacement {
-                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) return@withCodecReplacement false
+                    return runOnRenderOwner { output.withOwnershipTransfer {
+                        // Reserve retirement capacity BEFORE detaching the active generation.
+                        // Unavailable capacity keeps the stream running and defers the
+                        // replacement without blocking the render owner.
+                        val reservation = retirementCoordinator.reserve() ?: run {
+                            Log.i(TAG, "[$groupId] retirement admission exhausted; keeping current stream and deferring replacement")
+                            return@withOwnershipTransfer false
+                        }
+                        try {
+                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
+                        }
                         val windowSurface = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, candidate.codecCandidate.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
-                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@withCodecReplacement false
+                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
+                        }
                         val newPresenterToken = Any()
                         val newEncoderGeneration = output.currentEncoderGeneration() + 1L
                         val newPresentation = try {
@@ -447,14 +465,28 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
-                        val previousCodec = output.switchToCandidateCodec(candidate.codecCandidate)
-                        if (previousCodec == null) {
+                        val retired = try { output.switchToCandidateCodec(candidate.codecCandidate) } catch (error: Throwable) {
+                            Log.w(TAG, "[$groupId] codec handoff failed: ${error.message}"); null
+                        }
+                        if (retired == null) {
+                            // No active generation was detached; the candidate stays
+                            // unadopted. The fresh presenter is retired on a background
+                            // worker and the candidate codec is released through the
+                            // same retirement path — never synchronously on this thread.
                             output.requestKeyframe()
                             newPresentation.retireProducer()
-                            newPresentation.awaitCompletion()
-                            return@withCodecReplacement false
+                            retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                                label = output.id, generation = 0L, drainThread = null,
+                                cleanup = { steps ->
+                                    steps.attempt { candidate.codecCandidate.codec.stop() }
+                                    steps.attempt { candidate.codecCandidate.codec.release() }
+                                    steps.attempt { candidate.codecCandidate.surface.release() }
+                                    steps.attempt { newPresentation.awaitCompletion() }
+                                }))
+                            return@withOwnershipTransfer false
                         }
                         val oldPresentation = synchronized(frameLock) {
                             val old = pipeline.presentation
@@ -477,10 +509,25 @@ internal class DualOutputEngine(
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
+                        // Cheap, non-blocking ownership handoff: the old presenter is
+                        // retired on this thread; the old codec/drain/presenter are awaited
+                        // and released on the coordinator's background worker.
                         oldPresentation.retireProducer()
-                        output.releaseCandidateCodec(previousCodec)
-                        oldPresentation.awaitCompletion()
+                        retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                            label = retired.label, generation = retired.generation,
+                            drainThread = retired.drainThread,
+                            cleanup = { steps ->
+                                steps.attempt { retired.codec.stop() }
+                                steps.attempt { retired.codec.release() }
+                                steps.attempt { retired.surface.release() }
+                                steps.attempt { oldPresentation.awaitCompletion() }
+                            }))
                         true
+                        } finally {
+                            // Coverage for any throw before the reservation was retired
+                            // (e.g. switchToCandidateCodec): release the slot.
+                            if (!reservation.isRetired()) reservation.cancel()
+                        }
                     } }
                 }
 
@@ -497,19 +544,37 @@ internal class DualOutputEngine(
                     if (candidate == null || !candidate.switched) return true
                     val restoreCodec = output.prepareCandidateCodec(prior) ?: return false
                     if (!output.prepareVideoPublicationTransition()) {
-                        output.releaseCandidateCodec(restoreCodec)
+                        // Never detached; retire through the same coordinator path.
+                        retirementCoordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                            label = output.id, generation = 0L, drainThread = null,
+                            cleanup = { steps ->
+                                steps.attempt { restoreCodec.codec.stop() }
+                                steps.attempt { restoreCodec.codec.release() }
+                                steps.attempt { restoreCodec.surface.release() }
+                            }))
                         return false
                     }
                     var restoreAdopted = false
-                    return try { runOnRenderOwner { output.withCodecReplacement {
+                    var restoreCodecRetired = false
+                    return try { runOnRenderOwner { output.withOwnershipTransfer {
+                        // Admission first: if no retirement capacity is available the
+                        // rollback cannot proceed; the candidate stays active and the
+                        // stream keeps running.
+                        val reservation = retirementCoordinator.reserve() ?: run {
+                            Log.i(TAG, "[$groupId] retirement admission exhausted; keeping rollback candidate running")
+                            return@withOwnershipTransfer false
+                        }
+                        try {
                         if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
                         val restoreWindow = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, restoreCodec.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
                         if (restoreWindow == null || restoreWindow == EGL14.EGL_NO_SURFACE) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
                         val restorePresenterToken = Any()
                         val restoreEncoderGeneration = output.currentEncoderGeneration() + 1L
@@ -527,14 +592,26 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
-                        val failedCodec = output.switchToCandidateCodec(restoreCodec)
-                        if (failedCodec == null) {
+                        val retired = output.switchToCandidateCodec(restoreCodec)
+                        if (retired == null) {
+                            // Rollback cannot detach: the failed candidate generation
+                            // keeps running. The fresh presenter and restore codec are
+                            // retired through the same path as the rollback itself.
                             output.requestKeyframe()
                             restorePresentation.retireProducer()
-                            restorePresentation.awaitCompletion()
-                            return@withCodecReplacement false
+                            retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                                label = output.id, generation = 0L, drainThread = null,
+                                cleanup = { steps ->
+                                    steps.attempt { restoreCodec.codec.stop() }
+                                    steps.attempt { restoreCodec.codec.release() }
+                                    steps.attempt { restoreCodec.surface.release() }
+                                    steps.attempt { restorePresentation.awaitCompletion() }
+                                }))
+                            restoreCodecRetired = true
+                            return@withOwnershipTransfer false
                         }
                         restoreAdopted = true
                         val failedPresentation = synchronized(frameLock) {
@@ -562,14 +639,27 @@ internal class DualOutputEngine(
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
                         failedPresentation.retireProducer()
-                        output.releaseCandidateCodec(failedCodec)
-                        failedPresentation.awaitCompletion()
+                        retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                            label = retired.label, generation = retired.generation,
+                            drainThread = retired.drainThread,
+                            cleanup = { steps ->
+                                steps.attempt { retired.codec.stop() }
+                                steps.attempt { retired.codec.release() }
+                                steps.attempt { retired.surface.release() }
+                                steps.attempt { failedPresentation.awaitCompletion() }
+                            }))
                         true
+                        } finally {
+                            // Coverage for any throw before the reservation was retired
+                            // (e.g. switchToCandidateCodec): release the slot.
+                            if (!reservation.isRetired()) reservation.cancel()
+                        }
                     } } } finally {
                         output.cancelVideoPublicationTransition()
                         // A queued render command can be cancelled before it ever
-                        // runs. The caller still owns its prepared codec then.
-                        if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)
+                        // runs. The restore codec stays unattached; retire it through
+                        // the same coordinator path.
+                        if (!restoreAdopted && !restoreCodecRetired) retireUnstartedCodec(output, restoreCodec)
                     }
                 }
 
@@ -584,13 +674,28 @@ internal class DualOutputEngine(
                 override fun cleanupCandidate(candidate: VideoProfileSwitchState?) {
                     output?.cancelVideoPublicationTransition()
                     if (candidate != null && !candidate.switched) {
-                        output?.releaseCandidateCodec(candidate.codecCandidate)
+                        retireUnstartedCodec(output!!, candidate.codecCandidate)
                     }
                 }
             }
         ).also { record ->
             asi.observeMediaTransaction(nowMs, record.transactionId, record.groupId, record.state.name, record.reason)
         }
+    }
+    /**
+     * An un-started or never-attached candidate is cleaned through the same
+     * coordinator path as a detached generation: never synchronously on the
+     * caller (never the render owner), always in the background, never before
+     * the caller is free.
+     */
+    private fun retireUnstartedCodec(output: OutputPipeline, candidate: OutputPipeline.PreparedCodecCandidate) {
+        retirementCoordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+            label = output.id, generation = 0L, drainThread = null,
+            cleanup = { steps ->
+                steps.attempt { candidate.codec.stop() }
+                steps.attempt { candidate.codec.release() }
+                steps.attempt { candidate.surface.release() }
+            }))
     }
     private val transactionSocketEpochs = ConcurrentHashMap<Long, Long>()
     private val rollbackQualificationEpochs = ConcurrentHashMap<Long, Long>()
@@ -1359,7 +1464,9 @@ internal class DualOutputEngine(
         if (leader != input.id) {
             val parent = outputs[leader]
             if (parent == null) {
-                output.release(); failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE); return
+                output.releaseWith(retirementCoordinator).join()
+                failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+                return
             }
             parent.attachConsumer(output)
             outputs[input.id] = output
@@ -1372,7 +1479,7 @@ internal class DualOutputEngine(
             // Honest, explicit failure for THIS pipeline only. No silent
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
-            output.release()
+            output.releaseWith(retirementCoordinator).join()
             failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -1382,7 +1489,7 @@ internal class DualOutputEngine(
         )
         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
             Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
-            output.release()
+            output.releaseWith(retirementCoordinator).join()
             failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -1398,7 +1505,7 @@ internal class DualOutputEngine(
                     postPresenterFailure(input.id, presenterToken)
                 }, diagnosticLane = output.diagnosticLane)
         } catch (error: Exception) {
-            output.release()
+            output.releaseWith(retirementCoordinator).join()
             failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -1418,8 +1525,7 @@ internal class DualOutputEngine(
         }
         if (!registered) {
             presentation.retireProducer()
-            output.release()
-            presentation.awaitCompletion()
+            output.releaseWith(retirementCoordinator, presentation).join()
             return
         }
         connectPipeline(input, output)
@@ -2489,17 +2595,13 @@ internal class DualOutputEngine(
             EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
             pipeline.presentation.retireProducer()
             sceneRenderer.releaseOutput(pipeline.id)
-            // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
-            val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
-                Thread(task, "MGS-retire-${pipeline.id}").apply { isDaemon = true; start() }
-            }) {
-                for (member in groupFor(pipeline.id)) {
-                    if (member.id != pipeline.id) outputs.remove(member.id)?.release()
-                }
-                pipeline.output.release() // stopping codec releases native swap backpressure
-                pipeline.presentation.awaitCompletion()
+            // Whole-pipeline retirement via the shared coordinator: the render
+            // owner never waits on the old codec, drain worker or presenter worker.
+            val future = pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation)
+            for (member in groupFor(pipeline.id)) {
+                if (member.id != pipeline.id) outputs.remove(member.id)?.releaseWith(retirementCoordinator)
             }
-            retiredReleases[pipeline.id] = completion
+            retiredReleases[pipeline.id] = future
         }
         if (retired.isNotEmpty() && synchronized(frameLock) { pipelines.isEmpty() }) {
             releaseAsync()
@@ -2604,6 +2706,7 @@ internal class DualOutputEngine(
         // GL objects belong to the render thread's context. Make it
         // current here (the thread has exited, but the context object is
         // still valid on this thread) before deleting anything.
+        var eglSafeToDestroy = true
         if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
             try {
                 val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
@@ -2611,18 +2714,22 @@ internal class DualOutputEngine(
                 synchronized(frameLock) {
                     for (pipeline in pipelines) {
                         retirementSteps.attempt { pipeline.presentation.retireProducer() }
-                        retirementSteps.attempt { pipeline.output.release() }
-                        retirementSteps.attempt { pipeline.presentation.awaitCompletion() }
+                        try {
+                            pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation).join()
+                        } catch (error: Throwable) {
+                            retirementSteps.attempt { throw error }
+                            eglSafeToDestroy = false
+                        }
                     }
                     pipelines.clear()
                     pipelineTopologyVersion++
                 }
-                if (current) {
+                if (current && eglSafeToDestroy) {
                     retirementSteps.attempt { nativePreview.release() }
                     retirementSteps.attempt { sceneRenderer.release() }
                     retirementSteps.attempt { renderer.release() }
                 }
-                if (current && sharedTextureId != 0) {
+                if (current && eglSafeToDestroy && sharedTextureId != 0) {
                     val textures = intArrayOf(sharedTextureId)
                     GLES20.glDeleteTextures(1, textures, 0)
                     sharedTextureId = 0
@@ -2633,13 +2740,27 @@ internal class DualOutputEngine(
             }
         } else {
             synchronized(frameLock) {
-                for (pipeline in pipelines) retirementSteps.attempt { pipeline.output.release() }
+                for (pipeline in pipelines) {
+                    try {
+                        pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation).join()
+                    } catch (error: Throwable) {
+                        retirementSteps.attempt { throw error }
+                        eglSafeToDestroy = false
+                    }
+                }
                 pipelines.clear()
                 pipelineTopologyVersion++
             }
         }
 
-        for (output in outputs.values) retirementSteps.attempt { output.release() }
+        for (output in outputs.values) {
+            try {
+                output.releaseWith(retirementCoordinator).join()
+            } catch (error: Throwable) {
+                retirementSteps.attempt { throw error }
+                eglSafeToDestroy = false
+            }
+        }
         outputs.clear()
         retirementSteps.attempt { captureSurface?.release() }
         captureSurface = null
@@ -2660,7 +2781,19 @@ internal class DualOutputEngine(
         hasLatchedFrame = false
         frameAvailable = false
 
-        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+        // Await every retirement still in flight BEFORE destroying shared EGL.
+        // A retired generation that has not proven its cleanup keeps the parent
+        // display/context alive — resources are never released under a live worker.
+        for (future in retirementCoordinator.outstandingFutures()) {
+            try {
+                future.join()
+            } catch (error: Throwable) {
+                retirementSteps.attempt { throw error }
+                eglSafeToDestroy = false
+            }
+        }
+
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglSafeToDestroy) {
             try {
                 EGL14.eglMakeCurrent(
                     eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
@@ -2675,9 +2808,13 @@ internal class DualOutputEngine(
                 Log.w(TAG, "EGL teardown: " + error.javaClass.simpleName)
             }
         }
-        scratchSurface = EGL14.EGL_NO_SURFACE
-        eglDisplay = EGL14.EGL_NO_DISPLAY
-        eglContext = EGL14.EGL_NO_CONTEXT
+        if (!eglSafeToDestroy) {
+            Log.w(TAG, "EGL display/context kept alive: retired generations remain unproven")
+        } else {
+            scratchSurface = EGL14.EGL_NO_SURFACE
+            eglDisplay = EGL14.EGL_NO_DISPLAY
+            eglContext = EGL14.EGL_NO_CONTEXT
+        }
         mutate { it.stopAll() }
         outputs.clear()
         callbacks.onAllPipelinesEnded()
