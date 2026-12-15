@@ -121,6 +121,23 @@ class MicrophoneAudioDspTest{
    }
  }
 
+ @Test fun symmetricPathIsBitIdenticalToGenericReferenceAcrossGains() {
+  val rng = java.util.Random(424242L)
+  for (channels in 1..2) {
+   val frameBytes = channels * 2
+   for (n in 0 until 300) {
+    val frames = 1 + rng.nextInt(60)
+    val bytes = frames * frameBytes
+    val mic = ByteArray(bytes).also(rng::nextBytes)
+    val game = ByteArray(bytes).also(rng::nextBytes)
+    for (g in listOf(0.5f, 1f, 1.4f, 2f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+     val expected = referenceMix(mic, game, g, 1.25f)
+     val actual = Pcm16AudioMixer.mix(mic, game, g, 1.25f)
+     assertTrue("channels=$channels n=$n g=$g", expected.contentEquals(actual))
+    }
+   }
+  }
+ }
  private fun referenceMix(mic:ByteArray,game:ByteArray?,mg:Float,gg:Float):ByteArray{
   val ms=mic.size-mic.size%2;val gs=game?.size?.let{it-it%2}?:0
   val out=ByteArray(maxOf(ms,gs));val mGain=if(mg.isFinite())mg else 1f;val gGain=if(gg.isFinite())gg else 1f

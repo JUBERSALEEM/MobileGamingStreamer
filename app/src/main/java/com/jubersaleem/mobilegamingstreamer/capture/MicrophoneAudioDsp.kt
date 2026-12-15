@@ -456,17 +456,32 @@ internal object Pcm16AudioMixer {
             mixSingle(microphone, ms, safeMicGain, out)
             return out
         }
+        if (ms == gs) {
+            // Symmetric legs: every sample takes both contributions, so skip the
+            // per-sample bounds checks and use the tight inner loop.
+            var i = 0
+            while (i < out.size) {
+                writeS16(out, i, limit(readS16(microphone, i) * safeMicGain +
+                    readS16(game, i) * safeGameGain))
+                i += 2
+            }
+            return out
+        }
         var i = 0
         while (i < out.size) {
             val m = if (i < ms) readS16(microphone, i) * safeMicGain else 0f
             val g = if (game != null && i < gs) readS16(game, i) * safeGameGain else 0f
-            val sum = m + g
-            val a = abs(sum)
-            val lim = if (a <= 28000f) sum else (if (sum < 0f) -1f else 1f) * (28000f + (a - 28000f) * .22f).coerceAtMost(32400f)
-            writeS16(out, i, lim)
+            writeS16(out, i, limit(m + g))
             i += 2
         }
         return out
+    }
+
+    /** Soft-knee limiter ceiling, independent of which mixer path feeds it, so the
+     * symmetric fast path and the generic path produce byte-identical output. */
+    private fun limit(sum: Float): Float {
+        val a = abs(sum)
+        return if (a <= 28000f) sum else (if (sum < 0f) -1f else 1f) * (28000f + (a - 28000f) * .22f).coerceAtMost(32400f)
     }
 
     private fun mixSingle(input: ByteArray, size: Int, gain: Float, out: ByteArray) {
