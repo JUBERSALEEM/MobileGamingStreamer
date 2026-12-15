@@ -480,11 +480,11 @@ internal class DualOutputEngine(
                             newPresentation.retireProducer()
                             retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                                 label = output.id, generation = 0L, drainThread = null,
+                                presenter = newPresentation,
                                 cleanup = { steps ->
                                     steps.attempt { candidate.codecCandidate.codec.stop() }
                                     steps.attempt { candidate.codecCandidate.codec.release() }
                                     steps.attempt { candidate.codecCandidate.surface.release() }
-                                    steps.attempt { newPresentation.awaitCompletion() }
                                 }))
                             return@withOwnershipTransfer false
                         }
@@ -515,12 +515,11 @@ internal class DualOutputEngine(
                         oldPresentation.retireProducer()
                         retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                             label = retired.label, generation = retired.generation,
-                            drainThread = retired.drainThread,
+                            drainThread = retired.drainThread, presenter = oldPresentation,
                             cleanup = { steps ->
                                 steps.attempt { retired.codec.stop() }
                                 steps.attempt { retired.codec.release() }
                                 steps.attempt { retired.surface.release() }
-                                steps.attempt { oldPresentation.awaitCompletion() }
                             }))
                         true
                         } finally {
@@ -604,11 +603,11 @@ internal class DualOutputEngine(
                             restorePresentation.retireProducer()
                             retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                                 label = output.id, generation = 0L, drainThread = null,
+                                presenter = restorePresentation,
                                 cleanup = { steps ->
                                     steps.attempt { restoreCodec.codec.stop() }
                                     steps.attempt { restoreCodec.codec.release() }
                                     steps.attempt { restoreCodec.surface.release() }
-                                    steps.attempt { restorePresentation.awaitCompletion() }
                                 }))
                             restoreCodecRetired = true
                             return@withOwnershipTransfer false
@@ -641,12 +640,11 @@ internal class DualOutputEngine(
                         failedPresentation.retireProducer()
                         retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                             label = retired.label, generation = retired.generation,
-                            drainThread = retired.drainThread,
+                            drainThread = retired.drainThread, presenter = failedPresentation,
                             cleanup = { steps ->
                                 steps.attempt { retired.codec.stop() }
                                 steps.attempt { retired.codec.release() }
                                 steps.attempt { retired.surface.release() }
-                                steps.attempt { failedPresentation.awaitCompletion() }
                             }))
                         true
                         } finally {
@@ -2574,9 +2572,10 @@ internal class DualOutputEngine(
         for (input in inputs) {
             if (state.byId(input.id)?.state?.isTerminal == true && retiredDestinations.add(input.id)) {
                 val output = outputs[input.id] ?: continue
-                retiredReleases["destination:${input.id}"] = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
-                    Thread(task, "MGS-destination-retire").apply { isDaemon = true; start() }
-                }) { output.releaseDestination() }
+                // Same bounded retirement policy as every other cleanup path.
+                retiredReleases["destination:${input.id}"] = retirementCoordinator.retireEmergency(
+                    RetirementCoordinator.RetiredEncoder(label = input.id, generation = 0L,
+                        cleanup = { steps -> steps.attempt { output.releaseDestination() } }))
             }
         }
         val retired = synchronized(frameLock) {
@@ -2624,6 +2623,9 @@ internal class DualOutputEngine(
         // Stop accepting frames and wake the renderer FIRST, on the
         // caller's thread, so no new frame work starts behind our back.
         running.set(false)
+        // Close new retirement admission immediately; everything already owned
+        // must still be cleaned up through the coordinator below.
+        retirementCoordinator.close()
         captureCommands.close()
         synchronized(frameAvailableLock) {
             frameAvailableLock.notifyAll()

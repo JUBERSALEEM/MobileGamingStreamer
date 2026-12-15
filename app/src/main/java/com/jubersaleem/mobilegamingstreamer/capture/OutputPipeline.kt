@@ -1156,9 +1156,11 @@ class OutputPipeline(
      * caller needs to destroy shared EGL resources. Safe to call repeatedly:
      * the same future is returned.
      *
-     * Order: close the transport generation first, so no late callback from
-     * any client can reach the engine; then the coordinator stops the drain,
-     * then releases the codec and surface.
+     * Order (enforced by the coordinator): await the drain worker, await the
+     * presenter worker, then stop/release the codec and surface and release
+     * the destination. The caller merely closes the transport generation first
+     * (no late callback from any client can reach the engine) and hands the
+     * active generation to the coordinator — it never waits on workers here.
      */
     internal fun releaseWith(coordinator: RetirementCoordinator, presenter: IsolatedEncoderSurface? = null): java.util.concurrent.CompletableFuture<Unit> {
         synchronized(ownershipLock) {
@@ -1198,13 +1200,16 @@ class OutputPipeline(
                 label = id,
                 generation = capturedGeneration,
                 drainThread = capturedDrain,
+                presenter = presenter,
                 cleanup = { steps ->
+                    // Caller guarantees: drain exited and presenter completed before
+                    // this body runs (coordinator ordering). Nothing here may touch
+                    // the codec or surface before those signals are proven.
                     if (capturedCodec != null) {
                         steps.attempt { capturedCodec!!.stop() }
                         steps.attempt { capturedCodec!!.release() }
                     }
                     steps.attempt { capturedSurface?.release() }
-                    if (presenter != null) steps.attempt { presenter.awaitCompletion() }
                     steps.attempt { releaseDestination() }
                     Log.i(TAG, "[$id] pipeline released after $frameCount frames")
                 }))

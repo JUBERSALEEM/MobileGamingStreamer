@@ -17,7 +17,7 @@ internal class IsolatedEncoderSurface(
     private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit,
     private val diagnosticLane: Int = 1,
     private val slotCount: Int = 2
-) {
+) : RetireablePresenter {
     val mailbox = OutputFrameMailbox(slotCount)
     // Incremented only after a successful codec-window swap on the consumer.
     private val presented = java.util.concurrent.atomic.AtomicLong()
@@ -107,7 +107,7 @@ internal class IsolatedEncoderSurface(
         // delete shared textures or let its parent EGL lease be released.
         if (!producerCompletionUnknown) producerRetired.countDown()
     }
-    fun awaitCompletion() {
+    override fun awaitCompletion() {
         awaitWorkerExit(worker)
         check(cleanupSucceeded) { "Encoder EGL worker exited without proving native cleanup" }
     }
