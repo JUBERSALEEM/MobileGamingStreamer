@@ -493,5 +493,103 @@ class RetirementCoordinatorTest {
         assertTrue(future.isDone)
     }
 
+    @Test fun failedPresenterGateRetainsStrongResourceOwnership() {
+        val spec = RetirementCoordinator.RetiredEncoder(
+            label = "gen-presenter-retention", generation = 42L,
+            drainThread = null, presenter = object : RetireablePresenter {
+                override fun awaitCompletion() { error("EGL worker exited without proving native cleanup") }
+            },
+            cleanup = { steps -> steps.attempt { error("must-never-run") } })
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(spec)
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        // Strong ownership: the quarantine retains the exact obligation and its dependencies.
+        val records = coordinator.quarantined()
+        assertEquals(1, records.size)
+        assertTrue(records.single().retained === spec)
+        assertTrue(records.single().retained.presenter === spec.presenter)
+        assertTrue(records.single().retained.cleanup === spec.cleanup)
+    }
+
+    @Test fun workerStartFailureRetainsStrongResourceOwnership() {
+        val spec = RetirementCoordinator.RetiredEncoder("gen-start-fail-retention", 19L,
+            drainThread = null, presenter = null,
+            cleanup = { steps -> steps.attempt { } })
+        val coordinator = RetirementCoordinator(
+            capacity = 1, workerFactory = { throw RuntimeException("worker cannot start") })
+        val future = coordinator.retireEmergency(spec)
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        val record = coordinator.quarantined().single()
+        assertTrue(record.retained === spec)
+        assertEquals("gen-start-fail-retention", record.label)
+        assertEquals(19L, record.generation)
+        assertEquals(0, coordinator.reservedSlots())
+    }
+
+    @Test fun exceptionalDrainTerminationIsDetectedAndQuarantined() {
+        val drainFailure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val drain = Thread({
+            try { Thread.sleep(30); throw RuntimeException("drain died") }
+            catch (error: Throwable) { drainFailure.set(error) }
+        }).apply { isDaemon = true; start() }
+        val presenterSpy = AtomicInteger(0)
+        val codecStop = AtomicInteger(0)
+        val presenter = object : RetireablePresenter {
+            override fun awaitCompletion() { presenterSpy.incrementAndGet() }
+        }
+        val spec = RetirementCoordinator.RetiredEncoder("gen-drain-death", 11L,
+            drainThread = drain, drainFailure = drainFailure, presenter = presenter,
+            cleanup = { steps -> steps.attempt { codecStop.incrementAndGet() } })
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(spec)
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        // Exceptional drain termination: quarantined, not silently treated as success.
+        assertEquals(0, presenterSpy.get())
+        assertEquals(0, codecStop.get())
+        val record = coordinator.quarantined().single()
+        assertTrue(record.retained === spec)
+        assertTrue(record.reason.message?.contains("drain died") == true)
+        assertEquals(0, coordinator.reservedSlots())
+    }
+
+    @Test fun normalDrainCompletionIsNotMistakenForFailure() {
+        val drainFailure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val drain = Thread { drainFailure.set(null) }.apply { isDaemon = true; start() }
+        drain.join()
+        val codecStop = AtomicInteger(0)
+        val spec = RetirementCoordinator.RetiredEncoder("gen-normal-drain", 12L,
+            drainThread = drain, drainFailure = drainFailure,
+            cleanup = { steps -> steps.attempt { codecStop.incrementAndGet() } })
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(spec)
+        future.get(5, TimeUnit.SECONDS)
+        assertEquals(1, codecStop.get())
+        assertEquals(0, coordinator.quarantineCount())
+    }
+
+    @Test fun cleanupCallbacksAreNeverInvokedAfterFailedGates() {
+        val codecRelease = AtomicInteger(0)
+        val surfaceRelease = AtomicInteger(0)
+        val destinationRelease = AtomicInteger(0)
+        val spec = RetirementCoordinator.RetiredEncoder("gen-callbacks-never", 21L,
+            drainThread = null,
+            presenter = object : RetireablePresenter {
+                override fun awaitCompletion() { error("presenter gate failed") }
+            },
+            cleanup = { steps ->
+                steps.attempt { codecRelease.incrementAndGet() }
+                steps.attempt { surfaceRelease.incrementAndGet() }
+                steps.attempt { destinationRelease.incrementAndGet() }
+            })
+        val coordinator = RetirementCoordinator(capacity = 1)
+        val future = coordinator.retireEmergency(spec)
+        try { future.get(5, TimeUnit.SECONDS); fail("failure must be observable") } catch (_: java.util.concurrent.ExecutionException) { }
+        assertEquals(0, codecRelease.get())
+        assertEquals(0, surfaceRelease.get())
+        assertEquals(0, destinationRelease.get())
+        // Quarantine keeps the obligation strongly retained beyond future completion.
+        assertTrue(coordinator.quarantined().any { it.retained === spec })
+    }
+
     private fun fail(message: String): Nothing = throw AssertionError(message)
 }

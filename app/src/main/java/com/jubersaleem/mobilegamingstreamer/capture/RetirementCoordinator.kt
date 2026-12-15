@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 import java.util.ArrayDeque
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bounded, shared retirement lifecycle for detached encoder generations.
@@ -39,9 +40,13 @@ import java.util.concurrent.atomic.AtomicInteger
  *     bookkeeping drop.
  *
  * If either gate fails (or a worker cannot start), NO cleanup executes. The
- * generation is quarantined: its resources are retained, the future completes
- * exceptionally preserving the original failure, and the quarantine is tracked
- * for shutdown tracking. Quarantines are never silently dropped.
+ * generation is quarantined: the coordinator keeps a STRONG reference to the
+ * complete obligation — drain thread, presenter and every resource the caller's
+ * cleanup lambda captured — so the generation and its dependencies remain owned
+ * until safe recovery is explicitly proven or the process terminates. The
+ * future completes exceptionally preserving the original failure and the quarantine
+ * is tracked for shutdown diagnostics. Quarantines are never released, dropped
+ * or reported as success.
  *
  * Failures leave completion exceptional and the resources retained — it is
  * never reported as success.
@@ -57,8 +62,15 @@ internal class RetirementCoordinator(
         const val DEFAULT_CAPACITY = 4
     }
 
-    /** A retirement that failed its safety gates — resources retained, completion unproven. */
-    data class QuarantineRecord(val label: String, val generation: Long, val reason: Throwable)
+    /** A retirement that failed its safety gates — resources retained, completion unproven.
+     *  The retained obligation is kept strongly: drain thread, presenter and every
+     *  resource the caller's cleanup lambda captured. It is never released or dropped. */
+    data class QuarantineRecord(
+        val label: String,
+        val generation: Long,
+        val reason: Throwable,
+        val retained: RetiredEncoder
+    )
 
     /** Everything owned by a retired generation; ownership transfers ONLY via retire(). */
     data class RetiredEncoder(
@@ -66,6 +78,9 @@ internal class RetirementCoordinator(
         val generation: Long,
         /** Drain worker belonging to this generation; awaited before any codec is touched. */
         val drainThread: Thread? = null,
+        /** Records the drain's exceptional termination; must be non-null when the
+         *  drain thread is exceptional. */
+        val drainFailure: AtomicReference<Throwable>? = null,
         /**
          * EGL worker belonging to this generation. Its own thread finishes the
          * EGL/window/texture teardown; the coordinator only joins it. Awaiting the
@@ -199,7 +214,8 @@ internal class RetirementCoordinator(
     /** How many retirements failed their safety gates; shutdown must not destroy shared EGL while this is non-empty. */
     fun quarantineCount(): Int = synchronized(lock) { quarantined.size }
 
-    /** Snapshot of the quarantined obligations; shutdown diagnostics report every one of them. */
+    /** Snapshot of the quarantined obligations; each record keeps the obligation (and
+     *  every resource it owns) strongly retained. Shutdown diagnostics report these. */
     fun quarantined(): List<QuarantineRecord> = synchronized(lock) { quarantined.toList() }
 
     private fun admitPendingLocked() {
@@ -217,7 +233,7 @@ internal class RetirementCoordinator(
             synchronized(lock) {
                 inFlight = (inFlight - 1).coerceAtLeast(0)
                 outstanding.remove(future)
-                if (f != null) quarantined.add(QuarantineRecord(spec.label, spec.generation, f))
+                if (f != null) quarantined.add(QuarantineRecord(spec.label, spec.generation, f, spec))
                 admitPendingLocked()
             }
             if (f == null) future.complete(Unit) else future.completeExceptionally(f)
@@ -227,7 +243,14 @@ internal class RetirementCoordinator(
             try {
                 // SAFETY GATES — worker completion must be positively confirmed
                 // before any codec/surface/destination release may run.
-                if (spec.drainThread != null) awaitWorkerExit(spec.drainThread)
+                if (spec.drainThread != null) {
+                    awaitWorkerExit(spec.drainThread)
+                    // Distinguish normal drain-thread completion from exceptional termination.
+                    val drainError = spec.drainFailure?.get()
+                    if (drainError != null) {
+                        throw IllegalStateException("Drain worker terminated with ${drainError.javaClass.simpleName}: ${drainError.message}", drainError)
+                    }
+                }
                 if (spec.presenter != null) spec.presenter.awaitCompletion()
             } catch (error: Throwable) {
                 fault = error

@@ -36,20 +36,25 @@ consumed exactly once; cancellation is idempotent; failed cleanup cannot double-
 
 Safety gates before any resource release: the coordinator first positively confirms drain-worker
 exit (join, bounded by genuine exit — a hung or unproven drain keeps the future pending and the
-shutdown blocked on the outstanding future) and then the presenter worker's completion (it
-proves its own EGL teardown). Only after BOTH gates pass may best-effort cleanup (codec stop/
-release, input-surface release, destination release) run — failures are recorded and never
-reported as success. If either gate fails or a worker cannot start, NO resource is released
-at all: the generation is quarantined, the retirement future completes exceptionally with the
-original failure, and the quarantine is tracked (`quarantined()`) for shutdown diagnostics.
-Quarantined retirements are never dropped: unrelated obligations proceed normally and capacity
-is released for new work, but the quarantine is preserved. A hung drain/presenter keeps the
-retirement pending; a hard gate failure completes the future exceptionally.
+shutdown blocked on the outstanding future), then positively confirms the drain exited
+normally (an exceptional termination is detected and quarantined explicitly), and then the
+presenter worker's completion (it proves its own EGL teardown). Only after BOTH gates pass may
+best-effort cleanup (codec stop/release, input-surface release, destination release) run —
+failures are recorded and never reported as success. If either gate fails or a worker cannot
+start, NO resource is released at all: the coordinator keeps a STRONG reference to the complete
+quarantined obligation — the drain thread, the presenter and the exact resource-owning cleanup
+lambda — so the generation and its dependencies remain owned until safe recovery is explicitly
+proven or the process terminates. The retirement future completes exceptionally with the
+original failure; the quarantine is tracked (`quarantined()`) for shutdown diagnostics and is
+never dropped, released or treated as success. A hung drain/presenter keeps the retirement
+pending; a hard gate failure completes the future exceptionally.
 
 Shutdown closes new admission but tracks already-owned obligations, awaits every outstanding
-future (including deferred ones), and then checks the quarantine before destroying the shared
-EGL display/context/surface: any quarantine present withholds EGL teardown and fails the
-release with an explicit diagnostic. Sibling pipelines are untouched by one output's retirement.
+future (including deferred ones), and then checks both outstanding and quarantined ownership
+before destroying the shared EGL display/context/surface: any quarantine present withholds EGL
+teardown, keeps the resources alive and fails the release with an explicit diagnostic naming
+the quarantined generations. Sibling pipelines are untouched by one output's retirement, and
+quarantined obligations never cancel unrelated obligations.
 
 Still required: Android/EGL build, real context-loss and resize/replacement scenarios,
 physical-device verification, and genuine receiver/playback evidence. A hung driver or an

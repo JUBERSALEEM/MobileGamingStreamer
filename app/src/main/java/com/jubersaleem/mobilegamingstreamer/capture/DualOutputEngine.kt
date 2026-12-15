@@ -515,7 +515,7 @@ internal class DualOutputEngine(
                         oldPresentation.retireProducer()
                         retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                             label = retired.label, generation = retired.generation,
-                            drainThread = retired.drainThread, presenter = oldPresentation,
+                            drainThread = retired.drainThread, drainFailure = retired.drainFailure, presenter = oldPresentation,
                             cleanup = { steps ->
                                 steps.attempt { retired.codec.stop() }
                                 steps.attempt { retired.codec.release() }
@@ -640,7 +640,7 @@ internal class DualOutputEngine(
                         failedPresentation.retireProducer()
                         retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
                             label = retired.label, generation = retired.generation,
-                            drainThread = retired.drainThread, presenter = failedPresentation,
+                            drainThread = retired.drainThread, drainFailure = retired.drainFailure, presenter = failedPresentation,
                             cleanup = { steps ->
                                 steps.attempt { retired.codec.stop() }
                                 steps.attempt { retired.codec.release() }

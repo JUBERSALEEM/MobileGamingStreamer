@@ -131,7 +131,9 @@ class OutputPipeline(
         val generation: Long,
         val codec: MediaCodec,
         val surface: Surface,
-        val drainThread: Thread?
+        val drainThread: Thread?,
+        /** Records the old drain's exceptional termination; null when it exited normally. */
+        val drainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
     )
 
     internal fun currentEncoderGeneration(): Long =
@@ -225,6 +227,8 @@ class OutputPipeline(
     private var pausedVideoTransition: VideoPublicationBatch<PausedVideoMember>? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
+    /** Per-drain exceptional-termination records, keyed by drain thread identity. */
+    private val drainFailures = java.util.concurrent.ConcurrentHashMap<Thread, java.util.concurrent.atomic.AtomicReference<Throwable>>()
     private val running = AtomicBoolean(false)
     private val info = MediaCodec.BufferInfo()
 
@@ -426,10 +430,7 @@ class OutputPipeline(
                 frameCount = 0
                 sentSpsPps = false
                 EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.SUPPORTED)
-                drainThread = Thread({ drain(created) }, "MGS-pipeline-$id").apply {
-                    isDaemon = true
-                    start()
-                }
+                drainThread = startDrain(created, threadName = "MGS-pipeline-$id")
                 Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
                 return surface
             } catch (error: Exception) {
@@ -833,12 +834,10 @@ class OutputPipeline(
             }
             check(running.get() && codec === candidate.codec)
             lineage().advanceEncoderGeneration(nextGen)
-            drainThread = Thread({ drain(candidate.codec, nextGen) }, "MGS-pipeline-$id-$nextGen").apply {
-                isDaemon = true
-                start()
-            }
+            drainThread = startDrain(candidate.codec, nextGen, threadName = "MGS-pipeline-$id-$nextGen")
             receipt = DetachedGenerationReceipt(label = id, generation = nextGen - 1L, codec = currentCodec,
-                surface = currentSurface, drainThread = priorDrain)
+                surface = currentSurface, drainThread = priorDrain,
+                drainFailure = priorDrain?.let { drainFailures.remove(it) })
         }
         return receipt
     }
@@ -900,6 +899,20 @@ class OutputPipeline(
     }
 
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
+
+    /** Starts the drain worker and records its exceptional termination. Normal
+     *  completion (a break out of the loop or a full exit) leaves the failure
+     *  record null; an uncaught throwable leaves it set and is NOT rethrown. */
+    private fun startDrain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration(), threadName: String? = null): Thread {
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val name = threadName ?: "MGS-pipeline-$id"
+        val thread = Thread({
+            try { drain(active, activeGeneration) }
+            catch (error: Throwable) { failure.set(error) }
+        }, name).apply { isDaemon = true; start() }
+        drainFailures[thread] = failure
+        return thread
+    }
 
     private fun drain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration()) {
         val info = MediaCodec.BufferInfo()
@@ -1186,11 +1199,13 @@ class OutputPipeline(
             var capturedCodec: MediaCodec? = null
             var capturedSurface: Surface? = null
             var capturedDrain: Thread? = null
+            var capturedDrainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
             var capturedGeneration: Long = 0L
             synchronized(codecControlLock) {
                 capturedCodec = codec
                 capturedSurface = inputSurface
                 capturedDrain = drainThread
+                capturedDrainFailure = capturedDrain?.let { drainFailures.remove(it) }
                 capturedGeneration = encoderGeneration
                 codec = null
                 inputSurface = null
@@ -1200,6 +1215,7 @@ class OutputPipeline(
                 label = id,
                 generation = capturedGeneration,
                 drainThread = capturedDrain,
+                drainFailure = capturedDrainFailure,
                 presenter = presenter,
                 cleanup = { steps ->
                     // Caller guarantees: drain exited and presenter completed before
