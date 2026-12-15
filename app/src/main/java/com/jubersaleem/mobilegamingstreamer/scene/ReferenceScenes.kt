@@ -89,6 +89,14 @@ object ReferenceScenes {
     @Volatile private var transitions: Map<String, com.arcstream.studio.ui.model.TransitionTimeline> = emptyMap()
     fun programme(sceneId: String): SceneState = programmes[sceneId]
         ?: programmes.values.firstOrNull { it.id == sceneId } ?: BroadcastSceneHolder.programmeScene()
+    /** True when a transition is running for [sceneId]. Cheap, volatile-read, no allocation;
+     * used by the render loop as a per-frame gate so a transition-end is visible even though a
+     * completed transition does not bump [programmeRevision] (revision is an ASI/evidence signal,
+     * and re-arming an observation window on every transition end would reset its learning clock). */
+    fun hasTransition(sceneId: String): Boolean {
+        val key = if (programmes.containsKey(sceneId)) sceneId else programmes.entries.firstOrNull { it.value.id == sceneId }?.key ?: return false
+        return transitions[key] != null
+    }
     @Synchronized fun transition(sceneId: String): com.arcstream.studio.ui.model.TransitionFrame? {
         val key = if (programmes.containsKey(sceneId)) sceneId else programmes.entries.firstOrNull { it.value.id == sceneId }?.key ?: return null
         val timeline = transitions[key] ?: return null

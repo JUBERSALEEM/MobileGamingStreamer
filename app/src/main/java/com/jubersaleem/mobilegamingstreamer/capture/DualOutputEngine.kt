@@ -1995,7 +1995,14 @@ internal class DualOutputEngine(
             if (activeVideo) {
                 for (pipeline in activePipelines) continuousOutputs.add(pipeline.id)
             } else {
-                continuousOutputs.addAll(continuousSceneIds)
+                for (pipeline in activePipelines) {
+                    // A completed transition never bumps programmeRevision; a per-frame volatile
+                    // presence check keeps a static scene from staying continuous indefinitely.
+                    if (pipeline.id in continuousSceneIds ||
+                        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(pipeline.profile.sceneId)) {
+                        continuousOutputs.add(pipeline.id)
+                    }
+                }
             }
             val wakeNowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
             val waitMs = activePipelines.minOfOrNull { pipeline ->
