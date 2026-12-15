@@ -219,6 +219,7 @@ internal class DualOutputEngine(
         val previewAttached = NativeScenePreviewRegistry.isAttached()
         val workloadDetails = mutableMapOf<String, String>()
         val observedBackpressure = mutableMapOf<String, Long>()
+        val healthWindows = HashMap<String, HealthWindow>()
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             observedBackpressure[pipeline.id] = count
@@ -242,6 +243,19 @@ internal class DualOutputEngine(
             val window = if (generationStable) encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }
                 .sample(now, snapshot, sampleGeneration) else null
             if (window != null) asi.observeEncodedOutput(pipeline.id, window)
+            // Phase 07: feed every codec GROUP (leader pipeline only) one bounded,
+            // generation-stable health window. This is the one place per sweep that
+            // samples real production evidence; no per-frame codec queries anywhere.
+            val groupLeader = groupFor(pipeline.id).first().id
+            if (groupLeader == pipeline.id && window != null) {
+                healthWindows[groupLeader] = HealthWindow(
+                    configKey = DeviceCapabilityQualification.configKey(currentW, currentH, currentFps),
+                    targetFps = currentFps,
+                    codecGeneration = sampleGeneration,
+                    windowMs = window.endMs - window.startMs,
+                    frames = window.frames
+                )
+            }
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: currentFps,
                 RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
@@ -301,8 +315,13 @@ internal class DualOutputEngine(
             previousBackpressure.keys.retainAll(observedBackpressure.keys)
             previousBackpressure.putAll(observedBackpressure)
         }
+        sweepEncoderHealth(now, healthWindows)
         observeMediaGraphTransactions(now)
         for (pipeline in active) {
+            // A pending Phase 07 recovery recovery owns this group: do not start a
+            // second step-down transaction over it; the recovery plan owns the group.
+            val leaderId = groupFor(pipeline.id).first().id
+            if (recoveryControllers[leaderId]?.isPending() == true) continue
             if (asi.isProfileStepDownEligible(pipeline.id, now)) {
                 val currentProfile = synchronized(frameLock) { pipeline.profile }
                 val nextQuality = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.nextLowerQuality(currentProfile.quality)
@@ -319,6 +338,83 @@ internal class DualOutputEngine(
             }
         }
     }
+    /**
+     * One bounded recovery decision per sweep (every 2 s in the render owner).
+     *
+     * Feeds one real encoded-output window into the per-group bounded monitor and the
+     * evidence ledger, drains per-group bounded event counters, and — ONLY if the bounded
+     * monitor demands a replacement and the honest selection tier is verified — runs the
+     * SAME transactional switch-over path the workload/step-down logic uses. Everything
+     * is synchronous with respect to the render owner; nothing blocks it. The group is
+     * owned by the submitted replacement until it returns a terminal record, and the
+     * bounded attempt is recorded on exactly one terminal record per submitted plan.
+     */
+    private fun sweepEncoderHealth(nowMs: Long, windows: Map<String, HealthWindow>) {
+        if (windows.isEmpty() || released.get() || !running.get()) return
+        val cache = producerEvidenceCache()
+        val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
+        val evidence = cache.evidence(portrait)
+        for ((leaderId, ctx) in windows) {
+            val controller = recoveryControllers[leaderId] ?: continue
+            if (controller.isPending()) continue
+            val counters = recoveryCountersFor(leaderId)
+            val taken = counters.take()
+            controller.noteWindow(
+                nowMs, ctx.configKey, ctx.targetFps, ctx.windowMs, ctx.frames,
+                if (captureHealthName == "STALLED") 1 else 0,
+                taken.initFailures, taken.drainErrors, taken.formatChanges, ctx.codecGeneration
+            )
+            val currentProfile = synchronized(frameLock) {
+                pipelines.firstOrNull { it.id == leaderId }?.profile
+            } ?: inputs.firstOrNull { it.id == leaderId }?.profile ?: continue
+            val decision = controller.evaluate(nowMs, currentProfile.quality, currentProfile.fps, evidence)
+            if (decision == null || decision.plan == null) {
+                val reason = controller.lastRefusal
+                if (reason != null && recoveryLoggedRefusals.add(reason)) {
+                    Log.i(TAG, "[$leaderId] recovery not attempted: $reason")
+                }
+                continue
+            }
+            val plan = decision.plan
+            val requestedProfile = currentProfile.copy(
+                quality = plan.targetQuality,
+                fps = plan.targetFps,
+                videoBitrateKbps = 0
+            )
+            val gen = outputs[leaderId]?.currentEncoderGeneration() ?: continue
+            // Fence the plan to the codec generation observed at decision time: the plan
+            // cannot run against a generation that moved on. The pending fence keeps the
+            // group owned by this in-flight replacement; reconcilePendingTransactions
+            // above clears it exactly once the terminal record resolves.
+            controller.markPending(requestedProfile, gen, plan.attempt)
+            executeVideoProfileTransaction(leaderId, requestedProfile, nowMs)
+        }
+        reconcilePendingTransactions(nowMs)
+    }
+
+    /**
+     * A pending replacement is owned by its terminal record: once the transaction reaches
+     * COMMITTED_DOWNSTREAM_VERIFIED (or a local rejection/rollback), the bounded attempt is
+     * recorded and the pending fence is cleared exactly once. A still-in-flight record
+     * keeps the group owned by the commit — nothing is submitted over it.
+     */
+    private fun reconcilePendingTransactions(nowMs: Long) {
+        if (recoveryControllers.isEmpty()) return
+        val snapshot = mediaGraphTransactions.snapshot()
+        for ((leaderId, controller) in recoveryControllers) {
+            if (!controller.isPending()) continue
+            val record = snapshot[controller.groupId] ?: continue
+            if (!record.isTerminal) continue
+            val requested = controller.pendingRequested()
+            // Only a verified commit advances the last-known-good configuration. A
+            // local rejection or rollback keeps the prior configuration exactly where it was.
+            if (record.state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED && requested != null) {
+                controller.markKnownGood(requested)
+            }
+            controller.recordAttempt(nowMs)
+        }
+    }
+
     private val mediaGraphTransactions = MediaGraphTransaction(asi.sessionId)
     internal fun mediaGraphTransactionsSnapshot(): Map<String, MediaGraphTransaction.Record> =
         mediaGraphTransactions.snapshot()
@@ -409,7 +505,15 @@ internal class DualOutputEngine(
                     if (output == null || pipeline == null || released.get() || !running.get()) return null
                     val transform = OutputTransform.resolveFor(sourceWidth, sourceHeight, requestedProfile)
                     if (transform !is OutputTransform.Result.Success) return null
-                    val candidateCodec = output.prepareCandidateCodec(requested) ?: return null
+                    val candidateCodec = output.prepareCandidateCodec(requested)
+                    if (candidateCodec == null) {
+                        recoveryCountersFor(groupId).initFailures += 1
+                        // The honest init-result record changed: never answer recovery
+                        // questions from stale evidence.
+                        capabilityCache?.invalidate()
+                        Log.i(TAG, "[$groupId] replacement codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
+                        return null
+                    }
                     if (!output.prepareVideoPublicationTransition()) {
                         // Never detached; retire through the same coordinator path.
                         retireUnstartedCodec(output, candidateCodec)
@@ -470,6 +574,9 @@ internal class DualOutputEngine(
                         }
                         val retired = try { output.switchToCandidateCodec(candidate.codecCandidate) } catch (error: Throwable) {
                             Log.w(TAG, "[$groupId] codec handoff failed: ${error.message}"); null
+                        }
+                        if (retired != null && retired.drainFailure != null) {
+                            try { if (retired.drainFailure.get() != null) recoveryCountersFor(groupId).drainErrors += 1 } catch (_: Exception) { }
                         }
                         if (retired == null) {
                             // No active generation was detached; the candidate stays
@@ -541,7 +648,15 @@ internal class DualOutputEngine(
                 override fun rollbackToPrior(prior: MediaGraphTransaction.Spec, candidate: VideoProfileSwitchState?): Boolean {
                     if (output == null || pipeline == null) return false
                     if (candidate == null || !candidate.switched) return true
-                    val restoreCodec = output.prepareCandidateCodec(prior) ?: return false
+                    val restoreCodec = output.prepareCandidateCodec(prior)
+                    if (restoreCodec == null) {
+                        recoveryCountersFor(groupId).initFailures += 1
+                        // The honest init-result record changed: never answer recovery
+                        // questions from stale evidence.
+                        capabilityCache?.invalidate()
+                        Log.i(TAG, "[$groupId] rollback codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
+                        return false
+                    }
                     if (!output.prepareVideoPublicationTransition()) {
                         // Never detached; retire through the same coordinator path.
                         retirementCoordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
@@ -792,10 +907,82 @@ internal class DualOutputEngine(
                 val eventAt = maxOf(nowMs, asi.snapshot().mediaTransactions[updated.groupId]?.updatedAtMs ?: nowMs)
                 asi.observeMediaTransaction(eventAt, updated.transactionId, updated.groupId, updated.state.name, updated.reason,
                     rollbackRequalified = rollback && updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)
+                // Phase 07: a verified terminal transaction advances the known-good
+                // configuration for this group (commit and verified rollback alike).
+                if (updated.isTerminal && (updated.state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED
+                    || updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)) {
+                    val controller = recoveryControllers[updated.groupId]
+                    if (controller != null) {
+                        val profile = synchronized(frameLock) {
+                            pipelines.firstOrNull { it.id == updated.groupId }?.profile
+                        }
+                        if (profile != null) controller.markKnownGood(profile)
+                    }
+                }
             }
         }
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
+
+    // --- Phase 07: bounded, session-scoped production recovery -----------------
+    // One controller per encoder GROUP (shared codec); per-pipeline pipelines act as
+    // consumers of the group's single leader OutputPipeline. The controller owns a
+    // bounded monitor, a runtime evidence ledger, a pending-plan fence and the
+    // known-good configuration; the engine owns admission, transactions and all side effects.
+    private val recoveryControllers = java.util.HashMap<String, EncoderRecoveryController>()
+    private val recoveryCounters = java.util.HashMap<String, RecoveryCounters>()
+    private var capabilityCache: ProductionCapabilityCache? = null
+    private val recoveryLoggedRefusals = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun producerEvidenceCache(): ProductionCapabilityCache {
+        return capabilityCache ?: ProductionCapabilityCache { EncoderEvidenceReader.read() }.also { capabilityCache = it }
+    }
+    private fun recoveryCountersFor(groupId: String): RecoveryCounters =
+        recoveryCounters.getOrPut(groupId) { RecoveryCounters() }
+
+    /** Bounded event counters drained once per sweep; never per frame. */
+    private class RecoveryCounters {
+        var initFailures: Int = 0
+        var drainErrors: Int = 0
+        var formatChanges: Int = 0
+        fun take(): RecoveryCounters {
+            val snapshot = RecoveryCounters()
+            snapshot.initFailures = initFailures; snapshot.drainErrors = drainErrors
+            snapshot.formatChanges = formatChanges
+            initFailures = 0; drainErrors = 0; formatChanges = 0
+            return snapshot
+        }
+    }
+
+    private class HealthWindow(
+        val configKey: String,
+        val targetFps: Int,
+        val codecGeneration: Long,
+        val windowMs: Long,
+        val frames: Long
+    )
+
+    private fun initializeRecoveryState() {
+        recoveryControllers.clear()
+        recoveryCounters.clear()
+        recoveryLoggedRefusals.clear()
+        capabilityCache = null
+        val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
+        for (group in encodeGroups) {
+            val leader = group.first().id
+            val controller = EncoderRecoveryController(leader, portrait, 3, 10_000L)
+            val input = inputs.firstOrNull { it.id == leader }
+            if (input != null) controller.markKnownGood(input.profile)
+            recoveryControllers[leader] = controller
+        }
+    }
+
+    private fun releaseRecoveryState() {
+        recoveryControllers.values.forEach { it.reset() }
+        recoveryControllers.clear()
+        recoveryCounters.clear()
+        recoveryLoggedRefusals.clear()
+        capabilityCache = null
+    }
 
     /** Human-readable refusal from the last failed start(), for the status line. */
     fun refusalSummary(): String = refusal
@@ -1071,6 +1258,7 @@ internal class DualOutputEngine(
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
+        initializeRecoveryState()
 
         // Registered before display creation: Android delivers the initial content
         // size as well as later app/window rotations. Never recreate the projection.
@@ -2687,6 +2875,7 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        releaseRecoveryState()
         mediaGraphTransactions.retire(android.os.SystemClock.elapsedRealtime())
         audioSocketLineage.retire()
         val retirementSteps = CleanupSteps()

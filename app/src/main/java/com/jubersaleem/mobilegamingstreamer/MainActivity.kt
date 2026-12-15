@@ -186,6 +186,15 @@ class MainActivity : ComponentActivity() {
     private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
     /** Latest completed background platform query; missing evidence is UNKNOWN. */
     private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
+
+    // Phase 07: bounded, session-aware cache for the platform codec-list evidence.
+    // The platform reader never runs per frame; the UI and selection paths read the cache,
+    // which re-reads only on explicit refresh or session start.
+    private val capabilityCache by lazy {
+        com.jubersaleem.mobilegamingstreamer.capture.ProductionCapabilityCache {
+            try { EncoderEvidenceReader.read() } catch (_: Exception) { DeviceEncoderEvidence(false, emptyList()) }
+        }
+    }
     private var encoderProbeGeneration = 0L
     private var consentedRequestedProfiles: Map<String, DestinationProfile>? = null
     private var consentedOutputProfiles: Map<String, DestinationProfile>? = null
@@ -3063,7 +3072,7 @@ class MainActivity : ComponentActivity() {
     /** Both review and handoff run the same whole-session experience selection. */
     private fun selectStartupProfiles(requests: List<StreamRequest>): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
         val now = System.currentTimeMillis()
-        return com.jubersaleem.mobilegamingstreamer.capture.ExperienceDrivenStartup.select(
+        val report = com.jubersaleem.mobilegamingstreamer.capture.ExperienceDrivenStartup.select(
             requests, streamingMode, encoderEvidence, startupConditions(),
             com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now), now
         ) { selections ->
@@ -3072,6 +3081,13 @@ class MainActivity : ComponentActivity() {
                 com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.key(
                     this, profiles, currentStartupSessionSettings(), reviewed = false)
         }
+        // Phase 07: an honest four-layer qualification gate over the exact
+        // configurations that still carry a selection. A config the platform reports
+        // as UNSUPPORTED (a real recorded init failure or a complete negative advertisement)
+        // cannot be selected silently; everything else keeps its honest label.
+        return com.jubersaleem.mobilegamingstreamer.capture.CapabilityConfirmationPolicy.confirm(
+            report, encoderEvidence
+        )
     }
 
     /** No traffic is sent and no advertised link speed is treated as usable
@@ -4680,14 +4696,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Refresh both selection and editor labels from the same background query.
-     * Newer requests supersede late results; a failed read becomes UNKNOWN. */
+     * Newer requests supersede late results; a failed read becomes UNKNOWN.
+     * The evidence read goes through the bounded per-session capability cache so
+     * startup qualification stays fast and the platform codec-list reader never
+     * runs per frame; it is refreshed after real encoder-init records land. */
     private fun refreshEncoderSupport() {
         val portrait = orientation == "PORTRAIT"
         val ticket = ++encoderProbeGeneration
         Thread({
-            val evidence = try { EncoderEvidenceReader.read() } catch (_: Exception) {
-                DeviceEncoderEvidence(false, emptyList())
-            }
+            val evidence = capabilityCache.evidence(portrait, forceRefresh = true)
             val states = try { EncoderCapabilityProbe.probeStates(portrait, evidence) }
                 catch (_: Exception) { VideoCapabilityGate.unknownStates() }
             try {
