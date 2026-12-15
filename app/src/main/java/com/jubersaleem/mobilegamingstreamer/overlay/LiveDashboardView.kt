@@ -137,23 +137,44 @@ class LiveDashboardView(
             "clipped=${content > maxPx}"
     }
 
-    /** Render one state snapshot. Every element is set; unavailable values read "—". */
+    /** Per-view text guards: an identical value never invalidates the view. */
+    private var lastStatusText: String? = null
+    private var lastStatusDesc: String? = null
+    private var lastStatusWord: Int = -1
+    private var lastWatching: String? = null
+    private var lastLikes: String? = null
+    private var lastViews: String? = null
+    private var lastMsgs: String? = null
+    private var lastTime: String? = null
+
+    /** Render one state snapshot; identical texts are never re-assigned. */
     fun render(state: LiveDashboardState, nowMs: Long) {
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = item.value +
-                        state.asiSummary.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
-                    statusView.contentDescription = item.value +
-                        state.asiSummary.takeIf { it.isNotBlank() }?.let { ". ASI: $it. Codec output is local, not receiver playback." }.orEmpty()
-                    statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
-                    statusView.background = rounded(dp(9f), chipColor(state))
+                    val asiSummary = state.asiSummary.takeIf { it.isNotBlank() }
+                    val text = item.value + asiSummary?.let { "\n$it" }.orEmpty()
+                    if (text != lastStatusText) {
+                        statusView.text = text
+                        lastStatusText = text
+                    }
+                    val desc = item.value + asiSummary?.let { ". ASI: $it. Codec output is local, not receiver playback." }.orEmpty()
+                    if (desc != lastStatusDesc) {
+                        statusView.contentDescription = desc
+                        lastStatusDesc = desc
+                    }
+                    val chip = state.chipWord().hashCode()
+                    if (chip != lastStatusWord) {
+                        lastStatusWord = chip
+                        statusView.setTextColor(if (state.chipWord() == "LIVE") metrics.liveColor else metrics.primaryTextColor)
+                        statusView.background = rounded(dp(9f), chipColor(state))
+                    }
                 }
-                PillElement.WATCHING -> watchingValue.text = item.value
-                PillElement.LIKES -> likesValue.text = item.value
-                PillElement.VIEWS -> viewsValue.text = item.value
-                PillElement.MSGS -> msgsValue.text = item.value
-                PillElement.TIME -> timeValue.text = item.value
+                PillElement.WATCHING -> if (lastWatching != item.value) { lastWatching = item.value; watchingValue.text = item.value }
+                PillElement.LIKES -> if (lastLikes != item.value) { lastLikes = item.value; likesValue.text = item.value }
+                PillElement.VIEWS -> if (lastViews != item.value) { lastViews = item.value; viewsValue.text = item.value }
+                PillElement.MSGS -> if (lastMsgs != item.value) { lastMsgs = item.value; msgsValue.text = item.value }
+                PillElement.TIME -> if (lastTime != item.value) { lastTime = item.value; timeValue.text = item.value }
                 PillElement.APP_ICON, PillElement.EXPAND -> Unit
             }
         }

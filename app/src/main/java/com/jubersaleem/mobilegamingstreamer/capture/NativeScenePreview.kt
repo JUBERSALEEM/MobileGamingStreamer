@@ -73,6 +73,26 @@ internal class NativeScenePreview {
     private var failedRequest: NativeScenePreviewRegistry.Request? = null
     private var size = 0 to 0
 
+    /** Reusable per-frame draw closure. Streams the same "monitor" compositor
+     * call as before, but allocates nothing on the capture-only path: the
+     * scene/transition/texture are written into the latch before each submit. */
+    private val previewDraw = object : () -> Boolean {
+        var width = 0
+        var height = 0
+        var latchScene: com.arcstream.studio.ui.model.SceneState? = null
+        var latchTransition: com.arcstream.studio.ui.model.TransitionFrame? = null
+        var texture = 0
+        var matrix: FloatArray = FloatArray(16)
+        var sourceWidth = 0
+        var sourceHeight = 0
+        override fun invoke(): Boolean {
+            val compositor = renderer ?: return false
+            val scene = latchScene ?: return false
+            compositor.draw("monitor", width, height, scene, latchTransition, texture, matrix, sourceWidth, sourceHeight)
+            return true
+        }
+    }
+
     fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
         NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
         val acquired = NativeScenePreviewRegistry.acquire()
@@ -114,14 +134,17 @@ internal class NativeScenePreview {
             } else acquired?.release()
             val active = request ?: return
             if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
-            val compositor = renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
+            renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
             val draft = active.draft.get()
-            presenter?.submit(System.nanoTime()) {
-                compositor.draw("monitor", size.first, size.second,
-                    draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId),
-                    if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId),
-                    texture, matrix, width, height)
-            }
+            previewDraw.width = size.first
+            previewDraw.height = size.second
+            previewDraw.latchScene = draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId)
+            previewDraw.latchTransition = if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId)
+            previewDraw.texture = texture
+            previewDraw.matrix = matrix
+            previewDraw.sourceWidth = width
+            previewDraw.sourceHeight = height
+            presenter?.submit(System.nanoTime(), previewDraw)
         } catch (_: Exception) {
             failedRequest = request
             closeSurface()

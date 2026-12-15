@@ -1316,9 +1316,16 @@ class FloatingControlService : Service() {
         com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.value,
         com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.currentSessionId())
 
+    /** Last rendered ASI state, by value. Updates are skipped while it is
+     * identical — the formatter still runs (cheap, pure), only the view
+     * assignments and button state churn are avoided. */
+    private var lastAsiValue: FloatingAsiModel.View? = null
+
     private fun renderAsi() {
         val value = floatingAsi()
         displayedAsiSession = value.sessionId
+        if (value == lastAsiValue) return
+        lastAsiValue = value
         asiDetails?.text = value.detail
         asiAutoButton?.apply {
             isEnabled = value.canToggle
