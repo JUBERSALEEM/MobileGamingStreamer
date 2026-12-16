@@ -74,6 +74,53 @@ The genuinely missing pieces are **measurement-aware accounting**, an
   never promises quality from advertisement; the conservative alternative is a
   suggestion the caller adopts explicitly.
 
+**Pass 3 — production-integration wiring, duplicate-id refusal, live-join gates,
+integration tests, benchmark extension (JVM-verified; Android still NOT compiled):**
+
+- **Duplicate destination ids refuse admission** before any validation/accounting:
+  `SessionAdmission.evaluate` groups by id and refuses any duplicated id with
+  `UNSUPPORTED`, naming the duplicated ids and emitting no aggregate projection
+  (no encoder is ever allocated for a session that starts twice with the same id).
+- **Pre-start admission runs in both production start paths** before any allocation:
+  - Dual path (`startDualIfPlanned`): before `ReferenceScenes.beginProgrammes` /
+    `composition` / engine / EGL / codec / transport construction — refused sessions
+    never allocate anything. The engine's own admission remains the authoritative
+    fence; this is the visible, user-facing gate.
+  - Classic shared-encoder path (`startBroadcast`): before `MultiRtmpStream(`
+    construction — the session is refused (`stopBroadcast(UNABLE_TO_START_PREFIX,
+    armStopLatch = false)`) before any encoder/EGL/transport allocation is built.
+- **Live-join admission** before every output commits to the running encoder:
+  - Secondary output (`startSecondaryIfConfigured`): re-derives the batch
+    (primary + secondary) and re-evaluates admission; a refused secondary fails
+    loudly without touching the healthy primary.
+  - Extra outputs (`startExtrasIfConfigured`): the batch is rebuilt from the live
+    `extraSlots` + the candidate extra (primary + secondary + live extras + candidate)
+    on every join; a refused extra fails loudly without touching the healthy
+    siblings. Refused extra slots never register a slot/socket.
+- **Reservation semantics wired** through the existing `SessionStartGate`:
+  `DualOutputEngine.start()` holds the identity-fenced reservation across
+  `startLocked` and releases it in a `finally` — success, refusal, abort, or
+  exception all release exactly once; a double-release is rejected by identity
+  fence.
+- **`ActiveWorkloadSummary` churn-proofing**: `summarize()` keeps one
+  `activeById` map and one measured filter pass — O(destinations), no repeated
+  `firstOrNull` scans, no nested searches in the join/leave/recalc paths.
+- **`WorkloadAggregate.fromLive` uplink honesty**: `aggregateUplinkKbps` now
+  reports the full per-destination demand (video + audio + overhead + margin),
+  not just video bitrate — matching the configured-path semantics.
+- **14-scenario integration suite** (`ProductionIntegrationTest`) drives the REAL
+  integration boundary: `SessionAdmission.evaluate` (pre-start), `SessionStartGate`
+  (concurrency/release), `ActiveWorkloadSummary.summarize` +
+  `WorkloadSummaryBuilder.entries` (live aggregate, fenced), `AdmissionDecision.evaluate`
+  (live join) — first start, second compatible start, incompatible start, concurrent
+  starts, slow-vs-healthy, startup failure, live join, live removal, failed-join
+  rollback, stale generation/measurement rejection, thermal/memory admission,
+  unknown-capacity refusal, reservation release after every failure path, shutdown
+  with outstanding reservation — plus a duplicate-id refusal test.
+- **Benchmark** extended to 15 scenarios: adds live-join-revalidation (fresh-measured
+  aggregate + incremental projection + new-encoder requirement), duplicate-id-admission,
+  and concurrent-reservation (token identity-fence + retry after release).
+
 **Pass 2 — defect fixes, production wiring and publication (JVM-verified):**
 
 - **Group-join-aware workload.** `ActiveWorkloadSummary.incrementalEncoderPixelsPerSecond`
@@ -126,16 +173,14 @@ The genuinely missing pieces are **measurement-aware accounting**, an
 
 ## 4. Honesty limits of this pass (what is NOT done)
 
-- **Android compilation is NOT done**: Kotlin Android compilation of the changed
-  production sources (`DualOutputEngine`, `RtmpBroadcastService`, `PipelineRecording`,
-  `ActiveWorkloadSummary`, `AdmissionDecision`, `WorkloadAggregate`, `SessionAdmission`,
-  `WorkloadSummaryBuilder`, `SessionStartGate`, `AsiCoordinator`) and of the new
-  tests cannot be verified in this environment — the Android toolchain (Gradle, SDK,
-  AGP) is unavailable. Everything in this pass was verified in the JVM harness
-  only. The Android glue that would call the new components — service-side
-  `SessionAdmission` at the destination-start path, live-destination join/leave via
-  `WorkloadSummaryBuilder`/`SessionStartGate` in the real service — is the
-  documented follow-up; it is **not** compiled or run here.
+- **Android compilation is still NOT done**: the Android toolchain (Gradle, SDK,
+  AGP) is unavailable. The service-side wiring (`SessionAdmission` gates in
+  `startBroadcast`/`startDualIfPlanned`, live-join gates in `startSecondaryIfConfigured`/
+  `startExtrasIfConfigured`, `classicPlannedProfile` lifecycle) uses the same pure
+  components and signatures the harness verifies, and its syntax is parser-checked,
+  but it has **not** been compiled against Android or run on a device. Service
+  behavioral evidence (join admission verdict on a live session, refused-extra
+  behavior, pre-start refusal in a real engine session) remains NOT VERIFIED.
 - **Live measurement paths are not proven on device**: `DualOutputEngine.workloadSummary()`
   builds the aggregate from whatever runtime state it can see; where a joined-group
   measured window or the joined-encoder identity is not yet observed on device,

@@ -162,6 +162,52 @@ fun benchmarkMain() {
     check(preStart.groupCount == 2) { "scenario 12 group-count invariant" }
     record("pre-start-admission", 1, preStart.groupCount, preStart.workloadPixelsPerSecond, null)
 
+    // ---- 13. Live-join revalidation: admission over a join batch ----
+    val nowL = 10_000L
+    val liveEntries = listOf(
+        fresh("a", DestinationProfile(quality = "1080p", fps = 60), 60),
+        fresh("b", DestinationProfile(quality = "1080p", fps = 60), 60))
+    val liveSum = ActiveWorkloadSummary.summarize(liveEntries, nowL)
+    check(liveSum.groupCount == 1 && liveSum.freshHealthyCount == 2) { "scenario 13 invariant" }
+    val joinProposal = DestinationProfile(quality = "720p", fps = 30)
+    val joinAdmission = AdmissionDecision.evaluate(liveSum, joinProposal,
+        capacity = AdmissionDecision.Capacity(encodedPixelsPerSecond = 500_000_000L, uplinkKbps = 1_000_000L,
+            maxGroups = 8, safety = AdmissionDecision.SafetyState.SAFE), nowMs = nowL)
+    val joinIncremental = ActiveWorkloadSummary.incrementalEncoderPixelsPerSecond(liveSum, joinProposal)
+    check(joinIncremental.requiresNewEncoder) { "scenario 13 incremental invariant" }
+    check(joinAdmission.verdict == AdmissionDecision.Verdict.ADMITTED_VERIFIED) { "scenario 13 admission invariant" }
+    record("live-join-revalidation", 1, liveSum.groupCount + 1, joinAdmission.projection?.encoderPixelsPerSecond, null)
+
+    // ---- 14. Duplicate-id admission: refused by the same batch path ----
+    val dupAdmission = SessionAdmission.evaluate(listOf(
+        "a" to p1080x60, "a" to p1080x60, "b" to DestinationProfile(quality = "720p", fps = 30)), thermalStatus = 0)
+    check(dupAdmission.verdict == AdmissionDecision.Verdict.UNSUPPORTED) { "scenario 14 invariant" }
+    check(dupAdmission.invalidIds == listOf("a")) { "scenario 14 invalid-ids invariant" }
+    record("duplicate-id-admission", 1, dupAdmission.groupCount, dupAdmission.workloadPixelsPerSecond, null)
+
+    // ---- 15. Concurrent reservation: gate serializes, releases on a path ----
+    val gate = SessionStartGate()
+    val acquires = java.util.concurrent.atomic.AtomicInteger(0)
+    val duplicates = java.util.concurrent.atomic.AtomicBoolean(false)
+    val threads = (0 until 8).map {
+        Thread({
+            val t = gate.tryAcquire()
+            if (t != null) {
+                acquires.incrementAndGet()
+                gate.release(t)
+                // A released token must not be reusable: a second release of it must fail.
+                if (gate.release(t)) duplicates.set(true)
+            }
+        }).apply { start() }
+    }
+    threads.forEach { it.join() }
+    check(acquires.get() >= 1) { "scenario 15 invariant" }
+    check(!duplicates.get()) { "scenario 15 double-release invariant" }
+    val retry = gate.tryAcquire()
+    check(retry != null) { "scenario 15 retry invariant" }
+    gate.release(retry!!)
+    record("concurrent-reservation", acquires.get(), 1, null, null)
+
     println("PHASE08_BENCH_END")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

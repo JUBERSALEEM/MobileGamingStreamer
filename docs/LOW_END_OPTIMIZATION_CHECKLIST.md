@@ -14,9 +14,9 @@ establish device verification. Preserve the phase names and order when updating 
 | 05. Audio Processing Optimization | Partial | Previously reported partial; not reassessed in Phase 02. |
 | 06. Preview, Overlay and Background Workload Optimization | Not started | Not assessed or started in Phase 02. |
 | 07. Low-End Device Capability and Encoder Optimization | Not started | Not assessed or started in Phase 02. |
-| 08. Multistream Workload Optimization | Partial | Source reviewed; pure components JVM-verified (730 tests, 0 failures); benchmark harness green (12 scenarios); Android build and physical-device verification pending. Pre-start admission, live publication, concurrency reservation implemented and JVM-verified; Android/service wiring and device evidence NOT VERIFIED. |
+| 08. Multistream Workload Optimization | Partial | Source reviewed; pure components JVM-verified (745 tests, 0 failures); benchmark harness green (15 scenarios); Android build and physical-device verification pending. Pre-start admission wired into BOTH production start paths (dual + classic) before any allocation, live-join admission wired before secondary/extra outputs commit, duplicate-id refusal, single-pass workload accounting, honest live uplink; all JVM-verified, Android/service wiring and device evidence NOT VERIFIED. |
 | 09. Intelligent Runtime Performance and Thermal Management | Not started | Not assessed or started in Phase 02. |
-| 10. Integration, Benchmarking and Real-Device Verification | Partial | JVM harness + benchmark harness green (12 scenarios); Android/device verification remains pending. |
+| 10. Integration, Benchmarking and Real-Device Verification | Partial | JVM harness + benchmark harness green (745 tests, 0 failures; 15 scenarios); Android/device verification remains pending. |
 
 Phase 02: stale producer-only frames wait directly on their existing producer fence; normal
 frames retain producer and consumer synchronization. Timeout/failure does not grant reuse.

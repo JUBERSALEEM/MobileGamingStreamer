@@ -62,6 +62,18 @@ nothing about a real stream on a phone.
    concurrent session starts from over-allocating (one session in flight at
    a time). **NOT VERIFIED** on device — the JVM-verified semantics cover the
    ordering contract, not the service-code call site.
+5. **NEW (pass 3):** verify the dual-path preflight actually refuses before any
+   allocation in a real engine session ( refused session must not create
+   `MediaProjection`, `Surface`, `MediaCodec`, or `RtmpClient`) and names the
+   reason; verify the classic path preflight refuses before `MultiRtmpStream(`
+   construction. **NOT VERIFIED** — requires a live device session.
+6. **NEW (pass 3):** verify a refused secondary output fails loudly without
+   tearing down the healthy primary; verify a refused extra output leaves
+   siblings on their sockets and registers nothing. **NOT VERIFIED** —
+   service behavior on a live engine; the JVM-verified `SessionAdmission` /
+   `SessionStartGate` semantics pin the contract, not the service call site.
+7. **NEW (pass 3):** verify the duplicate-destination-id refusal fires before
+   validation and names the duplicated ids on a real session. **NOT VERIFIED**.
 
 ## 5. Per-destination isolation (C6)
 
