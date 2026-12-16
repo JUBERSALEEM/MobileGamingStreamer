@@ -3586,6 +3586,26 @@ class RtmpBroadcastService : Service() {
             secondaryDetail = ""
             return
         }
+        // Phase 08 (live-join revalidation): before the secondary output
+        // commits to the running encoder, confirm the shared-encoder batch
+        // still fits the session's aggregate budget. Refused outputs fail
+        // loudly without touching the healthy primary.
+        val shared = classicPlannedProfile
+        if (shared != null) {
+            val liveAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
+                listOf("primary" to shared, "secondary" to shared),
+                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+            )
+            if (liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+                liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$secondaryLabel: live-join admission refused (${liveAdmission.verdict}): ${liveAdmission.reason}")
+                Log.w(TAG, sanitizeDiagnosticText("secondary admission refused: ${liveAdmission.verdict}: ${liveAdmission.reason}"))
+                secondaryDetail = "not started: ${liveAdmission.reason}"
+                failSecondaryOutput("not started: ${liveAdmission.reason}")
+                return
+            }
+            Log.i(TAG, "secondary live-join admission: ${liveAdmission.verdict} (${liveAdmission.groupCount} group(s), ${liveAdmission.workloadPixelsPerSecond} px/s, ${liveAdmission.uploadKbps} kbps)")
+        }
         secondaryConfirmed = false
         secondaryFailed = false
         secondaryFailureDetail = ""
@@ -3618,6 +3638,29 @@ class RtmpBroadcastService : Service() {
         pendingExtraLabels = emptyList()
         urls.forEachIndexed { position, url ->
             val label = labels.getOrNull(position)?.ifBlank { null } ?: "Stream ${position + 3}"
+            // Phase 08 (live-join revalidation): before a new extra output
+            // commits to the running encoder it must still fit the session's
+            // aggregate budget. Refused outputs fail loudly WITHOUT touching
+            // the healthy siblings; the capacity view is re-derived from the
+            // live planned batch, never from stale numbers.
+            val shared = classicPlannedProfile
+            if (shared != null) {
+                val liveBatch = mutableListOf<Pair<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>>()
+                liveBatch.add("primary" to shared)
+                if (!secondaryStreamUrl.isNullOrBlank()) liveBatch.add("secondary" to shared)
+                extraSlots.forEachIndexed { idx, _ -> liveBatch.add("extra-$idx" to shared) }
+                liveBatch.add("extra-$position" to shared)
+                val liveAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
+                    liveBatch,
+                    thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+                )
+                if (liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+                    liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
+                    recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$label: live-join admission refused (${liveAdmission.verdict}): ${liveAdmission.reason}")
+                    Log.w(TAG, sanitizeDiagnosticText("extra admission refused: ${liveAdmission.verdict}: ${liveAdmission.reason}"))
+                    return@forEachIndexed
+                }
+            }
             // The checker needs the slot and the slot needs the engine
             // index: the box breaks the cycle (no callback can fire
             // before the socket connects, so the null window is safe).
