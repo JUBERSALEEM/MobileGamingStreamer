@@ -381,13 +381,36 @@ internal class DualOutputEngine(
                 fps = plan.targetFps,
                 videoBitrateKbps = 0
             )
+            // A rollback already in flight owns the group; the recovery plan must
+            // not be submitted over it. It is refused here at the decision point,
+            // never consumed from the bounded-attempt budget.
+            if (mediaGraphTransactions.hasUncertainRollback(leaderId)) continue
             val gen = outputs[leaderId]?.currentEncoderGeneration() ?: continue
             // Fence the plan to the codec generation observed at decision time: the plan
             // cannot run against a generation that moved on. The pending fence keeps the
             // group owned by this in-flight replacement; reconcilePendingTransactions
             // above clears it exactly once the terminal record resolves.
             controller.markPending(requestedProfile, gen, plan.attempt)
-            executeVideoProfileTransaction(leaderId, requestedProfile, nowMs)
+            val record = executeVideoProfileTransaction(leaderId, requestedProfile, nowMs)
+            if (record.isTerminal) {
+                // Synchronously terminal: the plan never reached downstream verification.
+                // Clear the fence right away; never consume a bounded attempt for a
+                // plan that never prepared (validation rejection / superseded / expired).
+                val liveGen = outputs[leaderId]?.currentEncoderGeneration() ?: -1L
+                val stale = controller.isPendingGenerationStale(liveGen)
+                controller.clearPending()
+                val engaged = when (record.state) {
+                    MediaGraphTransaction.State.ABORTED_PREPARE_FAILED,
+                    MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+                    MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
+                    MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
+                    else -> false
+                }
+                if (engaged && !stale) controller.recordAttempt(nowMs)
+            } else {
+                // The plan owns the group until the transaction concludes downstream.
+                controller.setPendingTransactionId(record.transactionId)
+            }
         }
         reconcilePendingTransactions(nowMs)
     }
@@ -405,13 +428,34 @@ internal class DualOutputEngine(
             if (!controller.isPending()) continue
             val record = snapshot[controller.groupId] ?: continue
             if (!record.isTerminal) continue
-            val requested = controller.pendingRequested()
-            // Only a verified commit advances the last-known-good configuration. A
-            // local rejection or rollback keeps the prior configuration exactly where it was.
-            if (record.state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED && requested != null) {
-                controller.markKnownGood(requested)
+            // The record must be the one belonging to the pending plan — never an
+            // older record for this group. Stale generations cannot commit, rollback
+            // or mutate: clear and leave the plan unresolved.
+            if (controller.pendingTransactionId() != record.transactionId) continue
+            // A pending plan fenced at a stale codec generation cannot be
+            // reconciled against the current owner: the generation moved on
+            // under the plan, so the plan is dead — clear it WITHOUT consuming
+            // the bounded attempt or mutating known-good.
+            val liveGen = outputs[leaderId]?.currentEncoderGeneration() ?: continue
+            if (controller.isPendingGenerationStale(liveGen)) {
+                controller.clearPending()
+                Log.i(TAG, "[$leaderId] stale pending recovery plan cleared")
+                continue
             }
-            controller.recordAttempt(nowMs)
+            // Clear the pending fence for every terminal record: the group must be
+            // unowned by the submitted plan so the next sweep can submit again.
+            controller.clearPending()
+            // Only a plan that actually ENGAGED the switch consumes the bounded
+            // attempt. Records that never prepared, or that were rejected by
+            // validation or superseded before any switch, never spent budget.
+            val engaged = when (record.state) {
+                MediaGraphTransaction.State.ABORTED_PREPARE_FAILED,
+                MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+                MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
+                MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
+                else -> false
+            }
+            if (engaged) controller.recordAttempt(nowMs)
         }
     }
 
@@ -1292,7 +1336,7 @@ internal class DualOutputEngine(
             } catch (error: RuntimeException) {
                 Log.e(TAG, "render worker failed: ${error.javaClass.simpleName}")
                 captureEvent("render_worker_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
-                for (input in inputs) failOutput(input.id, FailureReason.INTERNAL)
+                for (input in inputs) outputFaulted(input.id, "render worker failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
             } finally {
                 Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, -1)
                 ready.countDown() // setup exceptions must not strand the startup waiter
@@ -1597,18 +1641,19 @@ internal class DualOutputEngine(
             isCurrent = { running.get() && !released.get() && synchronized(frameLock) {
                 pipelines.any { it.id == groupId && it.presenterToken === token }
             } },
-            action = { for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL) }
+            action = { for (member in groupFor(groupId)) outputFaulted(member.id, "presenter failed", EncoderFailureCategory.INTERNAL) }
         )
         synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
     }
 
     /** Codec identity is checked when this event runs, not only when the
      * drain detected the error; a replacement may have won in between. */
-    private fun postEncoderFailure(owner: OutputPipeline, generation: Long, message: String) {
+    private fun postEncoderFailure(owner: OutputPipeline, generation: Long, message: String,
+        category: EncoderFailureCategory = EncoderFailureCategory.DRAIN_ERROR) {
         captureCommands.submitIfCurrent(
             isCurrent = { running.get() && !released.get() && outputs[owner.id] === owner &&
                 owner.currentEncoderGeneration() == generation },
-            action = { outputFaulted(owner.id, message) }
+            action = { outputFaulted(owner.id, message, category) }
         )
         synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
     }
@@ -1617,9 +1662,12 @@ internal class DualOutputEngine(
         val (outW, outH) = input.profile.dimensions()
         val resolution = OutputTransform.resolveFor(sourceWidth, sourceHeight, input.profile)
         if (resolution !is OutputTransform.Result.Success) {
+            // Plan-time geometry/config refusal: not an encoder fault. Routed through the
+            // failure-classification path so the honest category (INTERNAL — a refusal, not
+            // a drain or init failure) is preserved and no recovery evidence is fabricated.
             val reason = (resolution as OutputTransform.Result.Failure).rejection
             Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
-            failOutput(input.id, FailureReason.INTERNAL)
+            outputFaulted(input.id, "transform refused: ${reason.message()}", EncoderFailureCategory.INTERNAL)
             return
         }
         val placement = resolution.placement
@@ -1634,8 +1682,8 @@ internal class DualOutputEngine(
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
             encoderName = admittedEncoders.getValue(groupFor(input.id).first().id),
             transport = pipelineTransport(input.id),
-            onFatal = { message -> outputFaulted(input.id, message) },
-            onEncoderFatal = { owner, generation, message -> postEncoderFailure(owner, generation, message) },
+            onFatal = { message, category -> outputFaulted(input.id, message, category) },
+            onEncoderFatal = { owner, generation, message, category -> postEncoderFailure(owner, generation, message, category) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
@@ -1651,7 +1699,7 @@ internal class DualOutputEngine(
             val parent = outputs[leader]
             if (parent == null) {
                 output.releaseWith(retirementCoordinator).join()
-                failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+                outputFaulted(input.id, "shared encoder leader unavailable", EncoderFailureCategory.INIT_FAILURE)
                 return
             }
             parent.attachConsumer(output)
@@ -1666,7 +1714,7 @@ internal class DualOutputEngine(
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
             output.releaseWith(retirementCoordinator).join()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            outputFaulted(input.id, "encoder unavailable at ${outW}x$outH", EncoderFailureCategory.INIT_FAILURE)
             return
         }
 
@@ -1676,7 +1724,7 @@ internal class DualOutputEngine(
         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
             Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
             output.releaseWith(retirementCoordinator).join()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            outputFaulted(input.id, "eglCreateWindowSurface failed", EncoderFailureCategory.INIT_FAILURE)
             return
         }
 
@@ -1692,7 +1740,7 @@ internal class DualOutputEngine(
                 }, diagnosticLane = output.diagnosticLane)
         } catch (error: Exception) {
             output.releaseWith(retirementCoordinator).join()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            outputFaulted(input.id, "presenter surface failed (${error.javaClass.simpleName})", EncoderFailureCategory.INIT_FAILURE)
             return
         }
         val pipeline = Pipeline(
@@ -1906,6 +1954,11 @@ internal class DualOutputEngine(
                     }
                 }
             }
+            // Reconnect expiry: a transport failure, not an encoder fault. The honest
+            // reason is TRANSPORT_FAILED and the expectedReconnect fence must be kept
+            // verbatim — only an output still RECONNECTING on this target/generation can
+            // fail here. The failure never feeds encoder-recovery bookkeeping (a
+            // transport reconnect is owned by the reconnect path, not the codec path).
             if (expired) failOutput(id, FailureReason.TRANSPORT_FAILED, target to priorGeneration)
             return
         }
@@ -2357,7 +2410,7 @@ internal class DualOutputEngine(
                         drewAny = true
                     }
                 } catch (error: Exception) {
-                    failOutput(pipeline.id, FailureReason.INTERNAL)
+                    outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 } finally {
                     if (offered && !submitted) pipeline.output.cancelLineage(ptsNs)
@@ -2656,21 +2709,54 @@ internal class DualOutputEngine(
             Log.w(TAG, "[$id] audio not yet deliverable: $message")
             return
         }
-        Log.e(TAG, "[$id] audio delivery failed: $message")
-        outputFaulted(id, "audio delivery failed: $message")
+        // Honest classification: the audio send could not be delivered to the
+        // transport — a transport/destination write failure, never an encoder fault.
+        outputFaulted(id, "audio delivery failed: $message", EncoderFailureCategory.NETWORK)
     }
 
     /**
      * One output faulted after it was live (or while starting). Only that
      * output is failed. The session continues only if another output still runs.
+     *
+     * Every caller passes the honest category for its failure source. The
+     * category is preserved until the failure is routed: only policy-recoverable
+     * categories feed the bounded recovery bookkeeping, and no other category
+     * may trigger a codec downgrade.
      */
-    private fun outputFaulted(id: String, message: String) {
+    private fun outputFaulted(id: String, message: String, category: EncoderFailureCategory) {
         // Faults that arrive during teardown are part of the stop, not failures.
         if (released.get()) return
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
-        Log.e(TAG, "[$id] output faulted: ${sanitizeDiagnosticText(message)}")
-        failOutput(id, FailureReason.INTERNAL)
+        Log.e(TAG, "[$id] output faulted: ${sanitizeDiagnosticText(message)} (category=$category)")
+        recordFailureCategory(category, id)
+        failOutput(id, failureReasonForCategory(category))
+    }
+
+    /** Maps a classified failure to the honest lifecycle reason used for the user-visible
+     * outcome. The category is preserved through classification; this is only the label. */
+    private fun failureReasonForCategory(category: EncoderFailureCategory): FailureReason =
+        when (category) {
+            EncoderFailureCategory.NETWORK -> FailureReason.TRANSPORT_FAILED
+            EncoderFailureCategory.AUTH_REFUSED -> FailureReason.AUTH_REFUSED
+            EncoderFailureCategory.CAPTURE_LOST -> FailureReason.CAPTURE_LOST
+            EncoderFailureCategory.INIT_FAILURE, EncoderFailureCategory.DRAIN_ERROR,
+            EncoderFailureCategory.OUTPUT_STALLED -> FailureReason.ENCODER_UNAVAILABLE
+            EncoderFailureCategory.THERMAL, EncoderFailureCategory.INTERNAL,
+            EncoderFailureCategory.UNKNOWN -> FailureReason.INTERNAL
+        }
+
+    /** Feed recovery bookkeeping ONLY for policy-recoverable categories. A drain death or
+     * an encoder init failure is real, bounded evidence; thermal/network/auth/capture/
+     * internal/unknown failures must never claim encoder-failure evidence. */
+    private fun recordFailureCategory(category: EncoderFailureCategory, id: String) {
+        if (!EncoderRecoveryPolicy.isRecoverable(category)) return
+        val counters = recoveryCountersFor(groupFor(id).first().id)
+        when (category) {
+            EncoderFailureCategory.DRAIN_ERROR -> counters.drainErrors += 1
+            EncoderFailureCategory.INIT_FAILURE -> counters.initFailures += 1
+            else -> { /* no fabricated evidence: no counters for internal/unknown/stall/thermal */ }
+        }
     }
 
     private fun initEgl(): Boolean {

@@ -114,7 +114,10 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)", ENGINE)
 
     def test_render_failures_do_not_silently_keep_live_state(self):
-        self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
+        # Render failures route through the honest category-aware path, not a raw
+        # INTERNAL failOutput, and never silently keep LIVE state.
+        self.assertIn('outputFaulted(pipeline.id, "render failed (', ENGINE)
+        self.assertIn('EncoderFailureCategory.INTERNAL)', ENGINE)
         self.assertIn("val reason = CaptureFrameGate.failureAfterWait(everCaptured)", ENGINE)
         deadline = ENGINE.split('if (freshness.timedOut(', 1)[1].split('// 2b.', 1)[0]
         self.assertIn('markCaptureSuspended(true)', deadline)

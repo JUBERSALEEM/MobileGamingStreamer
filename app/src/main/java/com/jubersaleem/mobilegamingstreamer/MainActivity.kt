@@ -3085,6 +3085,13 @@ class MainActivity : ComponentActivity() {
         // configurations that still carry a selection. A config the platform reports
         // as UNSUPPORTED (a real recorded init failure or a complete negative advertisement)
         // cannot be selected silently; everything else keeps its honest label.
+        //
+        // This gate intentionally receives NO runtime/sustained evidence maps: they
+        // are session-scoped evidence from the live engine's per-group recovery
+        // controllers, and no session exists yet at GO LIVE review/handoff time.
+        // The gate therefore presents advertisement/init-tier honesty here — never a
+        // fabricated production tier. Real frame-production evidence, when it exists,
+        // is consumed by the in-session recovery/adaptation paths.
         return com.jubersaleem.mobilegamingstreamer.capture.CapabilityConfirmationPolicy.confirm(
             report, encoderEvidence
         )

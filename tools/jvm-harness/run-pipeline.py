@@ -25,7 +25,7 @@ tests += [tb/'DeviceCapabilityQualificationTest.kt', tb/'EncoderHealthMonitorTes
 # Phase 07 production integration: runtime ledger, capability cache, recovery controller,
 # honest failure classification and honest pre-flight confirmation gate.
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RuntimeEvidenceLedger.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProductionCapabilityCache.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderRecoveryPolicy.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderRecoveryController.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CapabilityConfirmationPolicy.kt']
-tests += [tb/'RuntimeEvidenceLedgerTest.kt', tb/'ProductionCapabilityCacheTest.kt', tb/'EncoderRecoveryPolicyTest.kt', tb/'EncoderRecoveryControllerTest.kt', tb/'CapabilityConfirmationPolicyTest.kt', tb/'RecoveryIntegrationTest.kt']
+tests += [tb/'RuntimeEvidenceLedgerTest.kt', tb/'ProductionCapabilityCacheTest.kt', tb/'EncoderRecoveryPolicyTest.kt', tb/'EncoderRecoveryControllerTest.kt', tb/'CapabilityConfirmationPolicyTest.kt', tb/'RecoveryIntegrationTest.kt', tb/'CapabilityRulesSustainableLedgerTest.kt', tb/'EncoderRecoveryPendingPlanTest.kt']
 main += [root/'tools/jvm-harness/stubs/DualOutputEngineStub.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt']
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']

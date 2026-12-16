@@ -127,14 +127,42 @@ object CapabilityRules {
 
     /**
      * Sustainable capability for Smart Auto: combines real init results, advertised
-     * size/rate support, and real-time `PerformancePoint` coverage when reported.
+     * size/rate support, real-time `PerformancePoint` coverage when reported, and —
+     * when supplied — real encoded-frame evidence from the session ledger. Real frame
+     * production at the exact configuration (window long enough, ratio at or above
+     * the healthy threshold, stalls within the bound) is SUPPORTED, never an
+     * advertisement-only verdict. A sustained window promotes the same way. Every
+     * other evidence path is honest: a real failed init beats advertisement, an
+     * unreadable or incomplete codec list is UNKNOWN, and never-tested or unhealthy
+     * evidence is never described as sustainable. First-time startup with no ledger
+     * evidence stays advertisement/init-tier, never SUSTAINED.
      * When an encoder does not report performance points (`performancePoint == null`
      * or returns `null`), it falls back to [effective] so legacy/unspecified codecs
      * remain compatible. When every size/rate-supporting encoder explicitly reports
      * `performancePoint == false`, the rung is treated as theoretically supported
      * only (not sustainable for Smart Auto).
      */
-    fun sustainable(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState {
+    fun sustainable(
+        evidence: DeviceEncoderEvidence,
+        width: Int,
+        height: Int,
+        fps: Int,
+        runtime: RuntimeFrameEvidence? = null,
+        sustainedMs: Long? = null
+    ): CapabilityState {
+        // Real frame-production evidence outranks any advertisement. The ledger only
+        // returns generation-fresh, exact-config windows; this check refuses anything
+        // that does not match the exact configuration or fails to qualify.
+        val key = DeviceCapabilityQualification.configKey(width, height, fps)
+        val runtimeHealthy = runtime != null && runtime.configKey == key &&
+            runtime.windowMs >= DeviceCapabilityQualification.RUNTIME_MIN_WINDOW_MS &&
+            (runtime.ratio(fps) ?: 0.0) >= DeviceCapabilityQualification.RUNTIME_MIN_FRAME_RATIO &&
+            runtime.stalls <= DeviceCapabilityQualification.RUNTIME_MAX_STALLS
+        if (runtimeHealthy) return CapabilityState.SUPPORTED
+        // A sustained window only promotes when it is not contradicted by a healthy runtime window.
+        val sustainedHealthy = sustainedMs != null && sustainedMs >= DeviceCapabilityQualification.SUSTAINED_WINDOW_MS &&
+            (runtime == null || runtimeHealthy)
+        if (sustainedHealthy) return CapabilityState.SUPPORTED
         val init = initState(evidence, width, height, fps)
         if (init == CapabilityState.UNSUPPORTED) return CapabilityState.UNSUPPORTED
         if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
@@ -411,7 +439,9 @@ object StreamingProfileSelector {
         requests: List<StreamRequest>,
         mode: StreamingMode,
         evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions = StartupPreflightConditions()
+        conditions: StartupPreflightConditions = StartupPreflightConditions(),
+        runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()
     ): StreamingSelectionReport {
         val perDestConditions = if (mode == StreamingMode.AUTO && requests.isNotEmpty() &&
             conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
@@ -422,7 +452,7 @@ object StreamingProfileSelector {
                 .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
-        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions) }
+        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions, runtime, sustained) }
         fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
             rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
                 if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
@@ -435,7 +465,7 @@ object StreamingProfileSelector {
         // already match. The same result is used for review and real routing.
         val afterInstanceResolve = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
             CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
-            commonAutomaticProfile(individual, evidence, perDestConditions) ?: individual
+            commonAutomaticProfile(individual, evidence, perDestConditions, runtime, sustained) ?: individual
         else individual
         val activeGroups = groups(afterInstanceResolve)
         val selections = if (mode == StreamingMode.AUTO && activeGroups.size > 1 && afterInstanceResolve.none { it.blocked } &&
@@ -479,7 +509,8 @@ object StreamingProfileSelector {
      * A common configuration is an OS advertisement, never a sustained-load
      * or network-capacity qualification. CUSTOM never enters this path. */
     private fun commonAutomaticProfile(rows: List<StreamingSelection>, evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions): List<StreamingSelection>? {
+        conditions: StartupPreflightConditions, runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()): List<StreamingSelection>? {
         if (rows.size < 2) return null
         val profiles = rows.map { it.selected ?: return null }
         // RootEncoder's shared path does not honour a named encoder.
@@ -491,7 +522,7 @@ object StreamingProfileSelector {
         val ceiling = profiles.minOf { it.effectiveVideoBitrateKbps() }
         val commonRequest = profiles.first().copy(quality = quality, fps = fps, videoBitrateKbps = ceiling)
         val candidate = selectOne(rows.first().destinationId, rows.first().label, commonRequest,
-            StreamingMode.AUTO, evidence, conditions)
+            StreamingMode.AUTO, evidence, conditions, runtime, sustained)
         val selected = candidate.selected ?: return null
         // A common rung must remain within every already-selected profile and
         // each user's explicit ceiling. Refuse rather than invent a legal rate.
@@ -538,8 +569,14 @@ object StreamingProfileSelector {
         requested: DestinationProfile,
         mode: StreamingMode,
         evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions = StartupPreflightConditions()
+        conditions: StartupPreflightConditions = StartupPreflightConditions(),
+        runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()
     ): StreamingSelection {
+        // runtime/sustained are session-scoped evidence from the live engine's
+        // per-group recovery controllers. The pre-GO LIVE review path passes empty
+        // maps honestly (no session exists yet); the harness supplies real ones.
+        // Empty maps keep every rung at advertisement/init tier — never fabricated.
         val requestedRung = Rung(requested.quality, DestinationProfileRules.snapFps(requested.fps))
         val portrait = requested.orientation == OutputOrientation.PORTRAIT
         val requestedKbps = if (requested.videoBitrateKbps > 0) {
@@ -559,7 +596,8 @@ object StreamingProfileSelector {
 
         fun sustainableStateOf(rung: Rung): CapabilityState {
             val (w, h) = rung.dimensions(portrait)
-            val sus = CapabilityRules.sustainable(evidence, w, h, rung.fps)
+            val key = DeviceCapabilityQualification.configKey(w, h, rung.fps)
+            val sus = CapabilityRules.sustainable(evidence, w, h, rung.fps, runtime[key], sustained[key])
             return if (sus == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
                 CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
             } else sus

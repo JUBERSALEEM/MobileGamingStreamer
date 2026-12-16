@@ -31,7 +31,7 @@ internal class EncoderRecoveryController(
     val ledger = RuntimeEvidenceLedger()
 
     /** One pending replacement: the transaction is in flight and owns the group. */
-    private data class PendingPlan(val targetKey: String, val requested: DestinationProfile, val generationAtPlan: Long, val attempt: Int)
+    private data class PendingPlan(val targetKey: String, val requested: DestinationProfile, val generationAtPlan: Long, val attempt: Int, val transactionId: Long = -1L)
 
     @Volatile private var pending: PendingPlan? = null
 
@@ -50,14 +50,26 @@ internal class EncoderRecoveryController(
     }
 
     /** The replacement for [targetKey] is in flight; the group is now owned by it. */
-    fun markPending(requested: DestinationProfile, generationAtPlan: Long, attempt: Int) {
+    fun markPending(requested: DestinationProfile, generationAtPlan: Long, attempt: Int, transactionId: Long = -1L) {
         pending = PendingPlan(
             DeviceCapabilityQualification.configKey(
                 requested.dimensions().first, requested.dimensions().second,
                 com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(requested.fps)
-            ), requested, generationAtPlan, attempt
+            ), requested, generationAtPlan, attempt, transactionId
         )
     }
+
+    /** Set the transaction id of the pending plan once the transaction is submitted.
+     * A transaction never stamps itself retroactively; the plan stays fenced to the
+     * exact in-flight transaction so a terminal record cannot be mistaken for it. */
+    fun setPendingTransactionId(transactionId: Long) {
+        val p = pending ?: return
+        if (p.transactionId == transactionId) return
+        pending = p.copy(transactionId = transactionId)
+    }
+
+    /** The transaction id of the pending plan, or null. */
+    fun pendingTransactionId(): Long? = pending?.transactionId?.takeIf { it >= 0L }
 
     fun pendingRequested(): DestinationProfile? = pending?.requested
 

@@ -100,7 +100,7 @@ object DeviceCapabilityQualification {
         val key = configKey(width, height, fps)
         val advertised = CapabilityRules.advertised(evidence, width, height, fps)
         val init = CapabilityRules.initState(evidence, width, height, fps)
-        val sustainable = CapabilityRules.sustainable(evidence, width, height, fps)
+        val sustainable = CapabilityRules.sustainable(evidence, width, height, fps, runtime, sustainedMs)
 
         if (init == CapabilityState.UNSUPPORTED) {
             return QualificationState(

@@ -65,9 +65,11 @@ class OutputPipeline(
     /**
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
+     * The category is whatever the drain loop's honest failure source claims:
+     * a drain death is DRAIN_ERROR, a destination write failure is NETWORK.
      */
-    private val onFatal: ((String) -> Unit)? = null,
-    private val onEncoderFatal: ((OutputPipeline, Long, String) -> Unit)? = null,
+    private val onFatal: ((String, EncoderFailureCategory) -> Unit)? = null,
+    private val onEncoderFatal: ((OutputPipeline, Long, String, EncoderFailureCategory) -> Unit)? = null,
     /**
      * Called on the drain thread when the transport reports that a video frame
      * has actually been written to the socket, with the generation that did
@@ -1039,12 +1041,13 @@ class OutputPipeline(
             { member -> if (!member.closed) send(member) },
             { member, error ->
                 val message = "destination delivery failed: ${error.javaClass.simpleName}"
+                val category = EncoderFailureCategory.NETWORK
                 val current = EncoderGenerationFence.applyIfCurrent(codecControlLock, sourceGeneration,
                     { encoderGeneration }, { running.get() && !member.closed }) { member.lastError = message }
                 if (current) {
                     val callback = member.onEncoderFatal
-                    if (callback != null) callback(member, sourceGeneration, message)
-                    else member.onFatal?.invoke(message)
+                    if (callback != null) callback(member, sourceGeneration, message, category)
+                    else member.onFatal?.invoke(message, category)
                 }
             })
         if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
@@ -1155,10 +1158,12 @@ class OutputPipeline(
         // No external callbacks while holding codecControlLock. The engine
         // validates this identity again on its render owner before failing an
         // output, since replacement may start after the lock is released.
+        // A drain death is the honest DRAIN_ERROR classification, never a generic INTERNAL.
+        val category = EncoderFailureCategory.DRAIN_ERROR
         for (member in members) if (!member.closed) {
             val callback = member.onEncoderFatal
-            if (callback != null) callback(member, sourceGeneration, message)
-            else member.onFatal?.invoke(message)
+            if (callback != null) callback(member, sourceGeneration, message, category)
+            else member.onFatal?.invoke(message, category)
         }
     }
 

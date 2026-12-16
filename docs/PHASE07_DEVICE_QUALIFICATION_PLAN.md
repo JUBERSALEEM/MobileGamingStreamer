@@ -6,10 +6,10 @@ run against a real device, and no numbers below are measured. Every
 device-side pass condition is written as **NOT VERIFIED** until someone
 executes this plan on the listed hardware and reports real measurements.
 Do not read this file as a quality claim: the automated evidence that
-existed here (612→617 JVM harness tests, GPU-sync harness, sender-transition
-harness, structural wiring scripts) establishes that the code **compiles**
-and passes its **JVM** contracts — it says nothing about a real stream on a
-phone.
+existed here (`639` JVM harness tests across the pipeline, GPU-sync and
+sender-transition harnesses, and the structural wiring scripts) establishes
+that the code **compiles** and passes its **JVM** contracts — it says nothing
+about a real stream on a phone.
 
 | Device class | Target device (reference) | Role |
 |---|---|---|
@@ -30,6 +30,16 @@ is marked **NOT VERIFIED**. Do not turn "it seemed fine" into a pass.
 2. Confirm the app version in the APK matches the commit being qualified.
 3. Confirm the video capture service can start: **NOT VERIFIED** until you
    see a stream start.
+
+**Android toolchain status at this commit:** Android compilation is **blocked
+in this environment** — the checkout has no Gradle wrapper, no `gradle`
+binary, no Android SDK, and no JDK, and the network allowlist does not cover
+the required repositories. Do not read this document (or the JVM harness)
+as a claim that the APK builds. The Android-facing contracts are pinned by
+the JVM harness (`tools/jvm-harness/run-pipeline.py`, 639 tests) and the
+structural wiring scripts; Android-compiling glue (`DualOutputEngine`,
+`OutputPipeline`, `MainActivity`, `RtmpBroadcastService`, the EGL/GL paths)
+is NOT byte-verified here.
 
 ---
 
@@ -70,10 +80,28 @@ Do not confuse the layers:
 |---|---|
 | ADVERTISED | Platform codec list says the codec accepts this configuration |
 | INIT_VERIFIED | A real encoder init'ed for this exact configuration |
-| RUNTIME_PROVEN | Real encoded frames produced at ≥70% of target FPS over ≥1 s window |
-| SUSTAINED | ≥120 s of healthy windows (not a short burst) |
+| RUNTIME_PROVEN | Real encoded frames produced at ≥70% of target FPS over ≥3 s window |
+| SUSTAINED | ≥120 s of uninterrupted healthy windows (not a short burst) |
 | UNSUPPORTED | Real failed init or complete negative advertisement |
 | UNKNOWN | Evidence incomplete or unreadable — never selected as proven |
+
+Code-side closure (this mission):
+
+1. `CapabilityRules.sustainable()` consumes the real ledger evidence: a
+   healthy, exact-config runtime window (≥3 s, ≥70% ratio, ≤1 stall) or a
+   ≥120 s sustained window is SUPPORTED; everything else is honest. An
+   unhealthy or short window, a stale generation, a mismatched key, or a
+   never-tested config never promotes.
+2. First-time startup never requires historical evidence: a first session
+   with no ledger record stays ADVERTISED/INIT_VERIFIED — never SUSTAINED.
+   No rung is lowered merely because no history exists; a step-down requires
+   real evidence (a failed init, a runtime-evidence threshold breach, an
+   honestly-labeled UNKNOWN).
+3. The evidence is generation-fenced (a codec replacement invalidates the
+   whole ledger) and exact-config (orientation/resize/FPS change produce a
+   different key and inherit nothing).
+4. `RuntimeEvidenceLedger` drops degenerate/non-monotonic/stale-generation
+   windows and resets the rolling window on a single unhealthy window.
 
 1. During a session, record where the ledger reports the key:
    `WxH@fps` (e.g. `1920x1080@60`) — it is orientation-specific and
@@ -109,6 +137,30 @@ Do not confuse the layers:
 
 ## 5. Recovery and replacement verification
 
+Code-side closure (this mission):
+
+1. One bounded plan per group, never over an in-flight rollback: the engine
+   refuses a recovery plan at the decision point when a rollback is pending
+   (`hasUncertainRollback`), and a pending plan owns the group until its
+   terminal record resolves.
+2. Bounded attempts with ≥10 s cooldown: a plan consumes a bounded attempt
+   only when it actually engaged the switch (`ABORTED_PREPARE_FAILED`,
+   `ROLLBACK_UNVERIFIED`, `COMMITTED_DOWNSTREAM_VERIFIED`,
+   `ROLLED_BACK_VERIFIED`) — a validation rejection or superseded/expired plan
+   never spends the budget.
+3. Known-good advances in exactly one place (`observeMediaGraphTransactions`)
+   on verified commit/rollback; it never advances on a local rejection or a
+   failed rollback. A stale pending plan (fenced at an old codec generation)
+   is cleared without consuming the attempt or mutating known-good.
+4. The candidate is verified before commit (fresh frames, lineage, format,
+   FPS and bitrate all checked in `observeMediaGraphTransactions`); a failed
+   replacement is rolled back to the last known-good configuration, and
+   restoration that cannot be verified does not mark healthy or publish.
+5. A generation change clears every ledger/attempt/known-good — no stale
+   session state survives.
+
+Device checklist:
+
 1. Trigger a bounded recovery where possible (real device pressure, or a
    controlled test build that simulates a codec stall):
    - confirm a plan is bounded (strictly cheaper than the failed rung),
@@ -143,6 +195,62 @@ Do not confuse the layers:
 3. Confirm the preview (if attached) does not block the encoder; the
    preview and encoder share the render owner without a frame leak.
 4. **NOT VERIFIED:** visual/thermal impact.
+
+---
+
+## 7b. Code-side closure: failure classification and hot path
+
+Code-side closure (this mission). The device-side checklists above remain
+**NOT VERIFIED**.
+
+### Failure classification (Sec 3)
+
+Every failure source now carries its honest category until the failure is
+routed:
+
+| Source | Category | Honest outcome |
+|---|---|---|
+| Codec drain death (`OutputPipeline.reportDrainDeath`/`fanout` member death) | DRAIN_ERROR | Increments the group's bounded drain-error evidence; only after real windows do we recover |
+| Encoder init failure (`startEncoder`/`eglCreateWindowSurface`/presenter construction) | INIT_FAILURE | Honest failure; the sweep never proposes recovery on synthetic evidence |
+| Transport/destination write failure (`fanout` member send, `audioDeliveryFailed`) | NETWORK | Reconnect/destination path; never a codec downgrade |
+| Presenter failure (`postPresenterFailure`) | INTERNAL | Isolated to the output; no fabricated recovery evidence |
+| Render worker/loop exception | INTERNAL | Isolated; no recovery evidence |
+| Capture termination (`producer_timestamp_stalled`, `latch_failed`, frame deadline) | — | Re-consent behavior (fresh capture session), never an encoder restart |
+| Network/auth/destination rejection | NETWORK / AUTH_REFUSED | Honest lifecycle failure; never recovered by the encoder path |
+| Thermal/resource failures | — | Safety controls own the recovery; the encoder never re-initializes on thermal grounds |
+
+Only policy-recoverable categories (DRAIN_ERROR, INIT_FAILURE, OUTPUT_STALLED,
+INTERNAL — and only then through real monitor windows) feed the bounded
+recovery bookkeeping. UNKNOWN is never recoverable. No wrapper around
+`outputFaulted()` exists: every source routes through
+`outputFaulted(id, message, category)` and the category is preserved.
+
+### Hot path (Sec 6)
+
+- No per-frame codec enumeration, no per-frame evidence/recovery
+  bookkeeping allocation, no per-frame evidence-window samples: the evidence
+  sweep (`sweepEncoderHealth` / `adaptSpeculativeWork`) runs once per 2 s
+  window and consults the bounded session cache.
+- No render-thread blocking waits; `runOnRenderOwner` submits commands on the
+  render owner rather than blocking it.
+- No Bitmap/ImageReader in the video path: GPU → EGL capture surface → direct
+  MediaCodec input surface → EGL WindowSurface (existing direct delivery,
+  preserved).
+- Streaming > preview/overlay/chat priority is preserved: the encoder is
+  presented first in the render owner; preview/scene work does not starve
+  the encoder path.
+- Bounded maps: runtime ledger ≤ 32 keys, capability cache ≤ 2 orientations,
+  recovery controllers/counters bounded to groups, transaction history bounded.
+- Unavoidable allocations (documented, not hidden): the per-render-wake
+  `snapshot()` copy is cached by `renderSnapshotCache`; the per-2 s sweep
+  allocates its small local maps (`healthWindows`, `workloadDetails`,
+  `observedBackpressure`). These are bounded and infrequent, never per frame.
+
+### Receiver A/V sync
+
+- A/V sync is NOT VERIFIED on physical hardware. Source-side, audio/video
+  are presented to the same capture/socket clock and the receiver A/V sync
+  is only a device checklist item (Section 4).
 
 ---
 
