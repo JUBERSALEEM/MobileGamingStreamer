@@ -56,10 +56,14 @@ class CapabilityRulesSustainableLedgerTest {
             evidence(), 1920, 1080, 30,
             runtime("1920x1080@30", 5_000, 60), null, "1080p")
         assertEquals(QualificationTier.ADVERTISED, state.tier)
-        // The sustainable field must honestly refuse the promotion.
+        // The sustainable field stays honestly eligible but is NOT runtime-proven:
+        // the source is the advertised fallback, never RUNTIME_PROVEN.
         assertEquals(CapabilityState.SUPPORTED,
             CapabilityRules.sustainable(evidence(), 1920, 1080, 30,
                 runtime("1920x1080@30", 5_000, 60), null))
+        assertEquals(EvidenceSource.ADVERTISED,
+            CapabilityRules.sustainableVerdict(evidence(), 1920, 1080, 30,
+                runtime("1920x1080@30", 5_000, 60), null).source)
         // Unadvertised config + unhealthy runtime evidence stays the honest advertised verdict.
         val bad = DeviceEncoderEvidence(true, listOf(
             AvcEncoderFacts("hw.refusing", SizeRateQuery { _, _, _ -> false }, 2)))
@@ -78,6 +82,9 @@ class CapabilityRulesSustainableLedgerTest {
         assertEquals(CapabilityState.SUPPORTED,
             CapabilityRules.sustainable(evidence(), 1920, 1080, 30,
                 runtime("1920x1080@30", 2_000, 60), null))
+        assertEquals(EvidenceSource.ADVERTISED,
+            CapabilityRules.sustainableVerdict(evidence(), 1920, 1080, 30,
+                runtime("1920x1080@30", 2_000, 60), null).source)
     }
 
     @Test
@@ -85,6 +92,9 @@ class CapabilityRulesSustainableLedgerTest {
         assertEquals(CapabilityState.SUPPORTED,
             CapabilityRules.sustainable(evidence(), 1920, 1080, 30,
                 runtime("1920x1080@30", 5_000, 120, stalls = 2), null))
+        assertEquals(EvidenceSource.ADVERTISED,
+            CapabilityRules.sustainableVerdict(evidence(), 1920, 1080, 30,
+                runtime("1920x1080@30", 5_000, 120, stalls = 2), null).source)
     }
 
     @Test
@@ -101,9 +111,14 @@ class CapabilityRulesSustainableLedgerTest {
         val exact = healthyRuntime("1280x720@30", 30)
         assertEquals(CapabilityState.SUPPORTED,
             CapabilityRules.sustainable(evidence(), 1280, 720, 30, exact, null))
-        // A different orientation (1280x720 portrait => 720x1280) is a different config.
+        assertEquals(EvidenceSource.RUNTIME_PROVEN,
+            CapabilityRules.sustainableVerdict(evidence(), 1280, 720, 30, exact, null).source)
+        // A different orientation (1280x720 portrait => 720x1280) is a different config:
+        // the runtime window never matches the requested key, so it never promotes to RUNTIME_PROVEN.
         assertEquals(CapabilityState.SUPPORTED,
             CapabilityRules.sustainable(evidence(), 720, 1280, 30, exact, null))
+        assertEquals(EvidenceSource.ADVERTISED,
+            CapabilityRules.sustainableVerdict(evidence(), 720, 1280, 30, exact, null).source)
     }
 
     @Test
@@ -128,6 +143,7 @@ class CapabilityRulesSustainableLedgerTest {
             evidence(), 1920, 1080, 30,
             runtime("1920x1080@30", 5_000, 60), 130_000, "1080p")
         assertEquals(QualificationTier.ADVERTISED, state.tier)
+        assertEquals(EvidenceSource.ADVERTISED, state.sustainableSource)
     }
 
     @Test

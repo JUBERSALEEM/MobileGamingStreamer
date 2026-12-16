@@ -63,12 +63,24 @@ data class QualificationState(
     val advertised: CapabilityState,
     val init: CapabilityState,
     val sustainable: CapabilityState,
-    val reason: String
+    val reason: String,
+    /**
+     * The honest source behind the [sustainable] verdict: RUNTIME_PROVEN/SUSTAINED
+     * claims real frame-production evidence; INIT_VERIFIED a real init; ADVERTISED a
+     * platform claim only; UNSUPPORTED/UNKNOWN genuine negative/incomplete evidence.
+     * Never conflated with the tier: the tier describes what was OBSERVED, the source
+     * describes what the sustainable verdict rests on.
+     */
+    val sustainableSource: EvidenceSource = EvidenceSource.NOT_TESTED
 ) {
     val configKey: String get() = DeviceCapabilityQualification.configKey(width, height, fps)
 
     /** Human-readable line for review cards. Honest about what was not measured. */
     fun summaryLine() = "$configKey · $tier"
+
+    /** True only when real frame production backs this configuration. */
+    val runtimeProven: Boolean
+        get() = tier == QualificationTier.RUNTIME_PROVEN || tier == QualificationTier.SUSTAINED
 }
 
 object DeviceCapabilityQualification {
@@ -100,7 +112,9 @@ object DeviceCapabilityQualification {
         val key = configKey(width, height, fps)
         val advertised = CapabilityRules.advertised(evidence, width, height, fps)
         val init = CapabilityRules.initState(evidence, width, height, fps)
-        val sustainable = CapabilityRules.sustainable(evidence, width, height, fps, runtime, sustainedMs)
+        val verdict = CapabilityRules.sustainableVerdict(evidence, width, height, fps, runtime, sustainedMs)
+        val sustainable = verdict.state
+        val sustainableSource = verdict.source
 
         if (init == CapabilityState.UNSUPPORTED) {
             return QualificationState(
@@ -109,6 +123,7 @@ object DeviceCapabilityQualification {
                 advertised = advertised,
                 init = init,
                 sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "A real encoder init failed for this configuration; the advertisement did not win."
             )
         }
@@ -128,42 +143,49 @@ object DeviceCapabilityQualification {
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.SUSTAINED,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "Sustained local window (${sustainedMs!! / 1000}s) at this configuration with real encoded output; receiver playback, long-term thermal and battery sustainability are not certified."
             )
             sustained -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.SUSTAINED,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "Sustained local window (${sustainedMs!! / 1000}s) at this configuration; the frame-production window is not separately recorded, so sustained is not runtime-proven."
             )
             runtimeHealthy -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.RUNTIME_PROVEN,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "Real encoded frames produced over ${runtime!!.windowMs}ms (${runtime.framesEncoded}/${runtime.expectedFrames(fps).toInt()} expected); no sustained window yet."
             )
             init == CapabilityState.SUPPORTED -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.INIT_VERIFIED,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "A real encoder initialized at this configuration; no runtime window has been observed yet."
             )
             advertised == CapabilityState.SUPPORTED -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.ADVERTISED,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "Advertised by the platform codec list only; not initialized and not runtime-proven."
             )
             advertised == CapabilityState.UNSUPPORTED -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.UNSUPPORTED,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "No hardware surface-AVC encoder advertises this configuration."
             )
             else -> QualificationState(
                 quality = quality, fps = fps, width = width, height = height,
                 tier = QualificationTier.UNKNOWN,
                 advertised = advertised, init = init, sustainable = sustainable,
+                sustainableSource = sustainableSource,
                 reason = "Evidence is incomplete or unreadable; never treat this as support."
             )
         }

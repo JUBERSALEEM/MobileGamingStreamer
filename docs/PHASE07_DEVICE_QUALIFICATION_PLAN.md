@@ -6,7 +6,7 @@ run against a real device, and no numbers below are measured. Every
 device-side pass condition is written as **NOT VERIFIED** until someone
 executes this plan on the listed hardware and reports real measurements.
 Do not read this file as a quality claim: the automated evidence that
-existed here (`639` JVM harness tests across the pipeline, GPU-sync and
+existed here (`659` JVM harness tests across the pipeline, GPU-sync and
 sender-transition harnesses, and the structural wiring scripts) establishes
 that the code **compiles** and passes its **JVM** contracts — it says nothing
 about a real stream on a phone.
@@ -36,7 +36,7 @@ in this environment** — the checkout has no Gradle wrapper, no `gradle`
 binary, no Android SDK, and no JDK, and the network allowlist does not cover
 the required repositories. Do not read this document (or the JVM harness)
 as a claim that the APK builds. The Android-facing contracts are pinned by
-the JVM harness (`tools/jvm-harness/run-pipeline.py`, 639 tests) and the
+the JVM harness (`tools/jvm-harness/run-pipeline.py`, 659 tests) and the
 structural wiring scripts; Android-compiling glue (`DualOutputEngine`,
 `OutputPipeline`, `MainActivity`, `RtmpBroadcastService`, the EGL/GL paths)
 is NOT byte-verified here.
@@ -102,6 +102,19 @@ Code-side closure (this mission):
    different key and inherit nothing).
 4. `RuntimeEvidenceLedger` drops degenerate/non-monotonic/stale-generation
    windows and resets the rolling window on a single unhealthy window.
+5. Every selection carries an explicit evidence source (`EvidenceSource`):
+   `RUNTIME_PROVEN` only after a healthy exact-config runtime window,
+   `SUSTAINED` only after an exact-config sustained window with no
+   contradictory unhealthy runtime evidence, `INIT_VERIFIED` after a real
+   encoder init, `ADVERTISED` for platform-codec-list advertisement only,
+   `UNKNOWN` for incomplete/unreadable evidence. An unhealthy exact-config
+   runtime window is never described as runtime-proven, and a sustained
+   claim is never honoured against a contradictory unhealthy window — the
+   reason text shows the lower honest tier instead.
+6. The review/status reason labels the evidence type (`runtime-proven`,
+   `sustained-local`, `init-verified`, `advertised, not runtime-proven`,
+   `unverified`) rather than hiding the distinction, so a selection that
+   is only advertised is identifiable as such in the UI.
 
 1. During a session, record where the ledger reports the key:
    `WxH@fps` (e.g. `1920x1080@60`) — it is orientation-specific and
