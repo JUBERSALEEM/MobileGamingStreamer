@@ -26,3 +26,6 @@ __pycache__/
 
 # Images are CI/local evidence, never source-controlled screenshots or references.
 *.[pP][nN][gG]
+
+# Phase 08 benchmark scratch (compiled benchmark classes).
+tools/phase08-benchmark/out/

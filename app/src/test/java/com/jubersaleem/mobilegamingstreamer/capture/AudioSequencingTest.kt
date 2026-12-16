@@ -120,7 +120,7 @@ class AudioSequencingTest {
         val engine = src("capture/DualOutputEngine.kt")
         val release = body(engine, "private fun releaseInternal(")
         val audioStop = release.indexOf("stopAudio()")
-        val transportRelease = release.indexOf("pipeline.output.release()")
+        val transportRelease = release.indexOf("pipeline.output.releaseWith(")
         assertTrue("releaseInternal must stop audio", audioStop >= 0)
         assertTrue("releaseInternal must release transports", transportRelease >= 0)
         assertTrue(

@@ -111,6 +111,11 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var offeredFrames = 0L
         var submittedFrames = 0L
         var appliedFps = fps
+        // Scene-continuous decisions are stable for a scene revision; re-scanning
+        // every frame per tick re-walks the source list for zero gain.
+        var continuousScene: com.arcstream.studio.ui.model.SceneState? = null
+        var continuousRevision = Long.MIN_VALUE
+        var continuousSceneKnown = false
         val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
         val captureCadence = com.jubersaleem.mobilegamingstreamer.capture.CaptureCadenceTracker()
         val encodedCadence = com.jubersaleem.mobilegamingstreamer.capture.EncoderCadenceTracker()
@@ -345,21 +350,35 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         }
                     }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
-                    val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
-                    val transition = ReferenceScenes.transition(profile?.sceneId.orEmpty())
+                    val sceneId = profile?.sceneId.orEmpty()
+                    val scene = ReferenceScenes.programme(sceneId)
+                    // hasTransition() is the volatile-read gate: the frame path must
+                    // never pay a synchronized map lookup + timeline frame allocation
+                    // when no transition is in flight. transition() itself still runs
+                    // on every frame where one is, so the chokes (and their cleanup)
+                    // are untouched.
+                    val transition = if (ReferenceScenes.hasTransition(sceneId)) ReferenceScenes.transition(sceneId) else null
                     // IMAGE remains conservative until every animated-image decode has
                     // a generation notification; no animation/widget feature is disabled.
-                    val continuous = transition != null || scene.sources.any { layer ->
-                        layer.visible && when (layer.kind) {
-                            com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
-                            com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
-                            com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
-                            com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
-                            com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
-                            com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
-                            else -> false
+                    val revision = ReferenceScenes.programmeRevision
+                    if (continuousScene !== scene || continuousRevision != revision) {
+                        continuousScene = scene
+                        continuousRevision = revision
+                        continuousSceneKnown = scene.sources.any { layer ->
+                            layer.visible && when (layer.kind) {
+                                com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
+                                com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
+                                com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
+                                com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
+                                com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
+                                com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
+                                else -> false
+                            }
                         }
                     }
+                    // A live transition is always continuous; the cache covers only
+                    // the static scene-source walk, never the transition state.
+                    val continuous = transition != null || continuousSceneKnown
                     if (hasFrame && clock.take(now, fresh || continuous)) {
                         offeredFrames++
                         val at = Probe.start()

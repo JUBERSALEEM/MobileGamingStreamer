@@ -53,7 +53,9 @@ class OverlayChatCardsController(
                 refresh()
             } catch (_: Exception) {
             }
-            if (ticking) handler.postDelayed(this, TICK_MS)
+            // Stop the whole loop while the overlay is hidden by the user — a
+            // waking tick is only useful while something is actually visible.
+            if (ticking && !service.isUserHidden()) handler.postDelayed(this, TICK_MS)
         }
     }
 
@@ -66,6 +68,9 @@ class OverlayChatCardsController(
 
     /** Last bus message key consumed (null until the first tick marks history seen). */
     private var lastSeenKey: String? = null
+
+    /** Snapshot the last tick consumed. An unchanged reference means zero new work. */
+    private var lastSeenSnapshot: ChatBus.Snapshot? = null
 
     /** Rendered window keys (rebuild only on change). */
     private var renderedKeys: List<String> = emptyList()
@@ -92,6 +97,7 @@ class OverlayChatCardsController(
         params = null
         cards = emptyList()
         lastSeenKey = null
+        lastSeenSnapshot = null
         renderedKeys = emptyList()
     }
 
@@ -177,35 +183,46 @@ class OverlayChatCardsController(
 
     private fun refresh() {
         val box = container ?: return
-        val now = System.currentTimeMillis()
-        try {
-            val messages = ChatBus.current.messages
-            val seen = lastSeenKey
-            if (seen == null) {
-                // First tick: history stays in the log; only NEW
-                // arrivals become cards from here on.
-                lastSeenKey = messages.lastOrNull()?.let { keyOf(it.provider.name, it.id) }
-            } else {
-                val index = messages.indexOfLast { keyOf(it.provider.name, it.id) == seen }
-                val fresh = if (index < 0) {
-                    // Ring evicted the marker: resync silently (no
-                    // card burst for messages already log-visible).
-                    messages
-                } else {
-                    messages.drop(index + 1)
-                }
-                if (index >= 0) {
-                    for (message in fresh) {
-                        ChatCardPolicy.cardFor(
-                            message.provider, message.id,
-                            message.author, message.text, now
-                        )?.let { cards = ChatCardPolicy.push(cards, it) }
-                    }
-                }
-                messages.lastOrNull()?.let { lastSeenKey = keyOf(it.provider.name, it.id) }
-            }
-        } catch (_: Exception) {
+        // Hidden overlay: nothing is shown, nothing refreshes.
+        if (OverlayRefreshPolicy.chatHidden(true, service.isUserHidden())) {
+            box.visibility = View.GONE
+            return
         }
+        val now = System.currentTimeMillis()
+        val snap = ChatBus.current
+        if (snap !== lastSeenSnapshot) {
+            lastSeenSnapshot = snap
+            try {
+                val messages = snap.messages
+                val seen = lastSeenKey
+                if (seen == null) {
+                    // First tick: history stays in the log; only NEW
+                    // arrivals become cards from here on.
+                    lastSeenKey = messages.lastOrNull()?.let { keyOf(it.provider.name, it.id) }
+                } else {
+                    val index = messages.indexOfLast { keyOf(it.provider.name, it.id) == seen }
+                    val fresh = if (index < 0) {
+                        // Ring evicted the marker: resync silently (no
+                        // card burst for messages already log-visible).
+                        messages
+                    } else {
+                        messages.drop(index + 1)
+                    }
+                    if (index >= 0) {
+                        for (message in fresh) {
+                            ChatCardPolicy.cardFor(
+                                message.provider, message.id,
+                                message.author, message.text, now
+                            )?.let { cards = ChatCardPolicy.push(cards, it) }
+                        }
+                    }
+                    messages.lastOrNull()?.let { lastSeenKey = keyOf(it.provider.name, it.id) }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        // Prune runs on every tick (cheap, no snapshot dependency): cards
+        // must expire on their lifetime even when the chat stream goes quiet.
         try {
             cards = ChatCardPolicy.prune(cards, now)
         } catch (_: Exception) {

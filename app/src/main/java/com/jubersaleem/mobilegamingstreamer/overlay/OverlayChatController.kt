@@ -32,8 +32,10 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
  * video-ID WebView: provider link rows (device-code linking), a live
  * message list fed by [ChatBus], and one send row with a YT/TW target
  * toggle. Programmatic Views in the overlay's dark style; the service
- * owns start/stop, and a 1.5s main-thread tick re-reads the bus (the
- * message list rebuilds only when the snapshot identity changes).
+ * owns start/stop, and a 1.5s main-thread tick re-reads the bus. An
+ * unchanged snapshot skips the whole tick; when only a tail-append changed
+ * (ring append/drop), only the new rows are mounted instead of re-measuring
+ * the whole window.
  */
 class OverlayChatController(
     private val service: FloatingControlService,
@@ -44,6 +46,10 @@ class OverlayChatController(
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            // The chat panel lives inside the full panel; while it is hidden
+            // the tick must not wake up or read the bus at all. Service-side
+            // start/stop is the primary contract; this is the belt-and-braces.
+            if (!service.isPanelVisible()) return
             try {
                 refresh()
             } catch (_: Exception) {
@@ -54,6 +60,10 @@ class OverlayChatController(
 
     private var ticking = false
     private var lastSnapshot: ChatBus.Snapshot? = null
+    /** Message keys currently rendered, oldest first. Drives the incremental add-path. */
+    private var renderedKeys: List<String> = emptyList()
+    /** Whether the "No messages yet" hint row is sitting in the box. */
+    private var hintMounted = false
     private var target: ChatProviderId = ChatProviderId.YOUTUBE
     private var lastSendId: String? = null
     private var lastSendProvider: ChatProviderId = ChatProviderId.YOUTUBE
@@ -173,8 +183,11 @@ class OverlayChatController(
                 setStroke(dp(1), chatColors.stroke)
             }
         }
-        lastSnapshot = null
-        refresh()
+        // Force a full message-list rebuild: every row was built from the
+        // old palette, and the bus may not have published an identity change.
+        renderedKeys = emptyList()
+        hintMounted = false
+        refresh(forceRebuild = true)
     }
 
     fun start() {
@@ -286,15 +299,18 @@ class OverlayChatController(
         }
     }
 
-    private fun refresh() {
+    /**
+     * Cheapest safe tick: the bus publishes immutable snapshots, so an
+     * unchanged snapshot means nothing changed — skip every rebuild.
+     */
+    private fun refresh(forceRebuild: Boolean = false) {
         try {
             val snap = ChatBus.current
+            if (!forceRebuild && snap === lastSnapshot) return
+            lastSnapshot = snap
             renderProvider(ChatProviderId.YOUTUBE, snap)
             renderProvider(ChatProviderId.TWITCH, snap)
-            if (snap !== lastSnapshot) {
-                lastSnapshot = snap
-                renderMessages(snap)
-            }
+            renderMessages(snap, forceRebuild)
             renderOutbox(snap)
         } catch (_: Exception) {
         }
@@ -378,17 +394,57 @@ class OverlayChatController(
         }
     }
 
-    private fun renderMessages(snap: ChatBus.Snapshot) {
+    private fun renderedKey(message: ChatMessage): String = "${message.provider.name}:${message.id}"
+
+    private fun renderMessages(snap: ChatBus.Snapshot, force: Boolean = false) {
         val box = messageBox ?: return
-        box.removeAllViews()
         val recent = snap.messages.takeLast(MAX_ROWS)
+        val newKeys = recent.map { renderedKey(it) }
+        if (!force && renderedKeys == newKeys) {
+            // Unchanged (or initial paint with no messages): keep the hint
+            // row honest without re-mounting anything.
+            if (recent.isEmpty() && !hintMounted) {
+                box.addView(hintLine("No messages yet — link a channel to read live chat."))
+                hintMounted = true
+            }
+            return
+        }
+        // Incremental: only the head rows that fell out of the window are
+        // removed and the tail rows that arrived are mounted — never a
+        // removeAllViews + re-measure cycle for the whole window.
+        val shift = if (!force && renderedKeys.isNotEmpty()) {
+            OverlayChatRows.shift(renderedKeys, newKeys)
+        } else {
+            null
+        }
+        if (shift != null) {
+            // Ring moved at the head: remove the fallen head rows, then mount
+            // only the rows that arrived at the tail. Empty windows never
+            // reach this branch (shift() returns null for them), so no hint
+            // row can survive it.
+            val remaining = renderedKeys.size - shift
+            repeat(shift) { box.removeViewAt(0) }
+            for (i in remaining until recent.size) box.addView(messageLine(recent[i]))
+            hintMounted = false
+            renderedKeys = newKeys
+            scrollToBottom()
+            return
+        }
+        box.removeAllViews()
+        hintMounted = false
+        renderedKeys = newKeys
         if (recent.isEmpty()) {
             box.addView(hintLine("No messages yet — link a channel to read live chat."))
+            hintMounted = true
             return
         }
         for (message in recent) {
             box.addView(messageLine(message))
         }
+        scrollToBottom()
+    }
+
+    private fun scrollToBottom() {
         messageScroll?.post {
             try {
                 messageScroll?.fullScroll(View.FOCUS_DOWN)

@@ -18,9 +18,22 @@ import java.nio.ByteOrder
  */
 internal class DirectSceneGlRenderer {
     private data class ImageTexture(val bitmap: Bitmap, val generation: Int, val name: Int)
-    private data class BackgroundKey(val background: SceneBackground, val width: Int, val height: Int,
-        val image: Bitmap?, val generation: Int)
-    private data class BackgroundTexture(val key: BackgroundKey, val bitmap: Bitmap)
+    /** Pre-resolved layer in one cached plan: the rendered layer plus its
+     * geometry (quad + scissor), invalidated with the plan. */
+    private data class PlannedLayer(val layer: RenderedLayer, val geometry: PlannedLayerGeometry) {
+        val left get() = geometry.left
+        val top get() = geometry.top
+        val right get() = geometry.right
+        val bottom get() = geometry.bottom
+        val rotation get() = layer.rotation
+        val centreX get() = layer.centreX
+        val centreY get() = layer.centreY
+        val clipW get() = geometry.clipW
+        val clipH get() = geometry.clipH
+        val skipScissor get() = geometry.skipScissor
+    }
+    private data class BackgroundTexture(val background: SceneBackground, val width: Int, val height: Int,
+        val image: Bitmap?, val generation: Int, val bitmap: Bitmap)
     private class Target(val width: Int, val height: Int, val texture: Int, val framebuffer: Int)
     private val images = java.util.IdentityHashMap<Bitmap, ImageTexture>()
     private val used = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
@@ -30,7 +43,8 @@ internal class DirectSceneGlRenderer {
     private val buffers = RenderTargetCache<Target>(::dispose)
     private val transitioning = HashSet<String>()
     private data class CachedPlan(val scene: SceneState, val width: Int, val height: Int,
-        val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan)
+        val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan,
+        val layers: List<PlannedLayer>)
     private val plans = mutableMapOf<String, CachedPlan>()
     private data class CachedStrategy(val scene: SceneState, val mode: SceneRenderStrategy.Mode)
     private val strategies = mutableMapOf<String, CachedStrategy>()
@@ -47,17 +61,28 @@ internal class DirectSceneGlRenderer {
         }
         return true
     }
-    private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): SceneRenderPlan {
+    private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): CachedPlan {
         val old = plans[id]
         if (old != null && old.scene === scene && old.width == width && old.height == height &&
-            old.screenAspect == aspect && aspectsMatch(old, scene, aspect)) return old.plan
+            old.screenAspect == aspect && aspectsMatch(old, scene, aspect)) return old
         val resolved = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
         val aspects = IntArray(scene.sources.size) { index ->
             val layer = scene.sources[index]
             if (!layer.visible) Int.MIN_VALUE else resolved.layers.first { it.layer === layer }.contentAspect.toBits()
         }
-        plans[id] = CachedPlan(scene, width, height, aspect, aspects, resolved)
-        return resolved
+        // Resolve every per-layer rectangle once per plan, not once per frame.
+        // skipScissor is set by the pure helper: it is a no-op scissor when the box
+        // covers the full canvas and the geometry is axis-aligned (rotated/clipped
+        // layers keep their scissor for byte-identical output).
+        val planned = resolved.layers.map { layer ->
+            val placement = FitMath.place(layer.width, layer.height, layer.contentAspect, layer.layer.fit)
+            PlannedLayer(layer, PlannedLayerGeometry.of(
+                layer.left, layer.top, layer.right, layer.bottom, width, height,
+                placement.left, placement.top, placement.width, placement.height,
+                layer.rotation))
+        }
+        plans[id] = CachedPlan(scene, width, height, aspect, aspects, resolved, planned)
+        return plans[id]!!
     }
 
     private class Locations(val program: Int) {
@@ -156,7 +181,8 @@ internal class DirectSceneGlRenderer {
     private fun render(id: String, scene: SceneState, width: Int, height: Int, framebuffer: Int,
         screen: Int, matrix: FloatArray, sw: Int, sh: Int) {
         val aspect = sw.toFloat() / sh.coerceAtLeast(1)
-        val plan = plan(id, scene, width, height, aspect)
+        val cached = plan(id, scene, width, height, aspect)
+        val plan = cached.plan
         bind(framebuffer, width, height)
         clear(plan.background.fallback.toInt())
         if (plan.background.mode != BackgroundMode.BLUR) buffers.remove("$id:blur")
@@ -189,34 +215,35 @@ internal class DirectSceneGlRenderer {
             val bitmap = background(id, plan)
             quad(texture(bitmap), false, false, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat())
         }
-        for (layer in plan.layers) {
+        for (planned in cached.layers) {
+            val layer = planned.layer
             if (layer.width <= 0f || layer.height <= 0f) continue
             val isScreen = layer.layer.kind == SceneSourceKind.SCREEN
             val bitmap = if (isScreen) null else BroadcastSceneHolder.layerBitmap(layer)
             if (!isScreen && (bitmap == null || bitmap.isRecycled)) continue
-            val placement = FitMath.place(layer.width, layer.height, layer.contentAspect, layer.layer.fit)
-            val clip = DirectSceneGeometry.clip(layer.left, layer.top, layer.right, layer.bottom, width, height)
-            if (clip.width <= 0 || clip.height <= 0) continue
-            GL.glEnable(GL.GL_SCISSOR_TEST)
-            GL.glScissor(clip.x, clip.y, clip.width, clip.height)
+            if (planned.clipW <= 0 || planned.clipH <= 0) continue
+            if (!planned.skipScissor) {
+                GL.glEnable(GL.GL_SCISSOR_TEST)
+                GL.glScissor(planned.geometry.clipX, planned.geometry.clipY, planned.clipW, planned.clipH)
+            }
             val crop = layer.crop
             if (isScreen) sampledScreen = true
             quad(if (isScreen) screen else texture(checkNotNull(bitmap)), isScreen, isScreen,
                 if (isScreen) matrix else identity, width, height,
-                layer.left + placement.left, layer.top + placement.top,
-                layer.left + placement.left + placement.width, layer.top + placement.top + placement.height,
+                planned.left, planned.top, planned.right, planned.bottom,
                 crop.left, crop.top, crop.right, crop.bottom,
-                rotation = layer.rotation, centreX = layer.centreX, centreY = layer.centreY)
-            GL.glDisable(GL.GL_SCISSOR_TEST)
+                rotation = planned.rotation, centreX = planned.centreX, centreY = planned.centreY)
+            if (!planned.skipScissor) GL.glDisable(GL.GL_SCISSOR_TEST)
         }
     }
 
     /** Non-capture backgrounds are rasterised only when their configuration/media changes. */
     private fun background(id: String, plan: SceneRenderPlan): Bitmap {
         val image = BroadcastSceneHolder.background(plan.background)
-        val key = BackgroundKey(plan.background, plan.width, plan.height, image,
-            image?.takeUnless { it.isRecycled }?.generationId ?: -1)
-        backgrounds[id]?.let { if (it.key == key) return it.bitmap }
+        val generation = image?.takeUnless { it.isRecycled }?.generationId ?: -1
+        // No per-frame key construction: compare dimensions and generation directly.
+        backgrounds[id]?.let { if (it.background == plan.background && it.width == plan.width &&
+                it.height == plan.height && it.image === image && it.generation == generation) return it.bitmap }
         val bitmap = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
         val compositor = SceneCompositor(object : SourceImageProvider {
             override fun imageFor(layer: RenderedLayer): Bitmap? = null
@@ -224,7 +251,7 @@ internal class DirectSceneGlRenderer {
         })
         try { compositor.render(Canvas(bitmap), plan.copy(layers = emptyList())) }
         finally { compositor.release() }
-        backgrounds.put(id, BackgroundTexture(key, bitmap))?.bitmap?.let { previous ->
+        backgrounds.put(id, BackgroundTexture(plan.background, plan.width, plan.height, image, generation, bitmap))?.bitmap?.let { previous ->
             images.remove(previous)?.let { deleteTexture(it.name) }
             previous.recycle()
         }

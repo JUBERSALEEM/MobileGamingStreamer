@@ -65,9 +65,11 @@ class OutputPipeline(
     /**
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
+     * The category is whatever the drain loop's honest failure source claims:
+     * a drain death is DRAIN_ERROR, a destination write failure is NETWORK.
      */
-    private val onFatal: ((String) -> Unit)? = null,
-    private val onEncoderFatal: ((OutputPipeline, Long, String) -> Unit)? = null,
+    private val onFatal: ((String, EncoderFailureCategory) -> Unit)? = null,
+    private val onEncoderFatal: ((OutputPipeline, Long, String, EncoderFailureCategory) -> Unit)? = null,
     /**
      * Called on the drain thread when the transport reports that a video frame
      * has actually been written to the socket, with the generation that did
@@ -108,17 +110,32 @@ class OutputPipeline(
     @Volatile private var activeEncoderName: String = encoderName
     @Volatile private var encoderGeneration: Long = 1L
 
-    private val codecRetirementBarrier = CodecRetirementBarrier()
+    /** Covers codec transfer, drain handoff and presentation-owner transfer as one operation.
+     * Serialized against whole-pipeline retirement ([releaseWith]) so the active
+     * generation is either swapped atomically or retired atomically — never released
+     * mid-transfer. */
+    private val ownershipLock = Any()
 
-    /** Covers codec transfer AND presentation-owner transfer as one operation. */
-    internal fun <T> withCodecReplacement(action: () -> T): T =
-        codecRetirementBarrier.withReplacement(action)
+    internal fun <T> withOwnershipTransfer(action: () -> T): T = synchronized(ownershipLock, action)
 
     internal data class PreparedCodecCandidate(
         val codec: MediaCodec,
         val surface: Surface,
         val encoderName: String,
         val spec: MediaGraphTransaction.Spec
+    )
+
+    /** An active generation given up for retirement. Returned to the engine only —
+     * the caller hands it to the retirement coordinator; the old drain is never
+     * awaited here. */
+    internal class DetachedGenerationReceipt(
+        val label: String,
+        val generation: Long,
+        val codec: MediaCodec,
+        val surface: Surface,
+        val drainThread: Thread?,
+        /** Records the old drain's exceptional termination; null when it exited normally. */
+        val drainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
     )
 
     internal fun currentEncoderGeneration(): Long =
@@ -158,6 +175,8 @@ class OutputPipeline(
     @Volatile private var encoderParent: OutputPipeline? = null
     private val groupLock = Any()
     private val destinationReleaseCompletion = ResourceCompletion()
+    /** Set once retirement is handed off; the same future is returned to every caller. */
+    private var retirementFuture: java.util.concurrent.CompletableFuture<Unit>? = null
     private var actualFormat: Triple<Int, Int, String?>? = null
     /** Only a format reported by the currently active codec generation is evidence. */
     internal fun hasVerifiedVideoFormat(expectedGeneration: Long, width: Int, height: Int): Boolean {
@@ -210,8 +229,9 @@ class OutputPipeline(
     private var pausedVideoTransition: VideoPublicationBatch<PausedVideoMember>? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
+    /** Per-drain exceptional-termination records, keyed by drain thread identity. */
+    private val drainFailures = java.util.concurrent.ConcurrentHashMap<Thread, java.util.concurrent.atomic.AtomicReference<Throwable>>()
     private val running = AtomicBoolean(false)
-    private val releaseCompletion = ResourceCompletion()
     private val info = MediaCodec.BufferInfo()
 
     /** Serialises generation changes, the client swap and the release. */
@@ -412,10 +432,7 @@ class OutputPipeline(
                 frameCount = 0
                 sentSpsPps = false
                 EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.SUPPORTED)
-                drainThread = Thread({ drain(created) }, "MGS-pipeline-$id").apply {
-                    isDaemon = true
-                    start()
-                }
+                drainThread = startDrain(created, threadName = "MGS-pipeline-$id")
                 Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
                 return surface
             } catch (error: Exception) {
@@ -761,35 +778,25 @@ class OutputPipeline(
         if (cancelled) requestKeyframe()
     }
 
-    internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): PreparedCodecCandidate? {
+    /**
+     * Atomically swaps in the candidate generation and returns the detached
+     * receipt for the previous one. Never waits for the old drain, old presenter
+     * or GPU completion: the old drain is free to exit on its own, the old
+     * codec/drain/presenter are handed to the retirement coordinator by the
+     * caller. The caller must also have paused the shared publication batch.
+     *
+     * Returns null when the active generation cannot be detached; in that case
+     * the switch has NO side effects and the active stream keeps running.
+     */
+    internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): DetachedGenerationReceipt? {
         if (encoderParent != null) return null
-        val previousCodec: MediaCodec?
-        val previousSurface: Surface?
-        val previousSpec: MediaGraphTransaction.Spec
-        val previousName: String
-        val priorDrain: Thread?
-        val nextGen: Long
-        synchronized(codecControlLock) {
+        var nextGen = 0L
+        var receipt: DetachedGenerationReceipt? = null
+        synchronized(ownershipLock) {
             val currentCodec = codec
             val currentSurface = inputSurface
             if (!running.get() || closed || currentCodec == null || currentSurface == null) return null
-            val memberIds = synchronized(groupLock) { consumers.map { it.id }.toSet() }
-            previousCodec = currentCodec
-            previousSurface = currentSurface
-            previousName = activeEncoderName
-            previousSpec = MediaGraphTransaction.Spec(
-                groupId = id,
-                width = activeWidth,
-                height = activeHeight,
-                fps = activeFps,
-                bitrateBps = activeBitrateBps,
-                videoCodec = "H264",
-                encoderName = activeEncoderName,
-                audioSampleRate = audioSampleRate,
-                audioStereo = audioStereo,
-                destinationIds = memberIds
-            )
-            priorDrain = drainThread
+            val priorDrain = drainThread
             val paused = pausedVideoTransition ?: return null
             val liveMembers = synchronized(groupLock) { consumers.toList() }
             if (liveMembers.size != paused.entries.size || !paused.commit { entry ->
@@ -827,32 +834,14 @@ class OutputPipeline(
                     } catch (_: RuntimeException) { }
                 }
             }
-        }
-        awaitWorkerExit(priorDrain)
-        synchronized(codecControlLock) {
-            // A destination may retire while its shared codec is changing, but
-            // that does not undo ownership already transferred to candidate.
-            // Whole-codec retirement is serialized by codecRetirementBarrier.
             check(running.get() && codec === candidate.codec)
             lineage().advanceEncoderGeneration(nextGen)
-            drainThread = Thread({ drain(candidate.codec, nextGen) }, "MGS-pipeline-$id-$nextGen").apply {
-                isDaemon = true
-                start()
-            }
+            drainThread = startDrain(candidate.codec, nextGen, threadName = "MGS-pipeline-$id-$nextGen")
+            receipt = DetachedGenerationReceipt(label = id, generation = nextGen - 1L, codec = currentCodec,
+                surface = currentSurface, drainThread = priorDrain,
+                drainFailure = priorDrain?.let { drainFailures.remove(it) })
         }
-        return PreparedCodecCandidate(
-            codec = checkNotNull(previousCodec),
-            surface = checkNotNull(previousSurface),
-            encoderName = previousName,
-            spec = previousSpec
-        )
-    }
-
-    internal fun releaseCandidateCodec(candidate: PreparedCodecCandidate?) {
-        if (candidate == null) return
-        try { candidate.codec.stop() } catch (_: Exception) { }
-        try { candidate.codec.release() } catch (_: Exception) { }
-        try { candidate.surface.release() } catch (_: Exception) { }
+        return receipt
     }
 
     /** Ask the codec for a keyframe (used when a transport reconnects). */
@@ -912,6 +901,20 @@ class OutputPipeline(
     }
 
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
+
+    /** Starts the drain worker and records its exceptional termination. Normal
+     *  completion (a break out of the loop or a full exit) leaves the failure
+     *  record null; an uncaught throwable leaves it set and is NOT rethrown. */
+    private fun startDrain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration(), threadName: String? = null): Thread {
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val name = threadName ?: "MGS-pipeline-$id"
+        val thread = Thread({
+            try { drain(active, activeGeneration) }
+            catch (error: Throwable) { failure.set(error) }
+        }, name).apply { isDaemon = true; start() }
+        drainFailures[thread] = failure
+        return thread
+    }
 
     private fun drain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration()) {
         val info = MediaCodec.BufferInfo()
@@ -1038,12 +1041,13 @@ class OutputPipeline(
             { member -> if (!member.closed) send(member) },
             { member, error ->
                 val message = "destination delivery failed: ${error.javaClass.simpleName}"
+                val category = EncoderFailureCategory.NETWORK
                 val current = EncoderGenerationFence.applyIfCurrent(codecControlLock, sourceGeneration,
                     { encoderGeneration }, { running.get() && !member.closed }) { member.lastError = message }
                 if (current) {
                     val callback = member.onEncoderFatal
-                    if (callback != null) callback(member, sourceGeneration, message)
-                    else member.onFatal?.invoke(message)
+                    if (callback != null) callback(member, sourceGeneration, message, category)
+                    else member.onFatal?.invoke(message, category)
                 }
             })
         if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
@@ -1154,55 +1158,85 @@ class OutputPipeline(
         // No external callbacks while holding codecControlLock. The engine
         // validates this identity again on its render owner before failing an
         // output, since replacement may start after the lock is released.
+        // A drain death is the honest DRAIN_ERROR classification, never a generic INTERNAL.
+        val category = EncoderFailureCategory.DRAIN_ERROR
         for (member in members) if (!member.closed) {
             val callback = member.onEncoderFatal
-            if (callback != null) callback(member, sourceGeneration, message)
-            else member.onFatal?.invoke(message)
+            if (callback != null) callback(member, sourceGeneration, message, category)
+            else member.onFatal?.invoke(message, category)
         }
     }
 
     /**
-     * Stop the transport and release the encoder. Safe to call twice.
+     * Marks this pipeline retired and hands the ACTIVE generation to the
+     * retirement coordinator. Never blocks the caller on old drain workers,
+     * presenter workers or GPU completion; join the returned future where the
+     * caller needs to destroy shared EGL resources. Safe to call repeatedly:
+     * the same future is returned.
      *
-     * Order: close the transport generation first, so no late callback from
-     * any client can reach the engine; then stop the drain; then release the
-     * codec and surface.
+     * Order (enforced by the coordinator): await the drain worker, await the
+     * presenter worker, then stop/release the codec and surface and release
+     * the destination. The caller merely closes the transport generation first
+     * (no late callback from any client can reach the engine) and hands the
+     * active generation to the coordinator — it never waits on workers here.
      */
-    fun release() {
-        encoderParent?.let { parent ->
-            releaseDestination(); running.set(false); parent.consumers.remove(this); return
-        }
-        check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
-        releaseCompletion.runOnce {
-          codecRetirementBarrier.withRetirement {
+    internal fun releaseWith(coordinator: RetirementCoordinator, presenter: IsolatedEncoderSurface? = null): java.util.concurrent.CompletableFuture<Unit> {
+        synchronized(ownershipLock) {
+            val existing = retirementFuture
+            if (existing != null) return existing
+            check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
+            encoderParent?.let { parent ->
+                running.set(false)
+                parent.consumers.remove(this)
+                val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                    label = id, generation = 0L, drainThread = null,
+                    cleanup = { steps -> steps.attempt { releaseDestination() } }))
+                retirementFuture = future
+                return future
+            }
             synchronized(transportLock) {
                 closed = true
                 generation += 1
                 suspended = true
             }
             running.set(false)
-            // Called by engine teardown/retirement workers, not the main looper.
-            // A slow native operation leaves completion pending; never free a
-            // codec underneath its live drain after an arbitrary one-second join.
-            awaitWorkerExit(drainThread)
-            drainThread = null
-            val steps = CleanupSteps()
+            // Capture and drop the active generation without touching the drain.
+            var capturedCodec: MediaCodec? = null
+            var capturedSurface: Surface? = null
+            var capturedDrain: Thread? = null
+            var capturedDrainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
+            var capturedGeneration: Long = 0L
             synchronized(codecControlLock) {
-                val active = codec
+                capturedCodec = codec
+                capturedSurface = inputSurface
+                capturedDrain = drainThread
+                capturedDrainFailure = capturedDrain?.let { drainFailures.remove(it) }
+                capturedGeneration = encoderGeneration
                 codec = null
-                if (active != null) {
-                    steps.attempt { active.stop() }
-                    steps.attempt { active.release() }
-                }
+                inputSurface = null
+                drainThread = null
             }
-            val surface = inputSurface
-            inputSurface = null
-            steps.attempt { surface?.release() }
-            steps.attempt { releaseDestination() }
-            steps.finish()
-            Log.i(TAG, "[$id] pipeline released after $frameCount frames")
-          }
-        }.join()
+            val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                label = id,
+                generation = capturedGeneration,
+                drainThread = capturedDrain,
+                drainFailure = capturedDrainFailure,
+                presenter = presenter,
+                cleanup = { steps ->
+                    // Caller guarantees: drain exited and presenter completed before
+                    // this body runs (coordinator ordering). Nothing here may touch
+                    // the codec or surface before those signals are proven.
+                    if (capturedCodec != null) {
+                        steps.attempt { capturedCodec!!.stop() }
+                        steps.attempt { capturedCodec!!.release() }
+                    }
+                    steps.attempt { capturedSurface?.release() }
+                    steps.attempt { releaseDestination() }
+                    Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+                }))
+            retirementFuture = future
+            return future
+        }
     }
 
     companion object {

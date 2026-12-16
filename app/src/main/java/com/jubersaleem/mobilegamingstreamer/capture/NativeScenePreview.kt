@@ -17,8 +17,16 @@ internal object NativeScenePreviewRegistry {
         return captureEpoch
     }
     @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
-        if (epoch != captureEpoch) return
+        // Latch-free pre-check: a steady LIVE publication with unchanged dims
+        // never takes the latch or writes the volatile state. The double-check
+        // below keeps the contract under races (another thread may have
+        // published the same values between the two reads).
         val previous = captureSession.value
+        if (!PreviewPublicationPolicy.stale(
+                previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE,
+                previous.width, previous.height,
+                epoch == captureEpoch, width, height)) return
+        if (epoch != captureEpoch) return
         if (previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE &&
             previous.width == width && previous.height == height) return
         captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(
@@ -73,6 +81,26 @@ internal class NativeScenePreview {
     private var failedRequest: NativeScenePreviewRegistry.Request? = null
     private var size = 0 to 0
 
+    /** Reusable per-frame draw closure. Streams the same "monitor" compositor
+     * call as before, but allocates nothing on the capture-only path: the
+     * scene/transition/texture are written into the latch before each submit. */
+    private val previewDraw = object : () -> Boolean {
+        var width = 0
+        var height = 0
+        var latchScene: com.arcstream.studio.ui.model.SceneState? = null
+        var latchTransition: com.arcstream.studio.ui.model.TransitionFrame? = null
+        var texture = 0
+        var matrix: FloatArray = FloatArray(16)
+        var sourceWidth = 0
+        var sourceHeight = 0
+        override fun invoke(): Boolean {
+            val compositor = renderer ?: return false
+            val scene = latchScene ?: return false
+            compositor.draw("monitor", width, height, scene, latchTransition, texture, matrix, sourceWidth, sourceHeight)
+            return true
+        }
+    }
+
     fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
         NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
         val acquired = NativeScenePreviewRegistry.acquire()
@@ -84,7 +112,10 @@ internal class NativeScenePreview {
                 request?.let { failedRequest = it }
                 closeSurface()
             }
-            retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+            // Backwards pass: no removal-predicate allocation per frame.
+            for (i in retiring.size - 1 downTo 0) {
+                if (retiring[i].isDone && !retiring[i].isCompletedExceptionally) retiring.removeAt(i)
+            }
             val changed = if (acquired !== request) true else acquired?.size?.get() != size
             if (changed) {
                 closeSurface()
@@ -111,14 +142,17 @@ internal class NativeScenePreview {
             } else acquired?.release()
             val active = request ?: return
             if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
-            val compositor = renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
+            renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
             val draft = active.draft.get()
-            presenter?.submit(System.nanoTime()) {
-                compositor.draw("monitor", size.first, size.second,
-                    draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId),
-                    if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId),
-                    texture, matrix, width, height)
-            }
+            previewDraw.width = size.first
+            previewDraw.height = size.second
+            previewDraw.latchScene = draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId)
+            previewDraw.latchTransition = if (draft != null) null else { if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(active.sceneId)) com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId) else null }
+            previewDraw.texture = texture
+            previewDraw.matrix = matrix
+            previewDraw.sourceWidth = width
+            previewDraw.sourceHeight = height
+            presenter?.submit(System.nanoTime(), previewDraw)
         } catch (_: Exception) {
             failedRequest = request
             closeSurface()
@@ -131,7 +165,10 @@ internal class NativeScenePreview {
             failedRequest = request
             closeSurface()
         }
-        retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+        // Backwards pass: no removal-predicate allocation per frame.
+        for (i in retiring.size - 1 downTo 0) {
+            if (retiring[i].isDone && !retiring[i].isCompletedExceptionally) retiring.removeAt(i)
+        }
     }
     private fun closeSurface() {
         // These compositor resources are parent-context local, not referenced by

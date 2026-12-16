@@ -5,6 +5,21 @@ import org.junit.Test
 
 /** Frozen original call sequence versus production effect; audio remains synthetic. */
 class GameStreamAudioEffectTest {
+    @Test fun distinctFreshBuffersPerCall() {
+        val effect = GameStreamAudioEffect({ 48000 }, { true })
+        AudioStudioStore.settings = AudioStudioSettings(game = true, masterGain = 0.9f)
+        val input = ByteArray(960) { (it * 7).toByte() }
+        val a = effect.process(input)
+        val aContent = a.copyOf()
+        val b = effect.process(input)
+        // The encoder queues the returned buffer; a later call must not alias it.
+        assertTrue(a !== b)
+        assertEquals(input.size, a.size)
+        assertEquals(input.size, b.size)
+        assertTrue(a.contentEquals(aContent))
+        assertTrue(a !== b)
+    }
+
     @Test fun ownedGameOnlyPathMatchesOriginalForSettingsFormatAndSignalChanges() {
         val random = java.util.Random(112233)
         var rate = 48000; var stereo = true

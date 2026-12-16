@@ -24,6 +24,41 @@ import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 /** Capability of one configuration. */
 enum class CapabilityState { SUPPORTED, UNSUPPORTED, UNKNOWN, NOT_TESTED }
 
+/**
+ * Where a sustainable verdict comes from. Preserves the honest distinction the
+ * four-layer qualification model exists for: advertised compatibility is NOT the
+ * same claim as runtime-proven production. A candidate that is only advertised is
+ * eligible for safe first-time startup but is NEVER described as empirically
+ * runtime-proven.
+ */
+enum class EvidenceSource(val label: String) {
+    /** A healthy exact-config runtime window from the bounded ledger. */
+    RUNTIME_PROVEN("runtime-proven"),
+    /** A sustained healthy window from the bounded ledger (not a short burst). */
+    SUSTAINED("sustained"),
+    /** A real encoder initialized at this exact configuration. */
+    INIT_VERIFIED("init-verified"),
+    /** Platform advertisement only — not initialized and not runtime-proven. */
+    ADVERTISED("advertised"),
+    /** Genuine negative evidence (real init failure or complete negative advertisement). */
+    UNSUPPORTED("unsupported"),
+    /** Evidence unreadable or incomplete; never upgraded. */
+    UNKNOWN("unknown"),
+    /** Not evaluated for this configuration. */
+    NOT_TESTED("not-tested")
+}
+
+/**
+ * The explicit decision behind one sustainable verdict: the ladder-facing
+ * [state] plus [source], which is never conflated. A verdict whose source is
+ * RUNTIME_PROVEN/SUSTAINED is empirically proven; INIT_VERIFIED is a real init;
+ * ADVERTISED is a platform claim only.
+ */
+data class SustainableVerdict(
+    val state: CapabilityState,
+    val source: EvidenceSource
+)
+
 /** The four user-facing streaming modes. Each destination keeps its own saved profile. */
 enum class StreamingMode(val label: String) {
     AUTO("Smart Auto"),
@@ -126,20 +161,70 @@ object CapabilityRules {
         effective(advertised(evidence, width, height, fps), initState(evidence, width, height, fps))
 
     /**
-     * Sustainable capability for Smart Auto: combines real init results, advertised
-     * size/rate support, and real-time `PerformancePoint` coverage when reported.
-     * When an encoder does not report performance points (`performancePoint == null`
-     * or returns `null`), it falls back to [effective] so legacy/unspecified codecs
-     * remain compatible. When every size/rate-supporting encoder explicitly reports
-     * `performancePoint == false`, the rung is treated as theoretically supported
-     * only (not sustainable for Smart Auto).
+     * The ladder-facing state of [sustainableVerdict]. Retained for compatibility;
+     * the honest distinction lives in the source field of the verdict.
      */
-    fun sustainable(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState {
+    fun sustainable(
+        evidence: DeviceEncoderEvidence,
+        width: Int,
+        height: Int,
+        fps: Int,
+        runtime: RuntimeFrameEvidence? = null,
+        sustainedMs: Long? = null
+    ): CapabilityState = sustainableVerdict(evidence, width, height, fps, runtime, sustainedMs).state
+
+    /**
+     * The full sustainable verdict for one exact configuration: the ladder-facing
+     * state plus the honest [SustainableVerdict.source] behind it.
+     *
+     * Decision order, smallest honest claim first:
+     * - runtime evidence: a healthy exact-config window (duration >= configured minimum,
+     *   frame ratio >= configured minimum, stalls within the configured bound) — required
+     *   before any runtime-proven claim.
+     * - sustained evidence: a sustained healthy window — requires the configured sustained
+     *   duration AND that no contradictory (unhealthy) exact-config runtime window exists.
+     * - a real failed init: UNSUPPORTED, never displaced by advertisement.
+     * - unreadable/incomplete codec list: UNKNOWN, never promoted.
+     * - a real successful init (a stronger claim than advertisement): SUPPORTED,
+     *   source = INIT_VERIFIED — never conflated as merely advertised.
+     * - advertised/performance-point compatibility: SUPPORTED, but source = ADVERTISED —
+     *   never runtime-proven. A contradictory unhealthy runtime window for this exact
+     *   configuration is never interpreted as runtime sustainability; the fallback keeps
+     *   honest advertisement eligibility (safe first-time startup) only.
+     */
+    fun sustainableVerdict(
+        evidence: DeviceEncoderEvidence,
+        width: Int,
+        height: Int,
+        fps: Int,
+        runtime: RuntimeFrameEvidence? = null,
+        sustainedMs: Long? = null
+    ): SustainableVerdict {
+        // Real frame-production evidence outranks any advertisement. The ledger only
+        // returns generation-fresh, exact-config windows; this check refuses anything
+        // that does not match the exact configuration or fails to qualify.
+        val key = DeviceCapabilityQualification.configKey(width, height, fps)
+        val runtimeHealthy = runtime != null && runtime.configKey == key &&
+            runtime.windowMs >= DeviceCapabilityQualification.RUNTIME_MIN_WINDOW_MS &&
+            (runtime.ratio(fps) ?: 0.0) >= DeviceCapabilityQualification.RUNTIME_MIN_FRAME_RATIO &&
+            runtime.stalls <= DeviceCapabilityQualification.RUNTIME_MAX_STALLS
+        // A sustained claim is honoured only when no unhealthy exact-key runtime window
+        // contradicts it (and no stale/mismatched window is being passed).
+        val sustainedHealthy = sustainedMs != null && sustainedMs >= DeviceCapabilityQualification.SUSTAINED_WINDOW_MS &&
+            (runtime == null || runtimeHealthy)
+        if (sustainedHealthy) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.SUSTAINED)
+        if (runtimeHealthy) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.RUNTIME_PROVEN)
         val init = initState(evidence, width, height, fps)
-        if (init == CapabilityState.UNSUPPORTED) return CapabilityState.UNSUPPORTED
-        if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
+        if (init == CapabilityState.UNSUPPORTED) return SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
+        // A real successful init is a stronger claim than an advertisement: the
+        // verdict must not be conflated as merely advertised.
+        if (init == CapabilityState.SUPPORTED) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.INIT_VERIFIED)
+        if (!evidence.codecListReadable) return SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
         if (evidence.hardwareAvcEncoders.isEmpty())
-            return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+            return if (evidence.unclassifiedCodecs)
+                SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
+            else
+                SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
         var anySizeSupported = false
         var anyMissing = evidence.unclassifiedCodecs
         for (encoder in evidence.hardwareAvcEncoders) {
@@ -151,11 +236,13 @@ object CapabilityRules {
             if (!sizeOk) continue
             anySizeSupported = true
             val perfOk = try { encoder.performancePoint?.supports(width, height, fps) } catch (_: RuntimeException) { null }
-            if (perfOk != false) return CapabilityState.SUPPORTED
+            if (perfOk != false) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.ADVERTISED)
         }
-        if (anySizeSupported) return CapabilityState.UNSUPPORTED
-        return if (init == CapabilityState.SUPPORTED) CapabilityState.SUPPORTED
-        else if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+        if (anySizeSupported) return SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
+        return if (anyMissing)
+            SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
+        else
+            SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
     }
 
     /** Nullable routing adapter: false is reserved for complete negative evidence.
@@ -411,7 +498,9 @@ object StreamingProfileSelector {
         requests: List<StreamRequest>,
         mode: StreamingMode,
         evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions = StartupPreflightConditions()
+        conditions: StartupPreflightConditions = StartupPreflightConditions(),
+        runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()
     ): StreamingSelectionReport {
         val perDestConditions = if (mode == StreamingMode.AUTO && requests.isNotEmpty() &&
             conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
@@ -422,7 +511,7 @@ object StreamingProfileSelector {
                 .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
-        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions) }
+        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions, runtime, sustained) }
         fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
             rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
                 if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
@@ -435,7 +524,7 @@ object StreamingProfileSelector {
         // already match. The same result is used for review and real routing.
         val afterInstanceResolve = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
             CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
-            commonAutomaticProfile(individual, evidence, perDestConditions) ?: individual
+            commonAutomaticProfile(individual, evidence, perDestConditions, runtime, sustained) ?: individual
         else individual
         val activeGroups = groups(afterInstanceResolve)
         val selections = if (mode == StreamingMode.AUTO && activeGroups.size > 1 && afterInstanceResolve.none { it.blocked } &&
@@ -479,7 +568,8 @@ object StreamingProfileSelector {
      * A common configuration is an OS advertisement, never a sustained-load
      * or network-capacity qualification. CUSTOM never enters this path. */
     private fun commonAutomaticProfile(rows: List<StreamingSelection>, evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions): List<StreamingSelection>? {
+        conditions: StartupPreflightConditions, runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()): List<StreamingSelection>? {
         if (rows.size < 2) return null
         val profiles = rows.map { it.selected ?: return null }
         // RootEncoder's shared path does not honour a named encoder.
@@ -491,7 +581,7 @@ object StreamingProfileSelector {
         val ceiling = profiles.minOf { it.effectiveVideoBitrateKbps() }
         val commonRequest = profiles.first().copy(quality = quality, fps = fps, videoBitrateKbps = ceiling)
         val candidate = selectOne(rows.first().destinationId, rows.first().label, commonRequest,
-            StreamingMode.AUTO, evidence, conditions)
+            StreamingMode.AUTO, evidence, conditions, runtime, sustained)
         val selected = candidate.selected ?: return null
         // A common rung must remain within every already-selected profile and
         // each user's explicit ceiling. Refuse rather than invent a legal rate.
@@ -538,8 +628,14 @@ object StreamingProfileSelector {
         requested: DestinationProfile,
         mode: StreamingMode,
         evidence: DeviceEncoderEvidence,
-        conditions: StartupPreflightConditions = StartupPreflightConditions()
+        conditions: StartupPreflightConditions = StartupPreflightConditions(),
+        runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
+        sustained: Map<String, Long> = emptyMap()
     ): StreamingSelection {
+        // runtime/sustained are session-scoped evidence from the live engine's
+        // per-group recovery controllers. The pre-GO LIVE review path passes empty
+        // maps honestly (no session exists yet); the harness supplies real ones.
+        // Empty maps keep every rung at advertisement/init tier — never fabricated.
         val requestedRung = Rung(requested.quality, DestinationProfileRules.snapFps(requested.fps))
         val portrait = requested.orientation == OutputOrientation.PORTRAIT
         val requestedKbps = if (requested.videoBitrateKbps > 0) {
@@ -557,13 +653,21 @@ object StreamingProfileSelector {
             } else hw
         }
 
-        fun sustainableStateOf(rung: Rung): CapabilityState {
+        fun sustainableVerdictOf(rung: Rung): SustainableVerdict {
             val (w, h) = rung.dimensions(portrait)
-            val sus = CapabilityRules.sustainable(evidence, w, h, rung.fps)
-            return if (sus == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
-                CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
-            } else sus
+            val key = DeviceCapabilityQualification.configKey(w, h, rung.fps)
+            val verdict = CapabilityRules.sustainableVerdict(evidence, w, h, rung.fps, runtime[key], sustained[key])
+            // Software AVC fallback stays honest: an advertised hardware refusal is
+            // never silently upgraded to runtime-proven.
+            if (verdict.state == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
+                val fallback = CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
+                if (fallback == CapabilityState.SUPPORTED) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.ADVERTISED)
+                if (fallback == CapabilityState.UNKNOWN) return SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
+            }
+            return verdict
         }
+
+        fun sustainableStateOf(rung: Rung): CapabilityState = sustainableVerdictOf(rung).state
 
         fun blocked(reason: String): StreamingSelection = StreamingSelection(
             destinationId = destinationId,
@@ -610,8 +714,27 @@ object StreamingProfileSelector {
         }
         if (ladder.isEmpty()) return blocked("The saved bitrate ceiling is below the minimum for every available output profile. Increase the ceiling or choose Custom settings.")
         val states = ladder.map { it to stateOf(it) }
+        // Smart Auto must never promote a rung merely because the ladder's first
+        // advertised candidate exists: empirically runtime-proven or sustained-evidence
+        // rungs are preferred first, then init-verified, and only then advertised-only
+        // candidates (safe first-time startup). A contradictory unhealthy runtime
+        // window for the requested rung never wins as "sustainable".
         val sustainableChosen = if (mode == StreamingMode.AUTO) {
-            ladder.firstOrNull { sustainableStateOf(it) == CapabilityState.SUPPORTED }?.let { it to CapabilityState.SUPPORTED }
+            val verdicts = ladder.map { it to sustainableVerdictOf(it) }
+            val empirical = verdicts.firstOrNull {
+                it.second.source == EvidenceSource.RUNTIME_PROVEN || it.second.source == EvidenceSource.SUSTAINED
+            }
+            if (empirical != null) empirical.first to CapabilityState.SUPPORTED
+            else {
+                val initVerified = verdicts.firstOrNull { it.second.source == EvidenceSource.INIT_VERIFIED }
+                if (initVerified != null) initVerified.first to CapabilityState.SUPPORTED
+                else {
+                    val advertised = verdicts.firstOrNull {
+                        it.second.source == EvidenceSource.ADVERTISED && it.second.state == CapabilityState.SUPPORTED
+                    }
+                    advertised?.first?.let { it to CapabilityState.SUPPORTED }
+                }
+            }
         } else null
         val chosen = sustainableChosen
             ?: states.firstOrNull { it.second == CapabilityState.SUPPORTED }
@@ -622,6 +745,9 @@ object StreamingProfileSelector {
                     "for $label."
             )
         val (rung, state) = chosen
+        val chosenSource = if (mode == StreamingMode.AUTO) sustainableVerdictOf(rung).source else null
+        val chosenKey = DeviceCapabilityQualification.configKey(rung.dimensions(portrait).first, rung.dimensions(portrait).second, rung.fps)
+        val chosenRuntime = runtime[chosenKey]
         val kbps = bitrateKbps(mode, rung, effectiveCeilingKbps)
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
         val topState = states.firstOrNull()?.second ?: CapabilityState.UNKNOWN
@@ -642,15 +768,15 @@ object StreamingProfileSelector {
                     "This is a policy target, not a measured capacity or a guarantee of delivery; saved profiles and destinations are unchanged."
             } else if (limitReason != null && (requestedRung.fps > 30 || (qualityCap != null && rung.quality != requestedRung.quality))) {
                 "$limitReason; Auto starts at no more than 30 fps. " +
-                    "Selected ${rung.nickname()} (${if (state == CapabilityState.SUPPORTED) "advertised" else "unverified"}); " +
+                    "Selected ${rung.nickname()} (${evidenceLabel(chosenSource)}); " +
                     "your saved ${requestedRung.nickname()} is unchanged. Sustainable performance and network capacity are not yet measured."
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
                 "Smart Auto applied a 75% upload safety margin after reserving audio ($uploadSafeKbps kbps video ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
                     "Capacity is an estimate, not a guarantee of sustained delivery. Your saved ${requestedRung.nickname()} is unchanged."
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
-                    "Using ${rung.nickname()}, an advertised real-time-covered setting; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
-            } else reasonFor(mode, requestedRung, rung, state, topState)
+                    "Using ${rung.nickname()}, ${evidenceLabel(chosenSource)}; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
+            } else reasonFor(mode, requestedRung, rung, state, topState, chosenSource, chosenRuntime)
         )
     }
 
@@ -724,18 +850,44 @@ object StreamingProfileSelector {
         )
     }
 
+    /** Honest one-word label for the source behind a verdict. Never hides that an
+     * advertised rung is not runtime-proven. */
+    private fun evidenceLabel(source: EvidenceSource?): String = when (source) {
+        EvidenceSource.RUNTIME_PROVEN -> "runtime-proven"
+        EvidenceSource.SUSTAINED -> "sustained-local"
+        EvidenceSource.INIT_VERIFIED -> "init-verified"
+        EvidenceSource.ADVERTISED -> "advertised, not runtime-proven"
+        else -> "unverified"
+    }
+
     private fun reasonFor(
         mode: StreamingMode,
         requestedRung: Rung,
         chosen: Rung,
         state: CapabilityState,
-        topState: CapabilityState
+        topState: CapabilityState,
+        source: EvidenceSource? = null,
+        chosenRuntime: RuntimeFrameEvidence? = null
     ): String {
         val req = requestedRung.nickname()
         val pick = chosen.nickname()
         if (chosen == requestedRung) {
             return if (state == CapabilityState.SUPPORTED) {
-                "Your device advertises $pick for one stream. Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
+                // Contradictory exact-config evidence is named explicitly: advertised
+                // eligibility is never described as runtime-proven.
+                if (source == EvidenceSource.ADVERTISED && chosenRuntime != null) {
+                    "Your device advertises $pick for one stream, but an unhealthy runtime window at this exact configuration was observed — this is not runtime-proven. " +
+                        "Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
+                } else when (source) {
+                    EvidenceSource.RUNTIME_PROVEN ->
+                        "$pick is runtime-proven on this device: real encoded frames produced over the observed window. Encoder initialization and sustained device performance are still checked when you go live."
+                    EvidenceSource.SUSTAINED ->
+                        "$pick has sustained local runtime evidence on this device — real encoded output held over the observed sustained window. Sustained device performance and upload capacity are not yet measured."
+                    EvidenceSource.INIT_VERIFIED ->
+                        "$pick is init-verified on this device: a real encoder initialized it. No runtime window has been observed yet; sustained performance is not yet measured."
+                    else ->
+                        "Your device advertises $pick for one stream. Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
+                }
             } else {
                 "$pick is not verified on this device: nothing reports it either way. " +
                     "It is tested when you go live."
@@ -747,7 +899,7 @@ object StreamingProfileSelector {
             else -> "$req is not verified on this device."
         }
         val verdict = if (state == CapabilityState.SUPPORTED) {
-            "Using $pick, the highest compatible setting."
+            "Using $pick, the highest ${evidenceLabel(source)} setting."
         } else {
             "Using $pick, which is not verified on this device."
         }

@@ -6,31 +6,13 @@ assertion bridge. No test bodies/production sources are rewritten. This does NOT
 compile Android/Compose/GL glue or run Robolectric/native graphics tests.
 """
 from pathlib import Path
-import subprocess,glob,shutil,os
+import subprocess,glob,shutil,os,sys
 root=Path(__file__).resolve().parents[2]; os.chdir(root)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness_sources import build
 out=root/'tools/jvm-harness/out/pipeline';out.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('MGS_KOTLIN_TOOLS', str(root/'.cache/kotlin-tools'))); java=str(tools/'jdk4py/java-runtime/bin/java'); jars=tools/'run_kotlin_kernel/jars';kernel=glob.glob(str(jars/'*all.jar'))[0];std=glob.glob(str(jars/'kotlin-stdlib*.jar'))[0]
-base=root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture';tb=root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-names=['RenderTargetCache','RenderSnapshotCache','EncoderFrameAdmission','EncoderVideoConfig','EncoderGenerationFence','TransportVideoProfile','MediaGraphTransaction','TransportSnapshotFence','EncoderGroupMembershipFence','EncoderGroupMediaAssessment','CaptureSessionPolicy','CaptureOutputHealth','FpsStatusSnapshot','StatusObservationFence','EncoderCadenceTracker','CaptureCadenceTracker','RecentEncoderFps','StartupPipeline','StopRequestGate','LiveSessionControlGate','ProjectionPickerFence','ServiceHeartbeatObservation','GpuCompletionWait','OutputFrameMailbox','CaptureFrameHealth','AudioInputReplacement','AudioPcmIngressFence','SessionMediaAssessment','EncodedWorkloadGovernor','CaptureSizeMailbox','CaptureResizeReadiness','CaptureConsumerFence','CaptureConsentWait','CaptureMediaDeadline','CaptureProjectionUse','CaptureOwnerQueue','CaptureResizeRecovery','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
-main=[base/(n+'.kt') for n in names];tests=[tb/(n+'Test.kt') for n in names if (tb/(n+'Test.kt')).exists()]+[tb/'OutputClockIsolationTest.kt', tb/'AdaptiveOutputClockTest.kt', tb/'RealtimeAndCaptureOwnershipStructureTest.kt']
-main += [tb/'LegacyAudioStudioReference.kt']
-main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
-main += [root/'tools/jvm-harness/stubs/DualOutputEngineStub.kt']
-main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt']
-tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']
-main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistory.kt']
-tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistoryTest.kt']
-main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/StopConfirmation.kt']
-tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt', root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/StopConfirmationTest.kt']
-main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgress.kt']
-tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt']
-main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt']
-tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpochTest.kt']
-main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/SenderVideoOwnership.kt']
-tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/SenderVideoOwnershipTest.kt']
-main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', root/'rootencoder-encoder/src/main/java/com/pedro/encoder/video/VideoCodecLineageObserver.kt', root/'rootencoder-library/src/main/java/com/pedro/library/view/GlFrameLineageObserver.kt', root/'rootencoder-library/src/main/java/com/pedro/library/view/GlTimestamp.kt', base/'DeliveryHealth.kt', base/'OutputAggregate.kt', base/'StreamHealthState.kt', base/'VideoFrameLineage.kt', base/'SharedVideoFrameLineage.kt', base/'VideoLineageHealth.kt', base/'AudioDestinationFanout.kt', base/'AudioDeliveryHealth.kt', base/'AudioCaptureProgress.kt', base/'AudioEncodedProgress.kt', base/'EncoderOutputEvidence.kt', base/'SharedNetworkHealth.kt', base/'SharedMediaEvidence.kt', base/'SharedAudioEvidence.kt', base/'SharedCodecSocketLineage.kt']
-tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb/'DeliveryHealthTest.kt', tb/'VideoFrameLineageTest.kt', tb/'SharedVideoFrameLineageTest.kt', tb/'AudioDestinationFanoutTest.kt', tb/'AudioDeliveryHealthTest.kt', tb/'SharedMediaEvidenceTest.kt', tb/'SharedAudioEvidenceTest.kt', tb/'AudioEncodedProgressTest.kt', tb/'SharedCodecSocketLineageTest.kt']
-imports='\n'.join('import org.junit.Assert.'+x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail'])
+main,tests,imports=build(root)
 copies=[]
 for t in tests:
  p=out/t.name;p.write_text(t.read_text().replace('import org.junit.Assert.*',imports));copies.append(p)

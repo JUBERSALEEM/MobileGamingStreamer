@@ -14,18 +14,29 @@ def function(text, signature, next_signature):
 
 
 class MultistreamHardening(unittest.TestCase):
-    def test_codec_handoff_and_retirement_share_barrier_and_cancelled_restore_releases(self):
+    def test_codec_handoff_and_retirement_use_admission_bounded_coordinator(self):
         switch = function(ENGINE, "override fun switchToCandidate(candidate:", "override fun readbackApplied()")
         rollback = function(ENGINE, "override fun rollbackToPrior(prior:", "override fun readbackRestored()")
-        release = function(PIPELINE, "    fun release() {", "    companion object {")
-        self.assertIn("output.withCodecReplacement", switch)
-        self.assertIn("output.withCodecReplacement", rollback)
-        self.assertIn("codecRetirementBarrier.withRetirement", release)
-        self.assertIn("if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)", rollback)
+        release = function(PIPELINE, "internal fun releaseWith(", "companion object {")
+        # Admission BEFORE detach: bounded capacity or the stream defers, never blocks.
+        self.assertIn("retirementCoordinator.reserve()", switch)
+        self.assertIn("retirementCoordinator.reserve()", rollback)
+        self.assertIn("retirementCoordinator.retire(", switch)
+        self.assertIn("retirementCoordinator.retire(", rollback)
+        self.assertIn("coordinator: RetirementCoordinator", release)
+        self.assertNotIn("withCodecReplacement", switch)
+        self.assertNotIn("withCodecReplacement", rollback)
+        self.assertNotIn("withCodecReplacement", ENGINE)
+        self.assertNotIn("releaseCandidateCodec", ENGINE)
+        self.assertNotIn("releaseCandidateCodec", PIPELINE)
+        self.assertNotIn("withRetirement", PIPELINE)
+        self.assertNotIn("codecRetirementBarrier", PIPELINE)
+        # Cancelled-restore path retires the unattached codec through the same coordinator.
+        self.assertIn("if (!restoreAdopted && !restoreCodecRetired) retireUnstartedCodec(output, restoreCodec)", rollback)
 
     def test_real_sender_batch_is_used_for_shared_codec_handoff(self):
         prepare = function(PIPELINE, "internal fun prepareVideoPublicationTransition()", "internal fun cancelVideoPublicationTransition()")
-        switch = function(PIPELINE, "internal fun switchToCandidateCodec(", "internal fun releaseCandidateCodec(")
+        switch = function(PIPELINE, "internal fun switchToCandidateCodec(", "    /** Ask the codec for a keyframe")
         self.assertIn("VideoPublicationBatch.acquire(entries", prepare)
         self.assertIn("paused.commit", switch)
         self.assertLess(switch.index("paused.commit"), switch.index("codec = candidate.codec"))
@@ -103,7 +114,10 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)", ENGINE)
 
     def test_render_failures_do_not_silently_keep_live_state(self):
-        self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
+        # Render failures route through the honest category-aware path, not a raw
+        # INTERNAL failOutput, and never silently keep LIVE state.
+        self.assertIn('outputFaulted(pipeline.id, "render failed (', ENGINE)
+        self.assertIn('EncoderFailureCategory.INTERNAL)', ENGINE)
         self.assertIn("val reason = CaptureFrameGate.failureAfterWait(everCaptured)", ENGINE)
         deadline = ENGINE.split('if (freshness.timedOut(', 1)[1].split('// 2b.', 1)[0]
         self.assertIn('markCaptureSuspended(true)', deadline)
@@ -138,11 +152,15 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("extra.setVideoInfo(sps, pps, vps)", shared)
         self.assertIn("extra.setAudioInfo(sampleRate, isStereo)", shared)
 
-    def test_pipeline_release_has_an_idempotent_guard(self):
-        release = PIPELINE.split("fun release()", 1)[1]
-        self.assertLess(release.index("releaseCompletion.runOnce"), release.index("closed = true"))
-        self.assertIn("}.join()", release)
-        self.assertIn("awaitWorkerExit(drainThread)", release)
+    def test_release_is_idempotent_and_never_synchronously_waits(self):
+        release = PIPELINE.split("internal fun releaseWith(", 1)[1].split("companion object {", 1)[0]
+        self.assertLess(release.index("retirementFuture"), release.index("return future"))
+        self.assertNotEqual(0, release.count("retirementFuture"))
+        # Cleanup is handed to the coordinator; the caller never joins the drain or presenter.
+        self.assertIn("coordinator.retireEmergency(", release)
+        self.assertNotIn("awaitWorkerExit(drainThread)", release)
+        self.assertNotIn("presentation.awaitCompletion()", release)
+        self.assertNotIn("}.join()", release)
         self.assertNotIn("join(1_000)", release)
 
     def test_shared_encoder_followers_reconnect_and_declare_audio_via_outputs_and_inputs(self):
