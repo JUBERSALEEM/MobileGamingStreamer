@@ -272,6 +272,8 @@ class RtmpBroadcastService : Service() {
     // M3/M6: live profile for on-the-fly bitrate clamps + the latest
     // surface-recovery recommendation (recomputed on the health tick).
     private var activeProfileQuality = "1080p"
+    /** Phase 08: shared profile minted at the classic preflight, reused by live joins. */
+    private var classicPlannedProfile: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile? = null
     private var activeProfileFps = 30
     // T04: the forced-render cadence currently applied to the GL interface.
     // Tracked so the heartbeat can align it with the governor-admitted encoded
@@ -2312,6 +2314,9 @@ class RtmpBroadcastService : Service() {
     private var foregroundPromoted = false
 
     private fun startBroadcast(intent: Intent) {
+        // Phase 08: a stale shared profile must never be reused by a new
+        // session; the preflight re-mints it before any output joins.
+        classicPlannedProfile = null
         // P2: a session-less STOP that raced this START vetoes it — the
         // user already cancelled, so no session may launch. Terminal
         // truth is published and the service leaves.
@@ -2906,6 +2911,40 @@ class RtmpBroadcastService : Service() {
             lastSceneText2 = null
             Log.i(TAG, "ReferenceSceneSource selected; destination scaling retained")
             val videoSource = buildVideoSource(mediaProjection)
+            // Phase 08 (service-level preflight): the shared encoder serves
+            // every planned destination. Run the resource-aware pre-start
+            // admission BEFORE the encoder/EGL/transport allocation below.
+            // Refused sessions never allocate anything.
+            val plannedOrientation = if (portrait) com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
+                else com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.LANDSCAPE
+            val plannedProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+                quality = quality,
+                fps = fps,
+                orientation = plannedOrientation,
+                scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL
+            )
+            classicPlannedProfile = plannedProfile
+            val plannedDestinations = buildList {
+                add("primary" to plannedProfile)
+                if (!secondaryStreamUrl.isNullOrBlank()) add("secondary" to plannedProfile)
+                pendingExtraUrls.forEachIndexed { index, _ -> add("extra-$index" to plannedProfile) }
+            }
+            val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
+                plannedDestinations,
+                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+            )
+            if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+                preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
+                Log.w(TAG, sanitizeDiagnosticText("classic preflight admission refused: ${preAdmission.verdict}: ${preAdmission.reason}"))
+                stopBroadcast(
+                    BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                        "Pre-start admission ${preAdmission.verdict}: ${preAdmission.reason}",
+                    armStopLatch = false
+                )
+                return
+            }
+            Log.i(TAG, "classic preflight admission: ${preAdmission.verdict} (${preAdmission.groupCount} group(s), ${preAdmission.workloadPixelsPerSecond} px/s, ${preAdmission.uploadKbps} kbps)")
+
             // N2: the dual-output engine. Only the primary connects
             // (behavior-identical to the previous GenericStream); the
             // secondary output stays parked until the N4 destination
@@ -3097,6 +3136,23 @@ class RtmpBroadcastService : Service() {
         independent.firstOrNull { it.url.isBlank() }?.let { entry ->
             return refuseDualStart("${entry.label} has no stream URL")
         }
+
+        // Phase 08 (service-level preflight): run the resource-aware, honest
+        // pre-start admission BEFORE the engine/EGL/codec/transport allocation
+        // below. Refused sessions never construct anything. The engine keeps
+        // its OWN admission as the authoritative fence; this is the visible,
+        // user-facing gate that runs before any allocation.
+        val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
+            independent.map { entry -> entry.destinationId to entry.toProfile() },
+            thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+        )
+        if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+            preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
+            return refuseDualStart(
+                "Pre-start admission ${preAdmission.verdict}: ${preAdmission.reason} No encoders were allocated."
+            )
+        }
+        Log.i(TAG, "pre-start admission: ${preAdmission.verdict} (${preAdmission.groupCount} group(s), ${preAdmission.workloadPixelsPerSecond} px/s, ${preAdmission.uploadKbps} kbps)")
 
         // The engine performs one joint tri-state workload admission before any
         // EGL or codec allocation. Do not pre-empt it with a second boolean

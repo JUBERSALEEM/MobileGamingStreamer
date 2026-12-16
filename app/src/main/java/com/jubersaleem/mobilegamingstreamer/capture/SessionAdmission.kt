@@ -60,8 +60,16 @@ internal object SessionAdmission {
         val invalid = destinations.filter { (_, profile) ->
             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.validate(profile) != null
         }.map { it.first }
+        val duplicatedIds = destinations.groupBy({ it.first }, { it })
+            .filter { (_, ids) -> ids.size > 1 }.keys.toList()
 
         val safety = safetyFrom(thermalStatus)
+        if (duplicatedIds.isNotEmpty()) {
+            return Outcome(AdmissionDecision.Verdict.UNSUPPORTED,
+                "Destination id(s) ${duplicatedIds.joinToString(",")} are duplicated — a destination must start with a unique id; nothing was started.",
+                AdmissionDecision.LimitingResource.UNKNOWN, safety, 0, 0L, 0L,
+                invalidIds = duplicatedIds)
+        }
         if (invalid.isNotEmpty()) {
             return Outcome(AdmissionDecision.Verdict.UNSUPPORTED,
                 "Destination profile(s) ${invalid.joinToString(",")} are not valid streaming settings; nothing was started.",

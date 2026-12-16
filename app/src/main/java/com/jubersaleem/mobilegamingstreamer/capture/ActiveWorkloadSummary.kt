@@ -270,6 +270,7 @@ internal object ActiveWorkloadSummary {
         currentGenerations: Map<String, Long> = emptyMap()
     ): Summary {
         val active = entries.filter { it.id.isNotBlank() && it.profile != null }
+        val activeById = active.associateBy { it.id }
         val members = active.map {
             EncoderGroupPlan.Member(it.id, it.profile!!, it.iframeSeconds)
         }
@@ -281,14 +282,14 @@ internal object ActiveWorkloadSummary {
             val fps = DestinationProfileRules.snapFps(rep.fps)
             val key = EncoderGroupPlan.key(groupMembers.first())
             // Leader evidence: the group's leader reports health for the shared codec.
-            val leaderEntry = active.firstOrNull { it.id == groupMembers.first().id }
+            val leaderEntry = activeById[groupMembers.first().id]
             val leaderGen = currentGenerations[leaderEntry?.id] ?: 0L
             val leaderValid = leaderEntry?.hasFreshEvidence(nowMs, freshnessMs, leaderGen) == true
             val measuredFps = if (leaderValid) leaderEntry!!.measuredFps else null
 
             // Group state is the WORST across members, with STALE evidence
             // counting as UNKNOWN — no fabricated healthy claim.
-            val states = groupMembers.mapNotNull { m -> active.firstOrNull { it.id == m.id } }
+            val states = groupMembers.mapNotNull { m -> activeById[m.id] }
                 .map { member ->
                     val gen = currentGenerations[member.id] ?: 0L
                     if (!member.hasFreshEvidence(nowMs, freshnessMs, gen)) {
@@ -337,6 +338,7 @@ internal object ActiveWorkloadSummary {
         val uploads = active.map { it.profile?.let { p -> UploadDemand.forDestination(p) } ?: UploadDemand(0, 0, 0, 0, 0) }
         val upload = UploadDemand.sum(uploads)
 
+        val measured = active.filter { it.hasFreshEvidence(nowMs, freshnessMs, currentGenerations[it.id] ?: 0L) }
         return Summary(
             independent = groups.size > 1,
             groupCount = groups.size,
@@ -345,13 +347,13 @@ internal object ActiveWorkloadSummary {
             freshMeasuredEncodedPixelsPerSecond = freshMeasuredPixels,
             upload = upload,
             destinationCount = active.size,
-            measuredCount = active.count { it.hasFreshEvidence(nowMs, freshnessMs, currentGenerations[it.id] ?: 0L) },
-            freshHealthyCount = active.count { it.hasFreshEvidence(nowMs, freshnessMs, currentGenerations[it.id] ?: 0L) && it.isHealthy },
-            unmeasuredCount = active.count { !it.hasFreshEvidence(nowMs, freshnessMs, currentGenerations[it.id] ?: 0L) },
+            measuredCount = measured.size,
+            freshHealthyCount = measured.count { it.isHealthy },
+            unmeasuredCount = active.size - measured.size,
             pressuredCount = active.count { it.state == State.PRESSURED },
             observingCount = active.count { it.state == State.OBSERVING },
             failedCount = active.count { it.state == State.FAILED },
-            unknownCount = active.count { !it.hasFreshEvidence(nowMs, freshnessMs, currentGenerations[it.id] ?: 0L) || it.state == State.UNKNOWN },
+            unknownCount = active.size - measured.size + measured.count { it.state == State.UNKNOWN },
             isComplete = active.size == entries.size
         )
     }

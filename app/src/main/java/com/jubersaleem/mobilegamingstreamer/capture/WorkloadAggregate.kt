@@ -119,7 +119,7 @@ object WorkloadAggregate {
             groupCount = live.groupCount,
             groups = groups,
             aggregateEncodedPixelsPerSecond = live.configuredEncodedPixelsPerSecond,
-            aggregateUplinkKbps = live.upload.videoKbps,
+            aggregateUplinkKbps = live.upload.totalKbps,
             destinationCount = live.destinationCount,
             upload = live.upload,
             freshMeasuredEncodedPixelsPerSecond = live.freshMeasuredEncodedPixelsPerSecond,
