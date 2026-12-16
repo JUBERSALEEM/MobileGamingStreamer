@@ -148,6 +148,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
+    /** Advisory unified-runtime-adaptation surface. Session-scoped: never shared across nextSession(). */
+    private val runtimeBridge = RuntimeAdaptationBridge(sessionId)
     private data class Pending(val id: Long, val issuedMs: Long, val target: Int,
         val previous: Int, val shared: Boolean, val manual: Boolean, val independentAuto: Boolean,
         val trialRollback: Boolean = false)
@@ -1730,5 +1732,21 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 automaticWorkload = automaticWorkload)
         }
     }
+    /**
+     * Advisory unified-runtime-adaptation view for this session.
+     *
+     * Composes the unified evidence (thermal/memory/CPU/GPU/streaming/network/audio/preview/
+     * multistream/transaction) with the thermal/memory/CPU-GPU ladders and the arbitration
+     * policy into ONE structured decision carrying a reason + exact evidence. The decision is
+     * ADVISORY: it never mutates live config. Live actuation stays on the [snapshot] →
+     * [AsiCoordinator.Plan] → actuator path; the runtime-adaptation view is consumed by the
+     * production Smart Auto tick sites alongside it.
+     *
+     * The evidence pipeline itself never fabricates GPU/battery/thermal-spike measurements;
+     * UNKNOWN evidence is never published as healthy.
+     */
+    @Synchronized fun runtimeAdaptation(nowMs: Long, inputs: RuntimeAdaptationBridge.Inputs): RuntimeAdaptationCoordinator.Decision =
+        runtimeBridge.evaluate(nowMs, inputs)
+
     @Synchronized fun snapshot(): Plan = prior
 }
