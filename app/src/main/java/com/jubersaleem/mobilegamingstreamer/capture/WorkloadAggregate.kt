@@ -44,7 +44,16 @@ object WorkloadAggregate {
         /** Sum of every destination's effective video bitrate (each uploads independently). */
         val aggregateUplinkKbps: Long,
         /** Destination count actually contributing (non-null profile). */
-        val destinationCount: Int
+        val destinationCount: Int,
+        /**
+         * Full per-destination upload demand (video + audio + protocol overhead + safety
+         * margin). Each destination uploads independently, so this is what the network must carry.
+         */
+        val upload: ActiveWorkloadSummary.UploadDemand,
+        /** Fresh-measured pixel rate; null when no group carries trustworthy evidence. */
+        val freshMeasuredEncodedPixelsPerSecond: Long? = null,
+        /** Honest freshness marker for the measurement claim (never implied by order of fields). */
+        val measurementFreshness: String = "UNKNOWN"
     )
 
     /** Configured cost for destinations that can still publish or reconnect.
@@ -78,13 +87,43 @@ object WorkloadAggregate {
         }
         val aggregatePixels = groupWorkloads.sumOf { it.encodedPixelsPerSecond }
         val aggregateUplink = active.sumOf { it.second!!.effectiveVideoBitrateKbps().toLong() }
+        val upload = ActiveWorkloadSummary.UploadDemand.sum(
+            active.map { ActiveWorkloadSummary.UploadDemand.forDestination(it.second!!) })
         return Summary(
             independent = groups.size > 1,
             groupCount = groups.size,
             groups = groupWorkloads,
             aggregateEncodedPixelsPerSecond = aggregatePixels,
             aggregateUplinkKbps = aggregateUplink,
-            destinationCount = active.size
+            destinationCount = active.size,
+            upload = upload,
+            freshMeasuredEncodedPixelsPerSecond = null,
+            measurementFreshness = "CONFIGURED_ONLY"
+        )
+    }
+
+    /** Build an honest live aggregate from the real engine's publication. */
+    fun fromLive(live: ActiveWorkloadSummary.Summary): Summary {
+        val groups = live.groups.map { group ->
+            GroupWorkload(
+                members = group.members,
+                representative = group.representative!!,
+                width = group.width,
+                height = group.height,
+                snappedFps = group.snappedFps,
+                encodedPixelsPerSecond = group.configuredPixelsPerSecond
+            )
+        }
+        return Summary(
+            independent = live.independent,
+            groupCount = live.groupCount,
+            groups = groups,
+            aggregateEncodedPixelsPerSecond = live.configuredEncodedPixelsPerSecond,
+            aggregateUplinkKbps = live.upload.videoKbps,
+            destinationCount = live.destinationCount,
+            upload = live.upload,
+            freshMeasuredEncodedPixelsPerSecond = live.freshMeasuredEncodedPixelsPerSecond,
+            measurementFreshness = if (live.freshMeasuredEncodedPixelsPerSecond != null) "FRESH" else "UNKNOWN"
         )
     }
 }

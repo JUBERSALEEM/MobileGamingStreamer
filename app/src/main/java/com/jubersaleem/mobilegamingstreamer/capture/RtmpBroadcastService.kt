@@ -4767,7 +4767,13 @@ class RtmpBroadcastService : Service() {
         // configured cost, never changes any streaming behaviour.
         val workloadStatusList = if (dualStatuses.isNotEmpty()) dualStatuses else
             listOf(primary, secondary) + extraOutputStatuses()
-        val workloadSummary = com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarizeEligible(
+        // Part 4: publish workload from the REAL engine runtime objects when a dual
+        // engine is live. Entries without real measurement stay UNKNOWN — never a fabricated
+        // "healthy" total. Falls back to the configured aggregate when no engine is live.
+        val liveAggregate = activeDualEngine?.workloadSummary()
+        val workloadSummary = liveAggregate?.let {
+            com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.fromLive(it)
+        } ?: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarizeEligible(
             workloadStatusList.mapIndexed { index, status ->
                 val profile = activeDualEngine?.diagnosticProfile(index)
                     ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
