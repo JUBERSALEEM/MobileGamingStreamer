@@ -20,6 +20,39 @@ object ThermalWorkloadMonitor {
     internal val autoBitrate = autoBitrateMutable.asStateFlow()
     internal fun publishAutoBitrate(enabled: Boolean) { autoBitrateMutable.value = enabled }
     internal fun currentSessionId(): Long = asi.sessionId
+
+    /** Advisory Smart Auto decision for the active session, published by heartbeat tick sites. */
+    @Volatile internal var smartAutoDecision: RuntimeAdaptationCoordinator.Decision? = null; private set
+    /** True while the advisory caps optional work (background/overlay/effects). */
+    @Volatile internal var optionalWorkOff: Boolean = false; private set
+    /** True while the advisory allows scene-switch effects/animations to render. */
+    @Volatile internal var sceneEffectsAllowed: Boolean = true; private set
+    /** Session-scoped cap applied to published encoded FPS caps (min with the plan-driven caps). */
+    @Volatile private var smartAutoAdvisoryCapFps: Int? = null
+
+    /**
+     * Apply the advisory Smart Auto decision to viewable actuation surfaces.
+     * Only tightens: never raises preview/effect limits above what the plan already chose.
+     */
+    @Synchronized
+    internal fun applySmartAuto(decision: RuntimeAdaptationCoordinator.Decision?) {
+        smartAutoDecision = decision
+        optionalWorkOff = SmartAutoAdvisory.optionalWorkOff(decision)
+        sceneEffectsAllowed = SmartAutoAdvisory.sceneEffectsAllowed(decision)
+        if (decision != null) {
+            previewFps = SmartAutoAdvisory.previewCap(previewFps, decision)
+            smartAutoAdvisoryCapFps = SmartAutoAdvisory.encodedCap(decision)
+        } else {
+            smartAutoAdvisoryCapFps = null
+        }
+    }
+
+    private fun clearAdvisory() {
+        smartAutoDecision = null
+        optionalWorkOff = false
+        sceneEffectsAllowed = true
+        smartAutoAdvisoryCapFps = null
+    }
     // Process-unique and renewed per service session; retained through stop so
     // its final status remains readable. No device or destination identity.
     @Volatile internal var statusOwnerId: String = java.util.UUID.randomUUID().toString()
@@ -53,7 +86,9 @@ object ThermalWorkloadMonitor {
     @Volatile internal var encodedCaps = EncodedCaps(0, emptyList()); private set
     val encodedAdmissionCaps: List<Int> get() = encodedCaps.fps
     internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
-        encodedCaps = EncodedCaps(sessionId, caps.take(3).map { it.coerceIn(1, 120) })
+        val advisory = smartAutoAdvisoryCapFps
+        val clamped = if (advisory != null) caps.map { minOf(it, advisory) } else caps
+        encodedCaps = EncodedCaps(sessionId, clamped.take(3).map { it.coerceIn(1, 120) })
     }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
@@ -132,6 +167,7 @@ object ThermalWorkloadMonitor {
         }
         // The old coordinator is retired before clearing its published values.
         // Its render callbacks cannot republish after nextSession returns.
+        clearAdvisory()
         encodedCaps = EncodedCaps(next.sessionId, emptyList())
         outputMutable.value = emptyMap()
         outputEvidenceMutable.value = null
@@ -142,6 +178,7 @@ object ThermalWorkloadMonitor {
 
     /** Invalidate both control and presentation before native teardown. */
     internal fun retireSession() {
+        clearAdvisory()
         asi.retire()
         AdaptiveWorkloadStore.retire()
         controlFeed.begin(false)
@@ -209,6 +246,7 @@ object ThermalWorkloadMonitor {
         power = null; activityManager = null; appContext = null; cpuBaseline = null; lastMemoryMs = Long.MIN_VALUE / 2
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
+        clearAdvisory()
         asi.retire()
         AdaptiveWorkloadStore.retire()
         autoBitrateMutable.value = null

@@ -215,6 +215,14 @@ internal class DualOutputEngine(
     private fun activeGroupProfile(groupId: String): DestinationProfile =
         synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId }?.profile }
             ?: inputs.first { it.id == groupId }.profile
+    /** Retained per-group health windows (fresh, generation-checked) from the last sweep —
+     * bounded (one per group leader) and read-only on the heartbeat thread. */
+    private val currentHealthWindows = java.util.concurrent.ConcurrentHashMap<String, HealthWindow>()
+    @Volatile private var lastAudioState: AudioEncodedProgress.State? = null
+    @Volatile private var lastAudioStateAtMs: Long = -1L
+    private fun currentAudioState(): Pair<AudioEncodedProgress.State?, Long?> =
+        lastAudioState to (if (lastAudioStateAtMs >= 0L) lastAudioStateAtMs else null)
+
     private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>, captureCadence: CaptureCadenceTracker) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -266,13 +274,17 @@ internal class DualOutputEngine(
             // samples real production evidence; no per-frame codec queries anywhere.
             val groupLeader = groupFor(pipeline.id).first().id
             if (groupLeader == pipeline.id && window != null) {
-                healthWindows[groupLeader] = HealthWindow(
+                currentHealthWindows[groupLeader] = HealthWindow(
                     configKey = DeviceCapabilityQualification.configKey(currentW, currentH, currentFps),
                     targetFps = currentFps,
                     codecGeneration = sampleGeneration,
                     windowMs = window.endMs - window.startMs,
-                    frames = window.frames
+                    frames = window.frames,
+                    measuredAtMs = window.endMs
                 )
+                healthWindows[groupLeader] = currentHealthWindows[groupLeader]!!
+            } else if (groupLeader == pipeline.id) {
+                currentHealthWindows.remove(groupLeader)
             }
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: currentFps,
@@ -301,6 +313,8 @@ internal class DualOutputEngine(
         val captureAudio = audio?.capture
         val encodedAudio = audio?.encoded ?: AudioEncodedProgress.State.UNKNOWN
         val combinedAudio = combinedLocalAudio(captureAudio, encodedAudio)
+        lastAudioState = combinedAudio
+        lastAudioStateAtMs = now
         val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio,
             AsiCoordinator.AudioLegs(now, captureAudio, encodedAudio))
         // Part 4: the ASI explains against the REAL aggregate workload, never the configured
@@ -1034,7 +1048,8 @@ internal class DualOutputEngine(
         val targetFps: Int,
         val codecGeneration: Long,
         val windowMs: Long,
-        val frames: Long
+        val frames: Long,
+        val measuredAtMs: Long
     )
 
     private fun initializeRecoveryState() {
@@ -1678,6 +1693,74 @@ internal class DualOutputEngine(
         }
         observeMediaGraphTransactions(now)
         return results
+    }
+
+    /**
+     * Fill honest session-scoped Smart Auto evidence from the live engine state.
+     * Bounded (one bounded pass, once per cadence) — callers must NOT call per frame.
+     * Audio evidence is retained only from the last workload sweep; streaming window
+     * evidence is deliberately left UNKNOWN here (the render thread owns that evidence).
+     */
+    @Synchronized
+    fun smartAutoInputs(nowMs: Long, ins: RuntimeAdaptationBridge.Inputs) {
+        if (!running.get() || released.get()) return
+        val groups = encodeGroups
+        var configuredPx = 0L
+        var totalMeasuredPx = 0L
+        var freshHealthy = 0
+        var unmeasured = 0
+        var groupCount = 0
+        var destinationCount = 0
+        var allFresh = true
+        var latestWindowEndMs = -1L
+        for (group in groups) {
+            val leader = group.first().id
+            val members = synchronized(frameLock) { group.map { it.id } }
+            val open = members.filter { state.byId(it)?.state?.isTerminal == false }
+            if (open.isEmpty()) continue
+            groupCount++
+            destinationCount += open.size
+            val (w, h) = group.first().profile.dimensions()
+            val snapped = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(group.first().profile.fps)
+            configuredPx += w.toLong() * h * snapped
+            val window = currentHealthWindows[leader]
+            if (window != null && window.frames > 0L && window.windowMs > 0L) {
+                freshHealthy++
+                totalMeasuredPx += w.toLong() * h * (window.frames * 1000L / window.windowMs).coerceIn(1L, 120L)
+                if (window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+            } else {
+                unmeasured++
+                allFresh = false
+            }
+        }
+        ins.groupCount = groupCount
+        ins.destinationCount = destinationCount
+        ins.freshHealthyCount = freshHealthy
+        ins.unmeasuredCount = unmeasured
+        ins.configuredPixelsPerSecond = configuredPx
+        ins.freshMeasuredPixelsPerSecond = if (allFresh && freshHealthy == groupCount && groupCount > 0) totalMeasuredPx else null
+        ins.multistreamHasEvidence = groupCount > 0
+        ins.multistreamMeasuredAtMs = if (latestWindowEndMs >= 0L) latestWindowEndMs else null
+        ins.reservationHeld = retirementCoordinator.reservedSlots()
+
+        val active = mediaGraphTransactions.snapshot().values.filter {
+            it.state != MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED &&
+                it.state != MediaGraphTransaction.State.ROLLED_BACK_VERIFIED &&
+                it.state != MediaGraphTransaction.State.ABORTED_PREPARE_FAILED &&
+                it.state != MediaGraphTransaction.State.REJECTED_CONSTRAINTS &&
+                it.state != MediaGraphTransaction.State.REJECTED_UNSUPPORTED &&
+                it.state != MediaGraphTransaction.State.SUPERSEDED_OR_EXPIRED
+        }
+        val chosen = active.firstOrNull { it.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED } ?: active.firstOrNull()
+        if (chosen != null) {
+            ins.transactionInFlight = true
+            ins.transactionGroupId = chosen.groupId
+            ins.transactionState = chosen.state.name
+            ins.transactionUpdatedAtMs = maxOf(chosen.startedAtMs, chosen.switchedAtMs ?: chosen.startedAtMs)
+        }
+        val (audioState, audioAtMs) = currentAudioState()
+        ins.audioState = audioState
+        ins.audioAtMs = audioAtMs
     }
 
     data class ManualBitrateResult(val submittedMembers: Map<String, Int>, val belowFloorMembers: Map<String, Int>)

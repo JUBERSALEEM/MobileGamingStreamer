@@ -429,12 +429,103 @@ class RtmpBroadcastService : Service() {
     private var lastOutputSafetyMessages: Map<String, String> = emptyMap()
     private val forceRenderRetry = ForceRenderRetryPolicy()
     private var lastCaptureHealthName: String? = null
+    private var lastSmartAutoAction: RuntimeAdaptationCoordinator.Action? = null
+
+    /**
+     * Build honest session-scoped evidence inputs for the ONE owned Smart Auto loop.
+     * Thermal re-reads happen each heartbeat via `ThermalWorkloadMonitor.sample()`; memory/CPU/
+     * battery arrive through the 10 s observation path (`asi.vitalsSnapshot()` carries the
+     * fresh timestamp honestly). Streaming/multistream/transaction evidence comes from the
+     * active engine path (DUAL only — the CLASSIC path uses only its last real watchdog window,
+     * and only while still fresh; anything else stays honestly UNKNOWN, never fabricated).
+     */
+    private fun buildSmartAutoInputs(now: Long): RuntimeAdaptationBridge.Inputs {
+        val ins = RuntimeAdaptationBridge.Inputs()
+        val asi = ThermalWorkloadMonitor.asi
+        val observation = ThermalWorkloadMonitor.observation
+        ins.thermalStatus = observation.status
+        ins.thermalStatusAtMs = observation.atMs
+        ins.thermalHeadroom = observation.headroom
+        ins.thermalHeadroomAtMs = observation.headroomAtMs
+
+        val vitals = asi.vitalsSnapshot()
+        ins.availMemoryBytes = vitals?.availMemoryBytes
+        ins.totalMemoryBytes = vitals?.totalMemoryBytes
+        ins.batteryPercent = vitals?.batteryPercent
+        ins.batteryTempDeciC = vitals?.batteryTempDeciC
+        ins.powerSaveMode = vitals?.powerSaveMode
+        ins.batteryAtMs = vitals?.atMs
+        ins.cpuPercent = vitals?.processCpuPercent?.toDouble()
+        ins.cpuAtMs = vitals?.atMs
+
+        val (memLow, memAtMs) = asi.memorySnapshot()
+        ins.memoryLow = memLow
+        ins.memoryAtMs = memAtMs
+
+        val budget = ThermalWorkloadMonitor.state.value
+        ins.previewLimited = budget.constrained
+        ins.previewFps = ThermalWorkloadMonitor.previewFps
+        ins.previewAtMs = now
+
+        val activeEngine = activeDualEngine
+        if (activeEngine != null) {
+            activeEngine.smartAutoInputs(now, ins)
+        } else {
+            // Classic path: last real window from the watchdog, only while fresh.
+            val displayStream = display
+            val window = displayStream?.lastEncodedWindow
+            if (window != null && now - window.endMs <= 30_000L && window.frames > 0) {
+                ins.targetFps = appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps
+                if (ins.targetFps > 0) {
+                    ins.measuredFps = window.fps.toInt()
+                    ins.measuredAtMs = window.endMs
+                    ins.windowMs = window.endMs - window.startMs
+                }
+            }
+            // Multistream is one shared encoder: honest aggregate as a single group.
+            // No fabricated fresh/healthy claims — staleness of the real window drives this.
+            val freshWindow = (window != null && window.frames > 0 && now - window.endMs <= 30_000L)
+            ins.groupCount = 1
+            ins.destinationCount = 1
+            ins.freshHealthyCount = if (freshWindow) 1 else 0
+            ins.unmeasuredCount = if (freshWindow) 0 else 1
+            val configuredPx = (sharedCaptureProfile.dimensions().first.toLong() *
+                sharedCaptureProfile.dimensions().second.toLong() *
+                com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(sharedCaptureProfile.fps))
+            ins.configuredPixelsPerSecond = configuredPx
+            ins.multistreamHasEvidence = display != null
+            ins.multistreamMeasuredAtMs = if (freshWindow) window!!.endMs else null
+        }
+
+        // Shared transaction visibility (both paths) — in-flight or unverified rollback only.
+        val pendingStates = setOf("REQUESTED", "PREPARED_CANDIDATE", "SWITCHED_AWAITING_DOWNSTREAM", "ROLLBACK_UNVERIFIED")
+        val activeTx = asi.mediaTransactionsSnapshot().values.firstOrNull { it.state in pendingStates }
+        if (activeTx != null) {
+            ins.transactionInFlight = true
+            ins.transactionGroupId = activeTx.groupId
+            ins.transactionState = activeTx.state
+            ins.transactionUpdatedAtMs = activeTx.updatedAtMs
+        }
+
+        return ins
+    }
+
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
                 display?.let { confirmSharedVideoWrites(it) }
                 val oldPreviewBudget = ThermalWorkloadMonitor.state.value
                 ThermalWorkloadMonitor.sample()
+                // ---- Smart Auto: ONE owned advisory evaluation per session; bounded cadence. ----
+                val nowHeartbeatSmart = SystemClock.elapsedRealtime()
+                val smartInputs = buildSmartAutoInputs(nowHeartbeatSmart)
+                val smartDecision = ThermalWorkloadMonitor.asi.smartAuto(nowHeartbeatSmart, smartInputs)
+                ThermalWorkloadMonitor.applySmartAuto(smartDecision)
+                if (smartDecision != null && smartDecision.action != lastSmartAutoAction) {
+                    lastSmartAutoAction = smartDecision.action
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=smart_auto stage=decision action=${smartDecision.action} preview_cap=${smartDecision.previewCapFps} optional_off=${smartDecision.optionalWorkOff} reason=${smartDecision.reason.take(220)}")
+                }
                 if (ThermalWorkloadMonitor.observation.status?.let { it >= 5 } == true) {
                     recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
                         "component=device_safety stage=thermal_emergency action=controlled_session_stop")
@@ -503,7 +594,8 @@ class RtmpBroadcastService : Service() {
                 }
                 val nowHeartbeat = SystemClock.elapsedRealtime()
                 if (display != null && !stopping && !manualWorkload &&
-                    ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat)
+                    ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat) &&
+                    smartDecision?.evidence?.sessionStale != true
                 ) {
                     val nextQuality = DestinationProfileRules.nextLowerQuality(activeProfileQuality)
                     if (nextQuality != null) {

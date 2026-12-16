@@ -99,8 +99,15 @@ class MultiRtmpStream(
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot = encoderOutputCounter.snapshot()
-    internal fun sampleEncodedOutput(nowMs: Long): EncoderOutputEvidence.Window? =
-        encoderOutputEvidence.sample(nowMs, encoderOutputCounter.snapshot())
+    internal fun sampleEncodedOutput(nowMs: Long): EncoderOutputEvidence.Window? {
+        val window = encoderOutputEvidence.sample(nowMs, encoderOutputCounter.snapshot())
+        if (window != null) lastEncodedWindow = window
+        return window
+    }
+    /** The most recent window the sampler produced. No fresh sampling — callers treat
+     * staleness honestly. Null until observed. */
+    @Volatile internal var lastEncodedWindow: EncoderOutputEvidence.Window? = null
+        private set
     // Phase-2 (T14): RootEncoder BaseSender logs every video/audio packet by default
     // (isEnableLogs = true). At 30 FPS + ~100 audio packets/s this is real per-packet CPU
     // work on the send thread during multistream. Disable normal per-packet logging at

@@ -18,6 +18,7 @@ class AsiCoordinatorRuntimeAdaptationTest {
         this.totalMemoryBytes = 4_000_000_000L
         this.measuredFps = 60
         this.measuredAtMs = nowMs
+        this.windowMs = 2_000L
         this.targetFps = 60
         this.networkKbps = 800_000L
         this.networkAtMs = nowMs
@@ -29,11 +30,14 @@ class AsiCoordinatorRuntimeAdaptationTest {
         this.previewFps = 60
         this.previewAtMs = nowMs
         this.multistreamHasEvidence = true
+        this.multistreamMeasuredAtMs = nowMs
         this.groupCount = 1
         this.destinationCount = 1
         this.freshHealthyCount = 1
         this.configuredPixelsPerSecond = 124_416_000L
         this.batteryPercent = 80
+        this.batteryTempDeciC = 27
+        this.batteryAtMs = nowMs
         this.powerSaveMode = false
     }
 

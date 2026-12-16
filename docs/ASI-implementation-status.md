@@ -63,14 +63,26 @@ Added as additive, session-fenced components that do NOT replace the existing `A
   structured reason and the exact evidence it was built from; last-known-good preservation; hysteresis
   and cooldown; stale-fenced sessions hold safe.
 - `RuntimeAdaptationBridge` + `AsiCoordinator.runtimeAdaptation(now, inputs)` — advisory-only
-  session-scoped integration point (fresh per `nextSession()`); the production heartbeat (Smart Auto
-  tick site) may choose to consume its decision alongside the existing actuation path. It is never
-  an actuator and never writes live config directly. **Not wired yet:** production tick sites in
-  `DualOutputEngine`/`RtmpBroadcastService`/`ThermalWorkloadMonitor` do not call it (requires
-  Android-path compilation this sandbox cannot perform).
+  session-scoped integration point (fresh per `nextSession()`); never an actuator and never writes
+  live config directly.
+- `SmartAutoLoop` (`AsiCoordinator.smartAuto(nowMs, inputs)`) — THE ONE owned Smart Auto evaluation
+  loop per session: bounded cadence (≥3 s between full evaluations), depth-aware (a full
+  streaming/multistream/transaction request never reuses a shallow cached decision), session-fenced
+  (retires on `nextSession()`/`retire()`); the heartbeat in `RtmpBroadcastService` calls it for BOTH
+  paths every tick (cadence-bounded inside). `SmartAutoAdvisory` applies the decision strictly as a
+  clamp — preview FPS, published encoded caps, optional-work (scene effects, overlay refresh), and a
+  step-down gate that refuses stale advisory evidence. Entry producers:
+  `DualOutputEngine.smartAutoInputs` (dual path: multistream counts/measured px/s, transaction
+  in-flight, retained audio state, reserved slots) and the service classic-path builder (vitals +
+  preview + the last real watchdog window; never fabricated). Decision observability: changed
+  actions emit a bounded capped capped diagnostic (`component=smart_auto ...`).
+  **Source-level wiring is implemented; no Android build is available in this sandbox, so the tick
+  sites and actuators are NOT compiled or device-verified.**
 - `TransactionalQualityRecovery` — bounded state machine for one quality step per transaction
   (prepare → apply → verify downstream → commit / rollback). Rollback is never a commit.
 
-All nine components are JVM-tested (72 new tests; 841 green total). NOT device-verified: nothing above
+All nine components are JVM-tested; 861 green total (86 new tests). NOT device-verified: nothing above
 claims battery, GPU, thermal-trip or codec/receiver evidence on a physical device. The production
-tick sites still actuate through the existing `AsiCoordinator.Plan` → actuator path.
+tick sites actuate through the existing `AsiCoordinator.Plan` → actuator path; the Smart Auto advisory
+clamps optional work (preview FPS, scene effects, overlay refresh, published encoded caps) and is
+session-gated, but no Android build is available in this sandbox to validate the live tick sites.

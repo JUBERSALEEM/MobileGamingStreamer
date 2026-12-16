@@ -101,6 +101,14 @@ object Assert {
         if (expected == actual) throw AssertionError("expected not equal but both were <$actual>")
     }
 
+    @JvmStatic fun assertSame(expected: Any?, actual: Any?) {
+        if (expected !== actual) throw AssertionError("expected identical but were distinct")
+    }
+
+    @JvmStatic fun assertNotSame(unexpected: Any?, actual: Any?) {
+        if (unexpected === actual) throw AssertionError("expected distinct but were identical")
+    }
+
     @JvmStatic fun assertNotEquals(message: String, expected: Any?, actual: Any?) {
         if (expected == actual) throw AssertionError("$message: expected not equal but both were <$actual>")
     }

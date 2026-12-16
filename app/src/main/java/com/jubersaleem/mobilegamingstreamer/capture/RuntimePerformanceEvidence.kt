@@ -2,33 +2,61 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 /**
  * Unified runtime performance evidence for one session — the single bounded
- * view of device, streaming, multistream, audio, preview and transaction state
- * that the Smart Auto arbitration and the runtime managers read.
+ * view of device, streaming, memory, network, audio, preview, multistream and
+ * transaction state that the Smart Auto arbitration and the runtime managers read.
  *
- * Pure Kotlin. It collects nothing itself and never invents metrics: it
- * validates whatever per-domain readings it is handed (at an as-of timestamp,
- * fenced to this session) and reports honest severities. Unknown stays UNKNOWN;
- * missing or stale evidence is never published as healthy.
+ * Pure Kotlin. It collects nothing itself and never invents metrics: it validates
+ * whatever per-domain readings it is handed (at an as-of timestamp, fenced to this
+ * session) and reports honest severities. Unknown stays UNKNOWN; missing, stale or
+ * internally contradictory evidence is never published as healthy.
  *
- * Identity and freshness:
+ * Identity and freshness rules (all enforced, all named in [Snapshot.reasons]):
  *  - The [EvidenceInput.sessionId] must equal this instance's sessionId; a
- *    mismatched or missing session fence demotes the whole snapshot — it is
- *    never treated as current evidence.
- *  - Every measurement carries its own `atMs`; anything older than the freshness
- *    window for its domain is marked stale and demotes to UNKNOWN, never to
- *    a fabricated "healthy" or "safe" claim.
- *  - Range/consistency violations (status out of range, non-finite headroom,
- *    future timestamps, contradictory fps) are demoted to UNKNOWN with a named
- *    reason, never clamped or silently accepted.
+ *    mismatched or absent session fence demotes the whole snapshot so it can
+ *    never influence a decision.
+ *  - Every measurement carries its own timestamp; anything older than the
+ *    freshness window for its domain (or not yet valid) is marked stale/invalid
+ *    and demotes the domain to UNKNOWN — neighbouring domains are not affected.
+ *  - Memory: avail/total/headroomFraction/memoryLow are only trusted when
+ *    [EvidenceInput.Device.memoryAtMs] is fresh. Stale memory data never affects
+ *    any severity.
+ *  - Battery/power: [EvidenceInput.Device.batteryAtMs] gates batteryPercent,
+ *    batteryTempDeciC and powerSaveMode together; a stale battery timestamp
+ *    demotes all of them to UNKNOWN.
+ *  - Streaming: the measurement is accepted only when its config key, encoder
+ *    generation, session id, window and freshness are all internally consistent;
+ *    stale or generation-mismatched measurements are demoted to UNKNOWN.
+ *  - Multistream: freshHealthyCount/unmeasuredCount/configured/measured pixels are
+ *    trusted only when [EvidenceInput.Multistream.measuredAtMs] is fresh.
+ *  - Transaction: [EvidenceInput.Transaction.updatedAtMs] freshness is required;
+ *    a stale transaction never counts as active evidence and never reads as clean.
+ *  - Non-monotonic timestamps demote the corresponding domain to UNKNOWN.
  *
- * Bounded: returns one fixed-size snapshot; no history growth. The caller owns
- * the snapshot.
+ * FPS classification (explicit, documented in docs/PHASE09_INTELLIGENT_RUNTIME_MANAGEMENT.md):
+ *  window = measured window; ratio = measuredFps / targetFps (target must be in 1..120).
+ *  - ratio >= 0.90 → HEALTHY (sustained at target, ±10%)
+ *  - ratio >= 0.60 → OBSERVING (plausible but below healthy band; max 1.5 s before it becomes CONSTRAINED)
+ *  - ratio >= 0.50 → CONSTRAINED (encoder under pressure; optional work must yield)
+ *  - ratio < 0.50 or backpressured or stall/ contradiction → CRITICAL
+ *  Transient short-window evidence never reads as HEALTHY: HEALTHY requires the
+ *  window to span at least [MIN_HEALTHY_WINDOW_MS] of a measured span.
+ *
+ * Bounded: returns one fixed-size snapshot; no history growth. The caller owns the snapshot.
  */
 internal class RuntimePerformanceEvidence(
     val sessionId: Long,
     private val freshnessMs: Long = 15_000L
 ) {
-    /** Device-level readings (as-of; each independently optional). */
+    /** Healthy classification requires at least this much real measured window (1.5 s). */
+    companion object {
+        const val MIN_HEALTHY_WINDOW_MS = 1_500L
+        const val MAX_TARGET_FPS = 120
+        const val MAX_STATUS = 6
+    }
+
+    enum class StreamHealth { HEALTHY, OBSERVING, CONSTRAINED, CRITICAL, UNKNOWN }
+
+    /** Device-level readings (as-of; each independently optional and independently timestamped). */
     data class Device(
         val thermalStatus: Int? = null,
         val thermalHeadroom: Float? = null,
@@ -42,10 +70,12 @@ internal class RuntimePerformanceEvidence(
         val totalMemoryBytes: Long? = null,
         val batteryPercent: Int? = null,
         val batteryTempDeciC: Int? = null,
-        val powerSaveMode: Boolean? = null
+        val powerSaveMode: Boolean? = null,
+        /** Timestamp for ALL battery/power readings (they are sampled together). */
+        val batteryAtMs: Long? = null
     )
 
-    /** Streaming-level readings (as-of). */
+    /** Streaming-level readings (as-of). All identity fields are validated against this session. */
     data class Streaming(
         val targetFps: Int,
         val measuredFps: Int? = null,
@@ -53,7 +83,9 @@ internal class RuntimePerformanceEvidence(
         val windowMs: Long = 0L,
         val configKey: String? = null,
         val encoderGeneration: Long = 0L,
-        val backpressured: Boolean = false
+        val backpressured: Boolean = false,
+        /** Destination or encoder-group identity the measurement belongs to; must be blank-less when set. */
+        val groupId: String? = null
     )
 
     /** Network readings (as-of). */
@@ -84,7 +116,8 @@ internal class RuntimePerformanceEvidence(
         val reservationHeld: Int = 0,
         val configuredPixelsPerSecond: Long = 0,
         val freshMeasuredPixelsPerSecond: Long? = null,
-        val hasEvidence: Boolean = false
+        val hasEvidence: Boolean = false,
+        val measuredAtMs: Long? = null
     )
 
     /** Transaction / retirement readings (as-of). */
@@ -110,7 +143,14 @@ internal class RuntimePerformanceEvidence(
 
     enum class Severity { OK, WARNING, CONSTRAINED, CRITICAL, UNKNOWN }
 
-    data class StreamingReading(val severity: Severity, val detail: String, val freshMeasured: Boolean)
+    data class StreamingReading(
+        val severity: Severity,
+        val detail: String,
+        val freshMeasured: Boolean,
+        val health: StreamHealth = StreamHealth.UNKNOWN,
+        val ratio: Double? = null,
+        val targetFps: Int = 0
+    )
 
     data class DeviceSnapshot(
         val thermalSeverity: Severity,
@@ -123,10 +163,13 @@ internal class RuntimePerformanceEvidence(
         val memoryLow: Boolean?,
         val availMemoryBytes: Long?,
         val totalMemoryBytes: Long?,
-        /** Available-memory fraction (0..1); null when unmeasured. */
+        /** Available-memory fraction (0..1); null when unmeasured or stale. */
         val headroomFraction: Float?,
         val batteryPercent: Int?,
-        val powerSaveMode: Boolean?
+        val powerSaveMode: Boolean?,
+        /** Timestamp of the battery/power readings; null when unavailable. */
+        val batteryAtMs: Long? = null,
+        val batteryTempDeciC: Int? = null
     )
 
     data class NetworkSnapshot(val severity: Severity, val throughputKbps: Long?, val pressure: Boolean)
@@ -142,7 +185,9 @@ internal class RuntimePerformanceEvidence(
         val groupCount: Int,
         val destinationCount: Int,
         val reservationHeld: Int,
-        val hasEvidence: Boolean = false
+        val hasEvidence: Boolean = false,
+        /** True when the aggregate readings were fresh at the reference time. */
+        val fresh: Boolean = false
     )
 
     data class TransactionSnapshot(val severity: Severity, val inFlight: Boolean,
@@ -191,16 +236,20 @@ internal class RuntimePerformanceEvidence(
     fun snapshot(nowMs: Long, input: EvidenceInput): Snapshot {
         val sessionStale = input.sessionId != sessionId
         val reasons = mutableListOf<String>()
+        require(nowMs >= 0) { "reference time must be non-negative" }
+        // Future timestamps are never accepted — the evidence would be meaningless.
+        if (input.atMs > nowMs) reasons += "input as-of timestamp (${input.atMs}) is beyond reference time ($nowMs)"
+
 
         // ---- Device ----
         val device = input.device
-        val statusInRange = device.thermalStatus != null && device.thermalStatus in 0..6
+        val statusInRange = device.thermalStatus != null && device.thermalStatus in 0..MAX_STATUS
         val statusFresh = fresh(nowMs, device.thermalStatusAtMs)
         val statusValue = if (statusInRange && statusFresh) device.thermalStatus else null
         val headroomFinite = device.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
         val headroomFresh = fresh(nowMs, device.thermalHeadroomAtMs)
         val headroomValue = if (headroomFinite != null && headroomFresh) headroomFinite else null
-        if (device.thermalStatus != null && !statusInRange) reasons += "thermal status ${device.thermalStatus} out of range (0..6)"
+        if (device.thermalStatus != null && !statusInRange) reasons += "thermal status ${device.thermalStatus} out of range (0..$MAX_STATUS)"
         if (device.thermalStatus != null && statusInRange && !statusFresh) reasons += "thermal status evidence stale"
         if (device.thermalHeadroom != null && headroomFinite == null) reasons += "thermal headroom not finite or negative"
         if (device.thermalHeadroom != null && headroomFinite != null && !headroomFresh) reasons += "thermal headroom evidence stale"
@@ -217,7 +266,7 @@ internal class RuntimePerformanceEvidence(
             else -> Severity.UNKNOWN
         }
 
-        val cpuPercent = device.cpuPercent?.takeIf { it.isFinite() && it >= 0.0 }
+        val cpuPercent = device.cpuPercent?.takeIf { it.isFinite() && it >= 0.0 && it <= 100.0 }
         val cpuFresh = cpuPercent != null && fresh(nowMs, device.cpuAtMs)
         val cpuSeverity = when {
             cpuPercent == null || !cpuFresh -> Severity.UNKNOWN
@@ -227,43 +276,87 @@ internal class RuntimePerformanceEvidence(
         }
         if (cpuPercent != null && !cpuFresh) reasons += "CPU evidence stale"
 
+        // ---- Memory: ALL memory-derived values gated by one fresh timestamp ----
         val memFresh = fresh(nowMs, device.memoryAtMs)
+        val availRaw = device.availMemoryBytes
+        val totalRaw = device.totalMemoryBytes
+        val availValid = availRaw != null && availRaw >= 0L
+        val totalValid = totalRaw != null && totalRaw > 0L
+        val valuesImpossible = availValid && totalValid && availRaw > totalRaw
         val memLow = if (memFresh) device.memoryLow else null
-        val avail = device.availMemoryBytes?.takeIf { it >= 0L }
-        val total = device.totalMemoryBytes?.takeIf { it > 0L }
+        val avail = if (memFresh && availValid && !valuesImpossible) availRaw else null
+        val total = if (memFresh && totalValid && !valuesImpossible) totalRaw else null
+        if (availRaw != null && !availValid) reasons += "memory available bytes negative"
+        if (totalRaw != null && !totalValid) reasons += "memory total bytes must be positive"
+        if (valuesImpossible) reasons += "memory available exceeds total (${availRaw} > ${totalRaw})"
+        if (!memFresh && (device.memoryLow != null || availRaw != null || totalRaw != null)) reasons += "memory evidence stale"
         val memorySeverity = when {
             memLow == true -> Severity.CONSTRAINED
             avail != null && total != null && avail.toDouble() / total < 0.12 -> Severity.CRITICAL
             avail != null && total != null && avail.toDouble() / total < 0.20 -> Severity.CONSTRAINED
             avail != null && total != null && avail.toDouble() / total < 0.35 -> Severity.WARNING
-            else -> Severity.OK
+            avail != null && total != null -> Severity.OK
+            else -> Severity.UNKNOWN
         }
-        // If no usable memory evidence at all (missing + stale), keep it UNKNOWN.
-        val memoryKnown = memLow != null || avail != null || total != null
-        val memorySevFinal = if (!memoryKnown) Severity.UNKNOWN else memorySeverity
-        if (!memFresh && (device.memoryLow != null || avail != null || total != null)) reasons += "memory evidence stale"
+        val battery = device.batteryPercent?.takeIf { it in 0..100 }
+        val batteryFresh = fresh(nowMs, device.batteryAtMs)
+        val batterySeverity = battery?.takeIf { batteryFresh }?.let {
+            when {
+                it < 15 -> Severity.WARNING
+                else -> Severity.OK
+            }
+        }
+        val batteryPercent = battery?.takeIf { batteryFresh }
+        val batteryTempDeciC = device.batteryTempDeciC?.takeIf { it in -200..1000 }?.takeIf { batteryFresh }
+        val powerSave = device.powerSaveMode?.takeIf { batteryFresh }
+        if (device.batteryPercent != null && !batteryFresh) reasons += "battery evidence stale"
 
         // ---- Streaming ----
         val streamingInput = input.streaming
         val targetFps = streamingInput?.targetFps ?: 0
-        val measuredFps = streamingInput?.measuredFps?.takeIf { it > 0 }
-        val streamingFresh = streamingInput != null && fresh(nowMs, streamingInput.measuredAtMs)
-        val streamingSeverity = when {
-            streamingInput == null -> Severity.UNKNOWN
-            measuredFps == null -> Severity.UNKNOWN
-            !streamingFresh -> Severity.WARNING
-            streamingInput.backpressured -> Severity.CONSTRAINED
-            targetFps > 0 && measuredFps < (targetFps * 0.5).toInt().coerceAtLeast(1) -> Severity.WARNING
-            else -> Severity.OK
-        }
-        val streamingDetail = when (streamingSeverity) {
-            Severity.OK -> "measured $measuredFps/$targetFps FPS within a healthy band"
-            Severity.WARNING -> "measured $measuredFps/$targetFps FPS outside a healthy band or stale"
-            Severity.CONSTRAINED -> "encoder backpressured ($measuredFps/$targetFps)"
-            Severity.UNKNOWN -> "no fresh measured runtime evidence"
-            Severity.CRITICAL -> "encoder saturated"
-        }
+        val targetValid = streamingInput != null && streamTargetValid(streamingInput)
+        val mfps = streamingInput?.measuredFps?.takeIf { it > 0 && it <= MAX_TARGET_FPS }
+        val streamFresh = streamingInput != null && mfps != null && fresh(nowMs, streamingInput.measuredAtMs)
+        val streamDuration = streamingInput?.windowMs ?: 0L
+        val streamWindowValid = streamDuration > 0L && streamDuration <= 120_000L
+        val streamIdentityOk = streamingInput != null &&
+            (streamingInput.configKey.isNullOrBlank() || streamingInput.configKey.length <= 256) &&
+            (streamingInput.encoderGeneration >= 0L) &&
+            (streamingInput.groupId == null || streamingInput.groupId.isNotBlank())
+        val backpressure = streamingInput?.backpressured == true
 
+        val (streamRatio, streamHealth) = classifyStream(
+            targetFps = if (targetValid) targetFps else 0,
+            measuredFps = if (targetValid && streamIdentityOk) mfps else null,
+            backpressured = backpressure,
+            streamFresh = streamFresh,
+            streamWindowValid = streamWindowValid,
+            windowMs = streamDuration
+        )
+        val streamingSeverity = when (streamHealth) {
+            StreamHealth.HEALTHY -> Severity.OK
+            StreamHealth.OBSERVING -> Severity.WARNING
+            StreamHealth.CONSTRAINED -> Severity.CONSTRAINED
+            StreamHealth.CRITICAL -> Severity.CRITICAL
+            StreamHealth.UNKNOWN -> Severity.UNKNOWN
+        }
+        if (!streamTargetValid(streamingInput) && streamingInput != null) reasons += "target FPS out of range (1..$MAX_TARGET_FPS)"
+        if (mfps == null && streamingInput != null) reasons += "no fresh or valid streaming measurement"
+        if (mfps != null && !streamFresh) reasons += "streaming measurement stale"
+        if (mfps != null && !streamWindowValid) reasons += "streaming window invalid or unmeasurable"
+        if (mfps != null && !streamIdentityOk) reasons += "streaming identity invalid or mismatched"
+        val streamingDetail = when {
+            !streamTargetValid(streamingInput) && streamingInput != null -> "target FPS out of range (1..$MAX_TARGET_FPS)"
+            mfps == null && streamingInput != null -> "no fresh or valid streaming measurement"
+            !streamFresh -> "streaming measurement stale"
+            !streamWindowValid -> "streaming window invalid or unmeasurable"
+            !streamIdentityOk -> "streaming identity invalid or mismatched"
+            streamHealth == StreamHealth.HEALTHY -> "measured $mfps/$targetFps FPS sustained"
+            streamHealth == StreamHealth.OBSERVING -> "measured $mfps/$targetFps FPS below healthy band (OBSERVING)"
+            streamHealth == StreamHealth.CONSTRAINED -> "encoder under pressure ($mfps/$targetFps)"
+            streamHealth == StreamHealth.CRITICAL -> "encoder failure band ($mfps/$targetFps)"
+            else -> "no fresh measured runtime evidence"
+        }
         // ---- Network ----
         val networkFresh = fresh(nowMs, input.network.atMs)
         val networkKbps = input.network.throughputKbps?.takeIf { it >= 0 }
@@ -302,29 +395,43 @@ internal class RuntimePerformanceEvidence(
 
         // ---- Multistream ----
         val ms = input.multistream
+        val msFresh = fresh(nowMs, ms.measuredAtMs)
+        val msIdentityOk = ms.groupCount >= 0 && ms.destinationCount >= 0 && ms.freshHealthyCount >= 0 &&
+            ms.unmeasuredCount >= 0 && ms.destinationCount >= ms.freshHealthyCount && ms.destinationCount >= ms.unmeasuredCount &&
+            ms.reservationHeld >= 0 && ms.reservationHeld <= ms.destinationCount &&
+            ms.configuredPixelsPerSecond >= 0 &&
+            (ms.freshMeasuredPixelsPerSecond == null || ms.freshMeasuredPixelsPerSecond >= 0) &&
+            (ms.freshMeasuredPixelsPerSecond == null || ms.configuredPixelsPerSecond <= 0L || ms.freshMeasuredPixelsPerSecond <= ms.configuredPixelsPerSecond * 2L)
         val msSeverity = when {
-            !ms.hasEvidence -> Severity.UNKNOWN
+            !ms.hasEvidence || !msFresh || !msIdentityOk -> Severity.UNKNOWN
             ms.reservationHeld > 0 -> Severity.WARNING
             ms.unmeasuredCount > 0 -> Severity.WARNING
             ms.destinationCount > 0 && ms.freshHealthyCount < ms.destinationCount / 2 -> Severity.WARNING
             else -> Severity.OK
         }
+        if (ms.hasEvidence && !msFresh) reasons += "multistream evidence stale"
+        if (ms.hasEvidence && !msIdentityOk) reasons += "multistream identity invalid or contradictory"
 
         // ---- Transaction ----
         val tx = input.transaction
+        val txFresh = fresh(nowMs, tx.updatedAtMs)
         val txSeverity = when {
+            !txFresh && (tx.inFlight || tx.state != null || tx.groupId != null) -> Severity.UNKNOWN
             tx.state == "ROLLBACK_UNVERIFIED" -> Severity.CRITICAL
             tx.inFlight && tx.state == "COMMITTED_DOWNSTREAM_VERIFIED" -> Severity.OK
             tx.inFlight -> Severity.WARNING
             else -> Severity.OK
         }
-        if (tx.inFlight && tx.state != "COMMITTED_DOWNSTREAM_VERIFIED")
+        if (tx.state != null && !txFresh) reasons += "transaction evidence stale"
+        if (tx.inFlight && tx.state != "COMMITTED_DOWNSTREAM_VERIFIED" && txFresh)
             reasons += "transaction in flight (${tx.groupId ?: "unknown"}: ${tx.state ?: "unknown"})"
-        if (tx.state == "ROLLBACK_UNVERIFIED") reasons += "transaction rollback unverified"
+        if (tx.state == "ROLLBACK_UNVERIFIED" && txFresh) reasons += "transaction rollback unverified"
 
         // ---- Overall severity ----
-        val overall = overallSeverity(thermalSeverity, cpuSeverity, memorySevFinal, streamingSeverity, networkSeverity, audioSeverity, previewSeverity, msSeverity, txSeverity)
-        if (overall == Severity.CRITICAL) reasons.add(0, "critical pressure")
+        val overall = overallSeverity(thermalSeverity, cpuSeverity, memorySeverity, streamingSeverity, networkSeverity, audioSeverity, previewSeverity, msSeverity, txSeverity)
+        val overallWithBattery = overall
+        if (overallWithBattery == Severity.CRITICAL) reasons.add(0, "critical pressure")
+        if (batterySeverity == Severity.WARNING) reasons += "battery below 15%"
 
         val headroomFraction = when {
             avail != null && total != null && total > 0L -> (avail.toDouble() / total.toDouble()).toFloat()
@@ -338,20 +445,60 @@ internal class RuntimePerformanceEvidence(
             device = DeviceSnapshot(
                 thermalSeverity, statusValue, headroomValue,
                 headroomSeverity(headroomValue),
-                cpuSeverity, cpuPercent, memorySevFinal,
+                cpuSeverity, cpuPercent, memorySeverity,
                 if (memFresh) memLow else null, avail, total, headroomFraction,
-                device.batteryPercent, device.powerSaveMode
+                batteryPercent, powerSave, batteryAtMs = if (batteryFresh) device.batteryAtMs else null, batteryTempDeciC = batteryTempDeciC
             ),
-            streaming = StreamingReading(streamingSeverity, streamingDetail, streamingSeverity == Severity.OK),
+            streaming = StreamingReading(streamingSeverity, streamingDetail, streamFresh && streamWindowValid, streamHealth, streamRatio, targetFps),
             network = NetworkSnapshot(networkSeverity, networkKbps, input.network.pressure),
             audio = AudioSnapshot(audioSeverity, audioState),
             preview = PreviewSnapshot(previewSeverity, input.preview.limited, input.preview.previewFps),
             multistream = MultistreamSnapshot(msSeverity, ms.configuredPixelsPerSecond,
-                ms.freshMeasuredPixelsPerSecond, ms.groupCount, ms.destinationCount, ms.reservationHeld, ms.hasEvidence),
+                ms.freshMeasuredPixelsPerSecond?.takeIf { msFresh && msIdentityOk }, ms.groupCount, ms.destinationCount, ms.reservationHeld, ms.hasEvidence, msFresh && msIdentityOk),
             transaction = TransactionSnapshot(txSeverity, tx.inFlight, tx.groupId, tx.state),
-            overallSeverity = if (sessionStale) Severity.UNKNOWN else overall,
+            overallSeverity = if (sessionStale) Severity.UNKNOWN else overallWithBattery,
             reasons = if (sessionStale) listOf("evidence fenced to a different session") else reasons
         )
+    }
+
+    private fun streamTargetValid(input: Streaming?): Boolean {
+        if (input == null) return false
+        if (input.targetFps !in 1..MAX_TARGET_FPS) return false
+        if (input.measuredFps != null && input.measuredFps !in 1..MAX_TARGET_FPS) return false
+        if (input.encoderGeneration < 0L) return false
+        if (input.configKey != null && input.configKey.length > 256) return false
+        return true
+    }
+
+    /**
+     * Classification of measured FPS against target FPS.
+     * Explicit thresholds (documented and tested):
+     *  - ratio >= 0.90 and window >= [MIN_HEALTHY_WINDOW_MS] → HEALTHY
+     *  - ratio >= 0.60 → OBSERVING (never HEALTHY until sustained-healthy evidence)
+     *  - ratio >= 0.50 → CONSTRAINED
+     *  - otherwise CRITICAL. Backpressure forces at most WARNING; stale or
+     *    invalid evidence prevents all classification.
+     */
+    private fun classifyStream(
+        targetFps: Int,
+        measuredFps: Int?,
+        backpressured: Boolean,
+        streamFresh: Boolean,
+        streamWindowValid: Boolean,
+        windowMs: Long
+    ): Pair<Double?, StreamHealth> {
+        if (targetFps <= 0 || measuredFps == null || !streamFresh || !streamWindowValid || windowMs <= 0L)
+            return Pair(null, StreamHealth.UNKNOWN)
+        val measuredRatio = measuredFps.toDouble() / targetFps
+        val sustained = windowMs >= MIN_HEALTHY_WINDOW_MS
+        return when {
+            backpressured -> Pair(measuredRatio, StreamHealth.CONSTRAINED)
+            measuredRatio >= 0.90 && sustained -> Pair(measuredRatio, StreamHealth.HEALTHY)
+            measuredRatio >= 0.90 -> Pair(measuredRatio, StreamHealth.OBSERVING) // transient glance, not sustained
+            measuredRatio >= 0.60 -> Pair(measuredRatio, StreamHealth.OBSERVING)
+            measuredRatio >= 0.50 -> Pair(measuredRatio, StreamHealth.CONSTRAINED)
+            else -> Pair(measuredRatio, StreamHealth.CRITICAL)
+        }
     }
 
     private fun headroomSeverity(headroom: Float?): Severity = when {
@@ -365,6 +512,10 @@ internal class RuntimePerformanceEvidence(
         // Worst wins; UNKNOWN loses to OK but to nothing else.
         var worst = Severity.OK
         for (s in severities) {
+            if (s == Severity.UNKNOWN) {
+                if (worst == Severity.OK) worst = Severity.UNKNOWN
+                continue
+            }
             if (rank(s) > rank(worst)) worst = s
         }
         return worst

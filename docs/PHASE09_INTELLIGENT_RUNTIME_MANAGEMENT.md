@@ -61,16 +61,40 @@ One coherent decision layer consumed by the production Smart Auto tick path. It:
 
 ### Production integration (`RuntimeAdaptationBridge.kt` + `AsiCoordinator.runtimeAdaptation`)
 `RuntimeAdaptationBridge` is a session-scoped, advisory-only integration point: `bridge.evaluate(now, inputs)`
-composes evidence + policies into ONE decision that Smart Auto tick sites can choose to consume alongside
-the existing `AsiCoordinator.Plan`. `AsiCoordinator` now exposes this as
-`runtimeAdaptation(nowMs, inputs)` — advisory only; live actuation stays on `Plan` → actuator.
-Session reset is the bridge's responsibility (fresh bridge per `nextSession()`; the AsiCoordinator
-owns it), and no runtime-adaptation history carries across sessions.
+composes evidence + policies into ONE decision that Smart Auto tick sites choose to consume alongside
+the existing `AsiCoordinator.Plan`. `AsiCoordinator` exposes this as `runtimeAdaptation(nowMs, inputs)`
+and — as THE single owned Smart Auto loop for the session — as `smartAuto(nowMs, inputs, force = false)`:
 
-**Not wired yet:** the production heartbeat tick sites (`DualOutputEngine`,
-`RtmpBroadcastService`, `ThermalWorkloadMonitor`) do not call `runtimeAdaptation` yet — doing so would
-require Android-path compilation this sandbox cannot perform. The bridge is the integration point for
-that follow-up wiring.
+- **`SmartAutoLoop`** (`capture/SmartAutoLoop.kt`) — bounded cadence. At most one full evaluation every
+  3 s; shallow (device/vitals-only) callers ride a cached FULL decision, but a FULL (streaming/
+  multistream/transaction-bearing) request NEVER reuses a shallow cached decision. `retire()` on
+  session teardown drops the cached decision; a handover creates a fresh loop instance.
+  `AsiCoordinator.nextSession()`/`retire()` therefore own the single evaluation per session — no
+  second controller exists anywhere.
+- **`SmartAutoAdvisory`** (`capture/SmartAutoAdvisory.kt`) — pure application layer: `previewCap` is
+  always `min(plan, advisory)`; `encodedCap` clamps published encoder caps; `optionalWorkOff` and
+  `sceneEffectsAllowed` flow to the preview/overlay; `sessionStale` refuses acting. It is a strict
+  clamp — the advisory surface can never loosen live limits.
+- **Producers**: the heartbeat (`RtmpBroadcastService.sessionHeartbeat`, dual + classic paths)
+  builds honest inputs per call — device/thermal from `ThermalWorkloadMonitor.observation` (re-read
+  each heartbeat), battery/CPU/memory from the 10 s vitals observation (`asi.vitalsSnapshot()`, with
+  its real timestamp), preview state from the published budget, transaction from
+  `asi.mediaTransactionsSnapshot()`, and — in the dual path — multistream/health-window/transaction/
+  audio from `DualOutputEngine.smartAutoInputs(now, inputs)` (one bounded pass, heartbeat-cadence,
+  never per-frame, never render-thread). In the classic path, streaming evidence uses only the last
+  real headroom window (`MultiRtmpStream.lastEncodedWindow`, 30 s freshness) — never fabricated.
+- **Actuators**: (1) preview FPS — `ThermalWorkloadMonitor.applySmartAuto` clamps `previewFps`
+  (consumed by `NativeScenePreview`); (2) published encoded caps — `publishEncodedCaps` clamps
+  against the advisory encoded cap (consumed by the force-render realignment); (3) scene effects —
+  `NativeScenePreview` skips scene transition animation while `sceneEffectsAllowed == false`;
+  (4) overlay refresh — `OverlayRefreshPolicy.intervalMs` defers to 3 s while `optionalWorkOff`
+  (overlay service call sites); (5) the classic profile step-down gate skips when advisory evidence
+  is session-stale; (6) the decision is observable — changed actions emit a bounded capped diagnostic
+  with the action/preview-cap/optional-flag/reason.
+
+The `DualOutputEngine` workload sweep itself still actuates through the EXISTING `AsiCoordinator.Plan`
+→ `workloadTargets` → preview caps admission path — the advisory never rewrites live ASI state.
+The `RuntimeAdaptationCoordinator` additionally feeds the existing per-group recovery path (unchanged).
 
 ### Transactional quality recovery (`TransactionalQualityRecovery.kt`)
 Bounded state machine for one quality step per transaction (prepare → apply → verify downstream →
@@ -86,9 +110,10 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 
 ## Verified (JVM harness + benchmark)
 
-- 841 tests pass in the JVM harness: 72 new tests covering evidence (14), thermal (8), memory (7),
-  CPU/GPU (10), arbitration (12), bridge (5), transactional recovery (12) and AsiCoordinator integration (4),
-  plus the Phase 07/08 suite.
+- 861 tests pass in the JVM harness (0 failures, 114 test classes): 86 new tests covering evidence
+  (20), thermal (8), memory (7), CPU/GPU (10), arbitration (12), bridge (5), transactional recovery
+  (12), AsiCoordinator integration (4), `SmartAutoLoop` cadence/depth/retire/force (8) and
+  `SmartAutoAdvisory` clamps (4) — plus the Phase 07/08 suite.
 - Phase 09 benchmark (`tools/phase09-benchmark/`): ~6 µs/op evidence snapshot, ~20 µs/op coordinator
   evaluate (2,000 iters, GC-warm, JVM sandbox). 500/500 critical-thermal EMERGENCY. Session-fence
   HOLD with `restoreEligible=false`.
@@ -101,11 +126,12 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
   No APK exists; do not claim one.
 - Device/thermal/battery/GPU/codec throughput — NOT measured on any physical device. The battery and
   Android sensor paths are unverified.
-- Live Smart Auto wiring — **not done**: `AsiCoordinator.runtimeAdaptation(...)` is exposed (advisory),
-  but no production tick site in `DualOutputEngine`/`RtmpBroadcastService`/`ThermalWorkloadMonitor`
-  calls it yet. Doing so properly requires Android-path compilation this sandbox cannot perform.
-  The new arbitration layer is advisory-only; the existing actuation path remains the only writer
-  of live config.
+- Live Smart Auto wiring — **wired in source, compile-unverified**: the new loop (`smartAuto`) is
+  invoked from `sessionHeartbeat` (dual + classic paths); preview FPS, published encoded caps, scene
+  effects and overlay refresh are actuated from the decision; the classic profile step-down gate
+  respects session-stale advisory evidence. This is source-level intended wiring, NOT a device
+  verified result — no Android build is available in this sandbox, so the tick sites and actuators
+  have not been compiled or started on a device.
 - Network adaptation is fed through the existing `SustainableAbrPolicy`/`SharedNetworkHealth` path —
   not a new parallel network controller. A speed test is not live capacity; configured bitrate is
   not available bandwidth; no upstream-capacity claim is made.
@@ -123,4 +149,6 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 | `capture/RuntimeAdaptationCoordinator.kt` | Smart Auto arbitration over the evidence stack |
 | `capture/RuntimeAdaptationBridge.kt` | Production-reachable session-scoped bridge |
 | `capture/TransactionalQualityRecovery.kt` | Transactional quality-step state machine |
+| `capture/SmartAutoLoop.kt` | ONE owned bounded-cadence evaluation loop per session |
+| `capture/SmartAutoAdvisory.kt` | Pure clamp layer for advisory → viewable actuators |
 | `tools/phase09-benchmark/` | JVM production-path microbenchmark |

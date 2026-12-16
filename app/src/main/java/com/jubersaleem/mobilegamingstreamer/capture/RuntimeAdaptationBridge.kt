@@ -33,6 +33,11 @@ internal class RuntimeAdaptationBridge(
         var totalMemoryBytes: Long? = null
         var measuredFps: Int? = null; @JvmField var measuredAtMs: Long? = null
         var targetFps: Int = 0
+        /** Window span the measured FPS was sampled over; honest window required. */
+        var windowMs: Long = 2_000L
+        var configKey: String? = null
+        var encoderGeneration: Long = 0L
+        var groupId: String? = null
         var backpressured: Boolean = false
         var networkKbps: Long? = null; @JvmField var networkAtMs: Long? = null
         var networkPressure: Boolean = false
@@ -47,10 +52,14 @@ internal class RuntimeAdaptationBridge(
         var configuredPixelsPerSecond: Long = 0
         var freshMeasuredPixelsPerSecond: Long? = null
         var multistreamHasEvidence: Boolean = false
+        var multistreamMeasuredAtMs: Long? = null
         var transactionInFlight: Boolean = false
         var transactionGroupId: String? = null
         var transactionState: String? = null
+        var transactionUpdatedAtMs: Long? = null
         var batteryPercent: Int? = null
+        var batteryTempDeciC: Int? = null
+        var batteryAtMs: Long? = null
         var powerSaveMode: Boolean? = null
     }
 
@@ -78,15 +87,20 @@ internal class RuntimeAdaptationBridge(
                 availMemoryBytes = inputs.availMemoryBytes,
                 totalMemoryBytes = inputs.totalMemoryBytes,
                 batteryPercent = inputs.batteryPercent,
-                powerSaveMode = inputs.powerSaveMode
+                batteryTempDeciC = inputs.batteryTempDeciC,
+                powerSaveMode = inputs.powerSaveMode,
+                batteryAtMs = inputs.batteryAtMs
             ),
             streaming = if (inputs.targetFps > 0 || inputs.measuredFps != null || inputs.backpressured)
                 RuntimePerformanceEvidence.Streaming(
                     targetFps = inputs.targetFps,
                     measuredFps = inputs.measuredFps,
                     measuredAtMs = inputs.measuredAtMs,
-                    windowMs = 500L,
-                    backpressured = inputs.backpressured
+                    windowMs = inputs.windowMs,
+                    configKey = inputs.configKey,
+                    encoderGeneration = inputs.encoderGeneration,
+                    backpressured = inputs.backpressured,
+                    groupId = inputs.groupId
                 )
             else null,
             network = RuntimePerformanceEvidence.Network(
@@ -104,12 +118,14 @@ internal class RuntimeAdaptationBridge(
                 reservationHeld = inputs.reservationHeld,
                 configuredPixelsPerSecond = inputs.configuredPixelsPerSecond,
                 freshMeasuredPixelsPerSecond = inputs.freshMeasuredPixelsPerSecond,
-                hasEvidence = inputs.multistreamHasEvidence
+                hasEvidence = inputs.multistreamHasEvidence,
+                measuredAtMs = inputs.multistreamMeasuredAtMs
             ),
             transaction = RuntimePerformanceEvidence.Transaction(
                 inFlight = inputs.transactionInFlight,
                 groupId = inputs.transactionGroupId,
-                state = inputs.transactionState
+                state = inputs.transactionState,
+                updatedAtMs = inputs.transactionUpdatedAtMs
             )
         )
         return coordinator.evaluate(nowMs, evidence.snapshot(nowMs, input))

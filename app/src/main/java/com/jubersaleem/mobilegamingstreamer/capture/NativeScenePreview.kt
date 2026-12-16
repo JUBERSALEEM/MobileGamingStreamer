@@ -147,7 +147,8 @@ internal class NativeScenePreview {
             previewDraw.width = size.first
             previewDraw.height = size.second
             previewDraw.latchScene = draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId)
-            previewDraw.latchTransition = if (draft != null) null else { if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(active.sceneId)) com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId) else null }
+            // Smart Auto advisory: no scene effects/animations while optional work is off.
+            previewDraw.latchTransition = if (draft != null || !com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.sceneEffectsAllowed) null else { if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(active.sceneId)) com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId) else null }
             previewDraw.texture = texture
             previewDraw.matrix = matrix
             previewDraw.sourceWidth = width

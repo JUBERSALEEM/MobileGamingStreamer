@@ -150,6 +150,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     val sessionId: Long = identities.incrementAndGet()
     /** Advisory unified-runtime-adaptation surface. Session-scoped: never shared across nextSession(). */
     private val runtimeBridge = RuntimeAdaptationBridge(sessionId)
+
+    /**
+     * The ONE owned Smart Auto evaluation loop for this session. Bounded cadence,
+     * depth-aware, session-fenced. Never shared across nextSession(); retired on teardown.
+     */
+    private val smartAutoLoop = SmartAutoLoop(3_000L) { nowMs, inputs -> runtimeBridge.evaluate(nowMs, inputs) }
     private data class Pending(val id: Long, val issuedMs: Long, val target: Int,
         val previous: Int, val shared: Boolean, val manual: Boolean, val independentAuto: Boolean,
         val trialRollback: Boolean = false)
@@ -331,6 +337,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Invalidate pending commands before resource teardown or replacement. */
     @Synchronized fun retire() {
         retired = true
+        smartAutoLoop.retire()
         pending.clear()
         activeTrialRollbackGroups.clear()
         bitrateRecoveryTrials.clear()
@@ -1747,6 +1754,24 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      */
     @Synchronized fun runtimeAdaptation(nowMs: Long, inputs: RuntimeAdaptationBridge.Inputs): RuntimeAdaptationCoordinator.Decision =
         runtimeBridge.evaluate(nowMs, inputs)
+
+    /**
+     * The ONE owned Smart Auto evaluation loop for this session — bounded cadence,
+     * session-fenced. Returns the most recent cached decision (≤ the interval) when
+     * one exists and the caller's inputs do not require a deeper re-evaluation, or
+     * null after [retire]. CALLERS MUST treat null / stale decisions as "no advisory".
+     */
+    @Synchronized fun smartAuto(nowMs: Long, inputs: RuntimeAdaptationBridge.Inputs, force: Boolean = false): RuntimeAdaptationCoordinator.Decision? =
+        smartAutoLoop.evaluate(nowMs, inputs, force)
+
+    /** Latest bounded vitals observation (memory/battery/power-save/CPU), fenced to this session. */
+    @Synchronized fun vitalsSnapshot(): VitalsObservation? = vitalsObservation
+
+    /** OS low-memory state with its timestamp (null when unmeasured/clear). */
+    @Synchronized fun memorySnapshot(): Pair<Boolean?, Long?> = memoryLow to memoryAtMs
+
+    /** Latest per-group transaction evidence (pending or unverified-rollback only; cleared on commit). */
+    @Synchronized fun mediaTransactionsSnapshot(): Map<String, MediaTransactionEvidence> = LinkedHashMap(mediaTransactions)
 
     @Synchronized fun snapshot(): Plan = prior
 }

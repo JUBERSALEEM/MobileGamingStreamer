@@ -121,7 +121,8 @@ class FloatingControlService : Service() {
             renderFooter()
             renderAsi()
             handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
-                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained ||
+                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.optionalWorkOff))
         }
     }
     private var statusReceiverRegistered = false
@@ -1181,7 +1182,8 @@ class FloatingControlService : Service() {
             if (!OverlayRefreshPolicy.shouldRefresh(compact != null, compact?.visibility == View.VISIBLE)) return
             renderDashboard()
             handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
-                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained ||
+                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.optionalWorkOff))
         }
     }
 

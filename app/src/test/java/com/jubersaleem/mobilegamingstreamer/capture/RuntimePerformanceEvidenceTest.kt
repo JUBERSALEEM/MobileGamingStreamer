@@ -25,7 +25,9 @@ class RuntimePerformanceEvidenceTest {
         msHasEvidence: Boolean = true,
         msHealthy: Int = 2,
         msUnmeasured: Int = 0,
+        msMeasuredAtMs: Long? = null,
         streamingMeasured: Int? = 58,
+        streamingWindowMs: Long = 2_000L,
         backpressured: Boolean = false
     ) = RuntimePerformanceEvidence.EvidenceInput(
         sessionId = sessionId,
@@ -39,7 +41,7 @@ class RuntimePerformanceEvidenceTest {
         ),
         streaming = RuntimePerformanceEvidence.Streaming(
             targetFps = 60, measuredFps = streamingMeasured, measuredAtMs = now,
-            windowMs = 500L, backpressured = backpressured
+            windowMs = streamingWindowMs, backpressured = backpressured
         ),
         network = RuntimePerformanceEvidence.Network(throughputKbps = networkKbps, atMs = now, pressure = networkPressure),
         audio = RuntimePerformanceEvidence.Audio(state = audioState, atMs = now),
@@ -47,20 +49,65 @@ class RuntimePerformanceEvidenceTest {
         multistream = RuntimePerformanceEvidence.Multistream(
             groupCount = 2, destinationCount = 2, freshHealthyCount = msHealthy,
             unmeasuredCount = msUnmeasured, reservationHeld = 0,
-            configuredPixelsPerSecond = 124_416_000L, hasEvidence = msHasEvidence
+            configuredPixelsPerSecond = 124_416_000L, hasEvidence = msHasEvidence,
+            measuredAtMs = msMeasuredAtMs
         ),
-        transaction = RuntimePerformanceEvidence.Transaction(inFlight = false)
+        transaction = RuntimePerformanceEvidence.Transaction(inFlight = false, updatedAtMs = now)
     )
 
     private fun evidence(sessionId: Long = 7L, freshnessMs: Long = 15_000L) =
         RuntimePerformanceEvidence(sessionId, freshnessMs)
 
     @Test fun freshHealthyEvidenceComposesCleanOverall() {
-        val snap = evidence().snapshot(100_000L, input())
+        val snap = evidence().snapshot(100_000L, input(msMeasuredAtMs = 100_000L))
         assertEquals(RuntimePerformanceEvidence.Severity.OK, snap.overallSeverity)
         assertFalse(snap.sessionStale)
         assertTrue(snap.isClean)
         assertTrue(snap.reasons.isEmpty() || snap.reasons.none { it.contains("stale") })
+    }
+
+    @Test fun shortTransientMeasurementsNeverReadAsHealthy() {
+        // 58/60 within a 1000ms window: not a sustained healthy window.
+        val snap = evidence().snapshot(100_000L, input(streamingMeasured = 58, streamingWindowMs = 1_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.streaming.severity)
+        assertEquals(RuntimePerformanceEvidence.StreamHealth.OBSERVING, snap.streaming.health)
+        // The measurement itself is fresh and honest; only the "sustained healthy"
+        // classification is withheld because the window is too short.
+        assertTrue(snap.streaming.freshMeasured)
+        assertFalse(snap.isClean)
+        assertFalse(snap.streaming.freshMeasured && snap.streaming.health == RuntimePerformanceEvidence.StreamHealth.HEALTHY)
+    }
+
+    @Test fun nearTargetTransientReadsAsObservingNotHealthy() {
+        val snap = evidence().snapshot(100_000L, input(streamingMeasured = 31, streamingWindowMs = 2_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, snap.streaming.severity)
+        assertEquals(RuntimePerformanceEvidence.StreamHealth.CONSTRAINED, snap.streaming.health)
+    }
+
+    @Test fun farFromTargetIsCritical() {
+        val snap = evidence().snapshot(100_000L, input(streamingMeasured = 12, streamingWindowMs = 2_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.CRITICAL, snap.streaming.severity)
+        assertEquals(RuntimePerformanceEvidence.StreamHealth.CRITICAL, snap.streaming.health)
+        assertEquals(RuntimePerformanceEvidence.Severity.CRITICAL, snap.overallSeverity)
+    }
+
+    @Test fun backpressuredStreamReadsConstrainedNotCritical() {
+        val snap = evidence().snapshot(100_000L, input(streamingMeasured = 60, streamingWindowMs = 2_000L, backpressured = true))
+        assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, snap.streaming.severity)
+        assertEquals(RuntimePerformanceEvidence.StreamHealth.CONSTRAINED, snap.streaming.health)
+    }
+
+    @Test fun zeroTargetFpsIsUnknownEvidence() {
+        val snap = evidence().snapshot(100_000L, input().copy(
+            streaming = RuntimePerformanceEvidence.Streaming(targetFps = 0, measuredFps = 58, measuredAtMs = 100_000L, windowMs = 2_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.streaming.severity)
+        assertTrue(snap.reasons.any { it.contains("target") || it.contains("FPS") })
+    }
+
+    @Test fun multistreamIdentityViolationsAreNeverHealthy() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 4, msUnmeasured = 0, msMeasuredAtMs = 100_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("multistream") })
     }
 
     @Test fun sessionFenceDemotesWholeSnapshotToUnknown() {
@@ -136,18 +183,37 @@ class RuntimePerformanceEvidenceTest {
     }
 
     @Test fun multistreamWithAnyUnmeasuredIsHonestlyDegraded() {
-        val snap = evidence().snapshot(100_000L, input(msHealthy = 1, msUnmeasured = 1))
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 1, msUnmeasured = 1, msMeasuredAtMs = 100_000L))
         assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.multistream.severity)
+    }
+
+    @Test fun multistreamWithoutMeasuredTimestampIsHonestlyUnknown() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 2, msUnmeasured = 0, msMeasuredAtMs = null))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("multistream") })
+    }
+
+    @Test fun multistreamBeyondFreshnessIsDegradedNotHealthy() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 2, msUnmeasured = 0, msMeasuredAtMs = 100_000L - 30_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("multistream") })
     }
 
     @Test fun transactionInFlightIsWarningAndRollbackUnverifiedIsCritical() {
         val inFlight = evidence().snapshot(100_000L, input().copy(
-            transaction = RuntimePerformanceEvidence.Transaction(inFlight = true, groupId = "g1", state = "COMMITTED_DOWNSTREAM_VERIFIED")))
+            transaction = RuntimePerformanceEvidence.Transaction(inFlight = true, groupId = "g1", state = "COMMITTED_DOWNSTREAM_VERIFIED", updatedAtMs = 100_000L)))
         assertEquals(RuntimePerformanceEvidence.Severity.OK, inFlight.transaction.severity)
         val roll = evidence().snapshot(100_000L, input().copy(
-            transaction = RuntimePerformanceEvidence.Transaction(inFlight = false, groupId = "g1", state = "ROLLBACK_UNVERIFIED")))
+            transaction = RuntimePerformanceEvidence.Transaction(inFlight = false, groupId = "g1", state = "ROLLBACK_UNVERIFIED", updatedAtMs = 100_000L)))
         assertEquals(RuntimePerformanceEvidence.Severity.CRITICAL, roll.transaction.severity)
         assertEquals(RuntimePerformanceEvidence.Severity.CRITICAL, roll.overallSeverity)
+    }
+
+    @Test fun staleTransactionIsNeverHealthy() {
+        val snap = evidence().snapshot(100_000L, input().copy(
+            transaction = RuntimePerformanceEvidence.Transaction(inFlight = true, groupId = "g1", state = "SWITCHED_AWAITING_DOWNSTREAM", updatedAtMs = 100_000L - 30_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.transaction.severity)
+        assertTrue(snap.reasons.any { it.contains("transaction") })
     }
 
     @Test fun nonMonotonicTimestampsDegradeToUnknownNotHealthy() {
