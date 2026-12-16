@@ -29,3 +29,6 @@ __pycache__/
 
 # Phase 08 benchmark scratch (compiled benchmark classes).
 tools/phase08-benchmark/out/
+
+# Phase 09 benchmark scratch (compiled benchmark classes).
+tools/phase09-benchmark/out/
