@@ -50,8 +50,8 @@ internal class ProductionCapabilityCache(
         bundle(portrait, forceRefresh).evidence
 
     /** Session change / codec change: drop the cached bundles so the next read is fresh. */
-    fun invalidate() { cached = java.util.HashMap<Boolean, Bundle>() }
+    fun invalidate() { synchronized(lock) { cached = java.util.HashMap<Boolean, Bundle>() } }
 
     /** Snapshot for a status card: the latest refresh across all orientations. */
-    fun lastRefreshedAtMs(): Long? = cached.values.maxOfOrNull { it.refreshedAtMs }
+    fun lastRefreshedAtMs(): Long? = synchronized(lock) { cached.values.maxOfOrNull { it.refreshedAtMs } }
 }

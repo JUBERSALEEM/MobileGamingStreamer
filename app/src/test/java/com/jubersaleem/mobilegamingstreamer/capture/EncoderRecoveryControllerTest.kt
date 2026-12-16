@@ -132,4 +132,77 @@ class EncoderRecoveryControllerTest {
         assertEquals(2L, w.codecGeneration)
         assertEquals(2_000L, w.runtimeWindowMs)
     }
+
+    @Test
+    fun pendingFenceRejectsStaleGenerationAndAcceptsMatchingOne() {
+        val c = controller()
+        // No pending plan: nothing can be stale.
+        assertFalse(c.isPendingGenerationStale(9L))
+        c.markPending(profile("720p"), 6_500L, 1)
+        assertFalse(c.isPendingGenerationStale(6_500L))
+        assertTrue(c.isPendingGenerationStale(6_501L))
+        assertTrue(c.isPendingGenerationStale(1L))
+        // A freshly re-marked plan re-fences against the new generation.
+        c.markPending(profile("720p"), 7_100L, 2)
+        assertFalse(c.isPendingGenerationStale(7_100L))
+        assertTrue(c.isPendingGenerationStale(6_500L))
+    }
+
+    @Test
+    fun pendingReplacementNeverAuthorizesASecondPlan() {
+        val c = controller()
+        driveToStall(c)
+        val decision = c.evaluate(6_000, "1080p", 30, evidence())!!
+        val plan = decision.plan!!
+        c.markPending(profile(plan.targetQuality, plan.targetFps), 6_500, plan.attempt)
+        // While the plan is in flight the group is owned by that replacement;
+        // evaluate must never return a second plan for the same group.
+        assertNull(c.evaluate(6_600, "1080p", 30, evidence()))
+        // The single pending marker is the fence source of truth.
+        assertEquals(plan.targetQuality, c.pendingRequested()?.quality)
+        assertTrue(c.isPending())
+        assertEquals(plan.attempt, 1)
+    }
+
+    @Test
+    fun unverifiedCandidateTierIsRefusedHonestly() {
+        val c = controller()
+        driveToStall(c)
+        // An evidence stack with no readable answer cannot produce a VERIFIED
+        // alternative, so recovery must refuse rather than invent a config.
+        val unreadable = DeviceEncoderEvidence(false, emptyList())
+        assertNull(c.evaluate(6_000, "1080p", 30, unreadable))
+        assertNotNull(c.lastRefusal)
+        assertTrue(c.lastRefusal!!.contains("No verified safe alternative"))
+    }
+
+    @Test
+    fun runtimeProvenAlternativeIsPreferredOverAdvertisementOnly() {
+        val c = controller()
+        // Feed healthy 720p30 windows: real frame-production evidence the ledger
+        // can upgrade the alternative from ADVERTISED to RUNTIME_PROVEN.
+        for (i in 0 until 3) {
+            c.noteWindow(1_000L + i * 2_000L, "1280x720@30", 30, 2_000, 60, 0, 0, 0, 0, 1)
+        }
+        // Then degrade the failed 1080p30 configuration -> STALL.
+        for (i in 0 until 3) {
+            c.noteWindow(10_000L + i * 2_000L, "1920x1080@30", 30, 2_000, 10, 0, 0, 0, 0, 1)
+        }
+        val decision = c.evaluate(14_500, "1080p", 30, evidence())
+        assertNotNull(decision)
+        assertEquals("720p", decision!!.plan!!.targetQuality)
+        assertEquals(30, decision.plan!!.targetFps)
+        assertEquals(QualificationTier.RUNTIME_PROVEN, decision.plan!!.tier)
+    }
+
+    @Test
+    fun ledgerIsInvalidatedByResetEvenAfterSessionProgress() {
+        val c = controller()
+        driveToStall(c)
+        assertTrue(c.ledger.snapshot().isNotEmpty())
+        c.reset()
+        assertTrue(c.ledger.snapshot().isEmpty())
+        assertNull(c.knownGoodProfile)
+        assertFalse(c.isPending())
+    }
 }
