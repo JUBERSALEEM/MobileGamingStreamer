@@ -62,12 +62,15 @@ Added as additive, session-fenced components that do NOT replace the existing `A
   stack (EMERGENCY / FPS_STEP_DOWN / OPTIONAL_WORK_OFF / PREVIEW_LIMIT / HOLD / RECOVER), carrying a
   structured reason and the exact evidence it was built from; last-known-good preservation; hysteresis
   and cooldown; stale-fenced sessions hold safe.
-- `RuntimeAdaptationBridge` — advisory-only session-scoped integration point; the production heartbeat
-  (Smart Auto tick site) may choose to consume its decision alongside the existing actuation path.
-  It is never an actuator and never writes live config directly.
+- `RuntimeAdaptationBridge` + `AsiCoordinator.runtimeAdaptation(now, inputs)` — advisory-only
+  session-scoped integration point (fresh per `nextSession()`); the production heartbeat (Smart Auto
+  tick site) may choose to consume its decision alongside the existing actuation path. It is never
+  an actuator and never writes live config directly. **Not wired yet:** production tick sites in
+  `DualOutputEngine`/`RtmpBroadcastService`/`ThermalWorkloadMonitor` do not call it (requires
+  Android-path compilation this sandbox cannot perform).
 - `TransactionalQualityRecovery` — bounded state machine for one quality step per transaction
   (prepare → apply → verify downstream → commit / rollback). Rollback is never a commit.
 
-All nine components are JVM-tested (68 new tests; 837 green total). NOT device-verified: nothing above
+All nine components are JVM-tested (72 new tests; 841 green total). NOT device-verified: nothing above
 claims battery, GPU, thermal-trip or codec/receiver evidence on a physical device. The production
 tick sites still actuate through the existing `AsiCoordinator.Plan` → actuator path.

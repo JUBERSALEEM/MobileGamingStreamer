@@ -59,11 +59,18 @@ One coherent decision layer consumed by the production Smart Auto tick path. It:
 - never changes live config by itself: decisions are consumed by the EXISTING actuation paths
   (`AsiCoordinator` plan → actuator).
 
-### Production integration (`RuntimeAdaptationBridge.kt`)
-One session-scoped, advisory-only integration point: `bridge.evaluate(now, inputs)`. It is **not** a
-second Smart Auto controller and does not apply decisions; it composes evidence + policies into ONE
-decision that Smart Auto tick sites can choose to consume alongside the existing
-`AsiCoordinator.Plan`. Session reset is the bridge's responsibility (call on session handover).
+### Production integration (`RuntimeAdaptationBridge.kt` + `AsiCoordinator.runtimeAdaptation`)
+`RuntimeAdaptationBridge` is a session-scoped, advisory-only integration point: `bridge.evaluate(now, inputs)`
+composes evidence + policies into ONE decision that Smart Auto tick sites can choose to consume alongside
+the existing `AsiCoordinator.Plan`. `AsiCoordinator` now exposes this as
+`runtimeAdaptation(nowMs, inputs)` — advisory only; live actuation stays on `Plan` → actuator.
+Session reset is the bridge's responsibility (fresh bridge per `nextSession()`; the AsiCoordinator
+owns it), and no runtime-adaptation history carries across sessions.
+
+**Not wired yet:** the production heartbeat tick sites (`DualOutputEngine`,
+`RtmpBroadcastService`, `ThermalWorkloadMonitor`) do not call `runtimeAdaptation` yet — doing so would
+require Android-path compilation this sandbox cannot perform. The bridge is the integration point for
+that follow-up wiring.
 
 ### Transactional quality recovery (`TransactionalQualityRecovery.kt`)
 Bounded state machine for one quality step per transaction (prepare → apply → verify downstream →
@@ -79,8 +86,9 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 
 ## Verified (JVM harness + benchmark)
 
-- 837 tests pass in the JVM harness: 68 new tests covering evidence (14), thermal (8), memory (7),
-  CPU/GPU (10), arbitration (12), bridge (5), and transactional recovery (12), plus the Phase 07/08 suite.
+- 841 tests pass in the JVM harness: 72 new tests covering evidence (14), thermal (8), memory (7),
+  CPU/GPU (10), arbitration (12), bridge (5), transactional recovery (12) and AsiCoordinator integration (4),
+  plus the Phase 07/08 suite.
 - Phase 09 benchmark (`tools/phase09-benchmark/`): ~6 µs/op evidence snapshot, ~20 µs/op coordinator
   evaluate (2,000 iters, GC-warm, JVM sandbox). 500/500 critical-thermal EMERGENCY. Session-fence
   HOLD with `restoreEligible=false`.
@@ -93,9 +101,11 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
   No APK exists; do not claim one.
 - Device/thermal/battery/GPU/codec throughput — NOT measured on any physical device. The battery and
   Android sensor paths are unverified.
-- Live Smart Auto wiring — the bridge is the integration point, but no production tick site calls it
-  yet. The existing Smart Auto path (`AsiCoordinator` + `DualOutputEngine` + `RtmpBroadcastService`)
-  remains the actuation owner; the new arbitration layer is advisory-only.
+- Live Smart Auto wiring — **not done**: `AsiCoordinator.runtimeAdaptation(...)` is exposed (advisory),
+  but no production tick site in `DualOutputEngine`/`RtmpBroadcastService`/`ThermalWorkloadMonitor`
+  calls it yet. Doing so properly requires Android-path compilation this sandbox cannot perform.
+  The new arbitration layer is advisory-only; the existing actuation path remains the only writer
+  of live config.
 - Network adaptation is fed through the existing `SustainableAbrPolicy`/`SharedNetworkHealth` path —
   not a new parallel network controller. A speed test is not live capacity; configured bitrate is
   not available bandwidth; no upstream-capacity claim is made.
