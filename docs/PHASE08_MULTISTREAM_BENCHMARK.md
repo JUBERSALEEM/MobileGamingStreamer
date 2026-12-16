@@ -9,7 +9,7 @@ not a device, not a codec, not a transport, not an emulator.
 Re-run any time with:
 
 ```
-MGS_KOTLIN_TOOLS=<tools> python3 tools/jvm-harness/run-pipeline.py   # tests (730 green)
+MGS_KOTLIN_TOOLS=<tools> python3 tools/jvm-harness/run-pipeline.py   # tests (769 green)
 MGS_KOTLIN_TOOLS=<tools> python3 tools/phase08-benchmark/run-benchmark.py
 ```
 
@@ -26,12 +26,12 @@ MGS_KOTLIN_TOOLS=<tools> python3 tools/phase08-benchmark/run-benchmark.py
 | 7 | replacement-join-leave | 1 | 124,416,000 | unmeasured | explicit added/removed change sets |
 | 8 | slow-destination-isolated | 2 | — | — | healthy sibling presents 100/100 frames; slow mailbox blocks, never queues |
 | 9 | admission-verdicts | 2 | — | — | verified / conservative / unverified / refused all reachable |
-| 10 | summary+admission latency | — | — | — | ~51 µs/op (avg of 2,000 iters) across 1 regroup + 1 decision |
-| 11 | eight-destinations-grouping | — | — | — | 29 ms per 1,000 calls (~29 µs/call) |
+| 10 | summary+admission latency | — | — | — | ~49 µs/op (avg of 2,000 iters) across 1 regroup + 1 decision |
+| 11 | eight-destinations-grouping | — | — | — | 18 ms per 1,000 calls (~18 µs/call) |
 | 12 | pre-start-admission | 2 | 152,064,000 | unmeasured | group-join-aware batch projection; no verified claim pre-start |
 | 13 | live-join-revalidation | 2 | 152,064,000 (projected after join) | unmeasured | fresh-measured aggregate + incremental projection; new encoder group |
 | 14 | duplicate-id-admission | — | — | unmeasured | duplicate destination ids refused before any accounting (UNSUPPORTED) |
-| 15 | concurrent-reservation | 1 (gate) | — | unmeasured | one winner at a time; double-release rejected; retry after release |
+| 15 | concurrent-reservation | 1 | — | unmeasured | `JoinReservationRegistry` identity-fence; held bound enforced; double-release rejected; release-all clears; retry after release |
 
 ## What these numbers mean (and do not)
 
@@ -43,9 +43,10 @@ MGS_KOTLIN_TOOLS=<tools> python3 tools/phase08-benchmark/run-benchmark.py
 - The latency figures are JVM wall-time on the sandbox CPU, single-threaded,
   with GC warm. Real devices will differ. Nothing here is a device claim.
 - Scenarios 13/15 show the live-join admission path (fresh-measured aggregate +
-  incremental projection) and the reservation gate. Scenario 15 proves a token
-  released once cannot be released again — a double-release is impossible — and
-  that a later attempt always gets a fresh reservation.
+  incremental projection) and the identity-fenced reservation registry. Scenario 15
+  proves the reservation bound is enforced under 8 concurrent racers, a released token
+  cannot be released again, release-all clears every slot, and a later attempt
+  always gets a fresh reservation.
 - Scenarios 10/11 show the accounting/admission path is cheap enough to run per
   join/leave/profile-change/recovery event — it is not per-frame, and the
   render owner still performs the real measurement work.

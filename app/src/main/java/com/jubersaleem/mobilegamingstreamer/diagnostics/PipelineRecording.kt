@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * 30-second sampling preserves the 30-second probe windows but not every 5-second window.
  * Service supplies numeric/enum output status, NEVER labels, endpoints or error strings.
  */
-object PipelineRecording {
+internal object PipelineRecording {
     data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
         val selectedWidth: Int? = null, val selectedHeight: Int? = null, val selectedFps: Int? = null,
         val selectedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,

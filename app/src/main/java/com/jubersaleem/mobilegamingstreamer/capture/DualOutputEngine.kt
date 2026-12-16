@@ -1379,7 +1379,9 @@ internal class DualOutputEngine(
             val thermal = referenceContext?.let { DeviceVitals.readThermal(it) }
             val sessionAdmission = SessionAdmission.evaluate(
                 inputs.map { it.id to it.profile },
-                thermalStatus = thermal)
+                thermalStatus = thermal,
+                capacity = SessionAdmission.CapacityContext(
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS))
             lastStartAdmissionReason = "${sessionAdmission.verdict}: ${sessionAdmission.reason}"
             captureEvent("session_admission", "verdict=${sessionAdmission.verdict}; reason=${sessionAdmission.reason}; groups=${sessionAdmission.groupCount}; pixels=${sessionAdmission.workloadPixelsPerSecond}; upload=${sessionAdmission.uploadKbps}")
             if (sessionAdmission.verdict == AdmissionDecision.Verdict.UNSUPPORTED ||

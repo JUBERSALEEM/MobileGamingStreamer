@@ -185,27 +185,28 @@ fun benchmarkMain() {
     check(dupAdmission.invalidIds == listOf("a")) { "scenario 14 invalid-ids invariant" }
     record("duplicate-id-admission", 1, dupAdmission.groupCount, dupAdmission.workloadPixelsPerSecond, null)
 
-    // ---- 15. Concurrent reservation: gate serializes, releases on a path ----
-    val gate = SessionStartGate()
+    // ---- 15. Concurrent reservation: identity-fenced registry serializes, releases on a path ----
+    val registry = JoinReservationRegistry(sessionId = 1L, maxDestinations = 2)
     val acquires = java.util.concurrent.atomic.AtomicInteger(0)
-    val duplicates = java.util.concurrent.atomic.AtomicBoolean(false)
+    val foreign = java.util.concurrent.atomic.AtomicBoolean(false)
     val threads = (0 until 8).map {
         Thread({
-            val t = gate.tryAcquire()
-            if (t != null) {
+            val token = registry.tryAcquire("slot-$it", 1L)
+            if (token != null) {
                 acquires.incrementAndGet()
-                gate.release(t)
-                // A released token must not be reusable: a second release of it must fail.
-                if (gate.release(t)) duplicates.set(true)
+                registry.release(token)
+                // A released token must not be releasable again.
+                if (registry.release(token)) foreign.set(true)
             }
         }).apply { start() }
     }
     threads.forEach { it.join() }
     check(acquires.get() >= 1) { "scenario 15 invariant" }
-    check(!duplicates.get()) { "scenario 15 double-release invariant" }
-    val retry = gate.tryAcquire()
+    check(!foreign.get()) { "scenario 15 double-release invariant" }
+    check(registry.heldDestinationIds().isEmpty()) { "scenario 15 release-all invariant" }
+    val retry = registry.tryAcquire("retry", 1L)
     check(retry != null) { "scenario 15 retry invariant" }
-    gate.release(retry!!)
+    registry.release(retry!!)
     record("concurrent-reservation", acquires.get(), 1, null, null)
 
     println("PHASE08_BENCH_END")

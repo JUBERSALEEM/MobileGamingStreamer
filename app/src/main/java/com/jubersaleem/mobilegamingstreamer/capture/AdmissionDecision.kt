@@ -50,6 +50,7 @@ internal object AdmissionDecision {
         GROUP_COUNT,
         UPLOAD,
         THERMAL_MEMORY,
+        DESTINATION_COUNT,
         UNKNOWN
     }
 
@@ -64,6 +65,21 @@ internal object AdmissionDecision {
         val uplinkKbps: Long? = null,
         /** Max concurrent encoder groups; null = unknown (not a refusal). */
         val maxGroups: Int? = null,
+        /** Max concurrent destinations; null = unknown (not a refusal). */
+        val maxDestinations: Int? = null,
+        /**
+         * Config keys (WxH@fps) the device has PROVEN on this session
+         * (init-verified, runtime-proven or sustained); null = unknown.
+         * A proposed profile whose key is NOT in this set can never be claimed
+         * verified — null means the caller has no qualification evidence.
+         */
+        val qualifiedConfigKeys: Set<String>? = null,
+        /**
+         * Measured live transport throughput across the session (kbps) — evidence
+         * about CURRENT measured capacity, not a sustained probe. Null = unknown.
+         * Demand above it is treated as excessive (loud), never as unlimited.
+         */
+        val measuredUplinkKbps: Long? = null,
         /** Thermal/memory safety state; UNKNOWN by default — never assumed safe. */
         val safety: SafetyState = SafetyState.UNKNOWN
     )
@@ -73,9 +89,11 @@ internal object AdmissionDecision {
         val encoderPixelsPerSecond: Long,
         val uplinkKbps: Long,
         val groupCount: Int,
+        val destinationCount: Int,
         val encoderFits: Boolean?,
         val uplinkFits: Boolean?,
-        val groupCountFits: Boolean?
+        val groupCountFits: Boolean?,
+        val destinationCountFits: Boolean?
     )
 
     data class Decision(
@@ -133,21 +151,39 @@ internal object AdmissionDecision {
             ?: existing.configuredEncodedPixelsPerSecond
         val projectedPixels = existingEncoderPixels + incremental.incrementalPixelsPerSecond
         val projectedGroupCount = existing.groupCount + if (incremental.requiresNewEncoder) 1 else 0
+        val projectedDestinationCount = existing.destinationCount + 1
         val projectedUplink = existing.upload.totalKbps +
             ActiveWorkloadSummary.UploadDemand.forDestination(proposed).totalKbps
 
         val encoderFits = capacity.encodedPixelsPerSecond?.let { projectedPixels <= it }
-        val uplinkFits = capacity.uplinkKbps?.let { projectedUplink <= it }
+        val uplinkBudget = capacity.uplinkKbps?.let { projectedUplink <= it }
+        // Measured transport throughput is REAL capacity evidence, not a
+        // sustained probe — demand above it is treated as excessive.
+        val uplinkFits = if (uplinkBudget != null) uplinkBudget
+        else capacity.measuredUplinkKbps?.let { projectedUplink <= it }
         val groupCountFits = capacity.maxGroups?.let { projectedGroupCount <= it }
+        val destinationCountFits = capacity.maxDestinations?.let { projectedDestinationCount <= it }
 
         val projection = Projection(
             encoderPixelsPerSecond = projectedPixels,
             uplinkKbps = projectedUplink,
             groupCount = projectedGroupCount,
+            destinationCount = projectedDestinationCount,
             encoderFits = encoderFits,
             uplinkFits = uplinkFits,
-            groupCountFits = groupCountFits
+            groupCountFits = groupCountFits,
+            destinationCountFits = destinationCountFits
         )
+
+        // Qualified capacity: configs the device has PROVEN. Null = unknown.
+        // A proposed profile the device never proved cannot be claimed verified.
+        val proposedQualified = if (capacity.qualifiedConfigKeys == null) null
+        else ActiveWorkloadSummary.Entry.configKeyOf(proposed) in capacity.qualifiedConfigKeys!!
+        val existingQualified = if (capacity.qualifiedConfigKeys == null) null
+        else existing.groups.all { group ->
+            val rep = group.representative ?: return@all false
+            ActiveWorkloadSummary.Entry.configKeyOf(rep) in capacity.qualifiedConfigKeys!!
+        }
 
         // Every group must carry fresh evidence and be healthy for a VERIFIED claim.
         val fullyVerified = existing.freshMeasuredEncodedPixelsPerSecond != null &&
@@ -158,10 +194,14 @@ internal object AdmissionDecision {
             existing.groups.all { it.freshMeasurement && it.isHealthy }
 
         val safety = capacity.safety
-        val fitsAll = (encoderFits != false) && (uplinkFits != false) && (groupCountFits != false)
+        val fitsAll = (encoderFits != false) && (uplinkFits != false) && (groupCountFits != false) && (destinationCountFits != false)
 
         // (Parts 2.3 + 2.6) Verified admission requires safe territory AND fresh evidence.
-        if (fullyVerified && (safety == SafetyState.SAFE) && fitsAll) {
+        // Qualified-capacity evidence: if provided, neither the candidate nor any existing
+        // group member may be unproven — an unproven config is never claimed verified.
+        val qualificationHonest = capacity.qualifiedConfigKeys == null ||
+            (proposedQualified == true && existingQualified == true)
+        if (fullyVerified && (safety == SafetyState.SAFE) && fitsAll && qualificationHonest) {
             return Decision(
                 Verdict.ADMITTED_VERIFIED,
                 "Session is measured and converged (${existing.freshHealthyCount}/${existing.destinationCount} destinations); " +
@@ -174,7 +214,7 @@ internal object AdmissionDecision {
 
         // A known-budget miss: the alternative must actually fit the constraint it claims to solve.
         if (!fitsAll) {
-            val limiting = limitingResource(encoderFits, uplinkFits, groupCountFits)
+            val limiting = limitingResource(encoderFits, uplinkFits, groupCountFits, destinationCountFits)
             val alternative = chooseAlternative(proposed, existing, limiting, incremental.requiresNewEncoder, capacity)
             if (alternative != null) {
                 return Decision(
@@ -200,6 +240,9 @@ internal object AdmissionDecision {
 
         // Fits, but not honestly verified: evidence unmeasured, pressured, or safety not SAFE.
         val parts = mutableListOf<String>()
+        if (!qualificationHonest) {
+            parts.add("proposed profile is not proven on this device (qualified keys do not cover it)")
+        }
         if (!fullyVerified) {
             parts.add("session has unmeasured/stale evidence " +
                 "(${existing.unmeasuredCount}/${existing.destinationCount} destinations unmeasured, " +
@@ -226,11 +269,13 @@ internal object AdmissionDecision {
 
     /** The resource that is actually limiting this decision. */
     private fun limitingResource(
-        encoderFits: Boolean?, uplinkFits: Boolean?, groupCountFits: Boolean?
+        encoderFits: Boolean?, uplinkFits: Boolean?, groupCountFits: Boolean?,
+        destinationCountFits: Boolean?
     ): LimitingResource = when {
         encoderFits == false -> LimitingResource.ENCODER_PIXELS
         uplinkFits == false -> LimitingResource.UPLOAD
         groupCountFits == false -> LimitingResource.GROUP_COUNT
+        destinationCountFits == false -> LimitingResource.DESTINATION_COUNT
         else -> LimitingResource.UNKNOWN
     }
 
@@ -251,7 +296,7 @@ internal object AdmissionDecision {
             LimitingResource.ENCODER_PIXELS -> encoderPixelsAlternatives(proposed)
             LimitingResource.UPLOAD -> uploadAlternatives(proposed)
             LimitingResource.GROUP_COUNT -> groupCountAlternatives(proposed, existing)
-            LimitingResource.THERMAL_MEMORY, LimitingResource.UNKNOWN -> emptyList()
+            LimitingResource.THERMAL_MEMORY, LimitingResource.UNKNOWN, LimitingResource.DESTINATION_COUNT -> emptyList()
         }
         for (candidate in candidates) {
             // An alternative is only offered if it actually fits the full admission.
@@ -310,8 +355,13 @@ internal object AdmissionDecision {
             ActiveWorkloadSummary.UploadDemand.forDestination(candidate).totalKbps
 
         val encoderFits = capacity.encodedPixelsPerSecond?.let { projectedPixels <= it } ?: true
-        val uplinkFits = capacity.uplinkKbps?.let { projectedUplink <= it } ?: true
+        val uplinkBudget = capacity.uplinkKbps?.let { projectedUplink <= it }
+        val uplinkFits = if (uplinkBudget != null) uplinkBudget
+        else capacity.measuredUplinkKbps?.let { projectedUplink <= it } ?: true
         val groupCountFits = capacity.maxGroups?.let { projectedGroupCount <= it } ?: true
-        return encoderFits && uplinkFits && groupCountFits
+        val destinationCountFits = capacity.maxDestinations?.let {
+            existing.destinationCount + 1 <= it
+        } ?: true
+        return encoderFits && uplinkFits && groupCountFits && destinationCountFits
     }
 }

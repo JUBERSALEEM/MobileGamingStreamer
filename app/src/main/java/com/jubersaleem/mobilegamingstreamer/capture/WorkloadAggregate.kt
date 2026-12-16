@@ -10,17 +10,19 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
  * This is an OBSERVATIONAL metric only: it reports what the configured outputs cost;
  * it never changes resolution, bitrate, FPS, grouping or any streaming behaviour.
  *
- * The two costs are deliberately kept distinct, matching the audit:
+ * The costs are deliberately kept distinct, matching the audit:
  *  - **Encoded pixel rate** is per ENCODER GROUP. A shared encoder produces one picture,
  *    so every destination in a group pays the group's pixel rate once, not N times. Two
  *    independent 1440p60 outputs are 16x the encoded pixel rate of one 720p30 — and that
  *    ratio is the number that matters, not a watt estimate.
- *  - **Uplink** is per DESTINATION. Each RTMP client uploads independently, so the total
- *    uplink multiplies by destination count even when the encoder is shared.
+ *  - **Uplink** is per DESTINATION and is the plain video-bitrate sum (each RTMP client
+ *    uploads independently). The full per-destination demand — video + audio + protocol
+ *    overhead + policy margin — lives in [Summary.upload] ([ActiveWorkloadSummary.UploadDemand]),
+ *    so callers see the whole network requirement, not a bare video sum.
  *
  * Reporting both makes an aggregate workload visible instead of letting it operate silently.
  */
-object WorkloadAggregate {
+internal object WorkloadAggregate {
     data class GroupWorkload(
         val members: List<String>,
         /** One representative profile: all members of a group render/encode identically. */
@@ -114,12 +116,18 @@ object WorkloadAggregate {
                 encodedPixelsPerSecond = group.configuredPixelsPerSecond
             )
         }
+        // Same per-destination video-bitrate semantics as the configured path;
+        // the full per-destination demand (audio + overhead + margin) stays in [upload].
+        val aggregateUplink = live.groups.sumOf { group ->
+            val rep = group.representative ?: return@sumOf 0L
+            group.members.size.toLong() * rep.effectiveVideoBitrateKbps().toLong()
+        }
         return Summary(
             independent = live.independent,
             groupCount = live.groupCount,
             groups = groups,
             aggregateEncodedPixelsPerSecond = live.configuredEncodedPixelsPerSecond,
-            aggregateUplinkKbps = live.upload.totalKbps,
+            aggregateUplinkKbps = aggregateUplink,
             destinationCount = live.destinationCount,
             upload = live.upload,
             freshMeasuredEncodedPixelsPerSecond = live.freshMeasuredEncodedPixelsPerSecond,

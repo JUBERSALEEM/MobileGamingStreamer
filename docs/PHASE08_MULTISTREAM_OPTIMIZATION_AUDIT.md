@@ -4,11 +4,23 @@
 components (`ActiveWorkloadSummary`, `AdmissionDecision`) as JVM-verified pure
 components. Pass 2 (this mission) fixes admission defects, adds the
 pre-start admission path, the workload publication path, ASI's explanation
-against the aggregate, and the concurrency reservation — all still pure/JVM
+against the aggregate, and the concurrency reservation — all pure/JVM
 verified; no device, no capture session, no APK build. Every line below was
 read in this checkout; no performance claim is made for real hardware. Claims
 labelled "existing" are verified in source; claims labelled "new" are source
 -new and JVM-verified; anything not labelled is **NOT VERIFIED**.
+
+> **Current wiring state (this commit):** the three startup-admission call
+> sites in `RtmpBroadcastService` (classic) and `DualOutputEngine` now pass
+> an honest `SessionAdmission.CapacityContext(maxDestinations = 8)` (the only
+> bound the caller actually knows); every other axis stays null/UNKNOWN
+> rather than fabricated. The live-join paths (`startSecondaryIfConfigured`,
+> `startExtrasIfConfigured`) now take an identity-fenced in-flight reservation
+> from `JoinReservationRegistry` (held across the join, revalidated before the
+> commit, released on success/failure/cancel/rollback/removal/shutdown). The
+> harness compiles and passes **769 tests, 0 failures**; Android is **NOT
+> compiled** here — every service-path claim below that is NOT explicitly
+> marked JVM-verified remains **NOT VERIFIED**.
 
 ## 1. Decision map (where the workload actually lives)
 
@@ -29,7 +41,7 @@ labelled "existing" are verified in source; claims labelled "new" are source
 | ASI / thermal | `ThermalWorkloadPolicy` (thermal refusal), `ThermalWorkloadMonitor` (published caps), `EncodedWorkloadGovernor`, `PerOutputThermalPolicy` | existing |
 | Capture lifecycle | `CaptureConsumerFence`, `CaptureFreshnessDeadline`, `CaptureFrameHealth`, `CaptureResizeRecovery`, `CaptureSizeMailbox`, `CaptureOwnership` | existing |
 | Preview scheduling | `NativeScenePreviewRegistry` + shared texture, preview cap from `PreviewCpuPressure` (60 → 30 fps under sustained CPU pressure), `PreviewPublicationPolicy` | existing |
-| Tests/benchmarks | JVM harness (659 tests) + structural wiring scripts; **no benchmark suite for production paths** | gap |
+| Tests/benchmarks | JVM harness (769 tests) + production-path benchmark (tools/phase08-benchmark, 15 scenarios) | new |
 
 ## 2. What change the Phase 08 correction actually improves
 
@@ -97,18 +109,31 @@ integration tests, benchmark extension (JVM-verified; Android still NOT compiled
     `extraSlots` + the candidate extra (primary + secondary + live extras + candidate)
     on every join; a refused extra fails loudly without touching the healthy
     siblings. Refused extra slots never register a slot/socket.
-- **Reservation semantics wired** through the existing `SessionStartGate`:
-  `DualOutputEngine.start()` holds the identity-fenced reservation across
-  `startLocked` and releases it in a `finally` — success, refusal, abort, or
-  exception all release exactly once; a double-release is rejected by identity
-  fence.
+- **Reservation semantics wired** through two identity-fenced components:
+  - `DualOutputEngine.start()` holds the existing `SessionStartGate` reservation
+    across `startLocked` and releases it in a `finally` — success, refusal,
+    abort, or exception all release exactly once; a double-release is rejected
+    by identity fence.
+  - The live-join paths hold an in-flight reservation in `JoinReservationRegistry`
+    (identity-fenced by sessionId + configGeneration; duplicate-id refusal;
+    bounded by maxDestinations; revalidated before the commit; released on
+    success/failure/cancel/rollback/removal/shutdown; foreign or double release
+    is refused). Teardown releases all reservations.
 - **`ActiveWorkloadSummary` churn-proofing**: `summarize()` keeps one
   `activeById` map and one measured filter pass — O(destinations), no repeated
   `firstOrNull` scans, no nested searches in the join/leave/recalc paths.
 - **`WorkloadAggregate.fromLive` uplink honesty**: `aggregateUplinkKbps` now
-  reports the full per-destination demand (video + audio + overhead + margin),
-  not just video bitrate — matching the configured-path semantics.
-- **14-scenario integration suite** (`ProductionIntegrationTest`) drives the REAL
+  reports the same per-destination video-bitrate semantics the configured path
+  uses (Σ members × representative video bitrate). The FULL per-destination demand
+  (video + audio + overhead + margin) is still reported in
+  `Summary.upload` (`ActiveWorkloadSummary.UploadDemand`), so callers see the
+  whole network requirement without the aggregate conflating the two.
+- **Internal visibility fix**: `WorkloadAggregate` is now `internal`
+  (like `ActiveWorkloadSummary`) — a public object exposing the internal
+  `ActiveWorkloadSummary.Summary`/`UploadDemand` types is a compile error, not
+  a styling concern. `PipelineRecording` (diagnostics) is now `internal` too,
+  for the same reason. No behavior change; no API surface is re-published.
+- **20-scenario integration suite** (`ProductionIntegrationTest`) drives the REAL
   integration boundary: `SessionAdmission.evaluate` (pre-start), `SessionStartGate`
   (concurrency/release), `ActiveWorkloadSummary.summarize` +
   `WorkloadSummaryBuilder.entries` (live aggregate, fenced), `AdmissionDecision.evaluate`
@@ -119,7 +144,8 @@ integration tests, benchmark extension (JVM-verified; Android still NOT compiled
   with outstanding reservation — plus a duplicate-id refusal test.
 - **Benchmark** extended to 15 scenarios: adds live-join-revalidation (fresh-measured
   aggregate + incremental projection + new-encoder requirement), duplicate-id-admission,
-  and concurrent-reservation (token identity-fence + retry after release).
+  and concurrent-reservation (the `JoinReservationRegistry` bound holds under 8 racers;
+  identity-fence; double-release rejected; release-all clears; retry after release).
 
 **Pass 2 — defect fixes, production wiring and publication (JVM-verified):**
 
@@ -165,7 +191,7 @@ integration tests, benchmark extension (JVM-verified; Android still NOT compiled
   entry per sweep (O(1), 2 s interval).
 - Deterministic **behavioral tests** for the new components (SessionAdmission,
   WorkloadSummaryBuilder, SessionStartGate, ProductionStartupConcurrencyTest —
-  730 tests, 0 failures) plus the existing group/isolation/transaction tests.
+  769 tests, 0 failures) plus the existing group/isolation/transaction tests.
 - Deterministic **benchmark harness** (`tools/phase08-benchmark/`) measuring the
   pre-start admission scenario; results written to
   `docs/PHASE08_MULTISTREAM_BENCHMARK.md` with source and limitations labelled.

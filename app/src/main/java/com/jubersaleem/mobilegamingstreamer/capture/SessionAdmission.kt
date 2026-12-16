@@ -15,7 +15,13 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
  *    admission path projects them (shared group paid once);
  *  - thermal/memory safety UNKNOWN is honestly unverified, never assumed safe;
  *  - pre-start there is no runtime evidence, so the session can never be
- *    described as fully verified — only ADMITTED_UNVERIFIED.
+ *    described as fully verified — only ADMITTED_UNVERIFIED;
+ *  - when the caller supplies honest capacity evidence (qualified encoder
+ *    budgets, measured uplink evidence, a known destination bound), a known
+ *    excess is named as a conservative alternative — never a fabricated pass.
+ *
+ * [CapacityContext] carries only REAL, known-quantities. Missing evidence
+ * stays null (unknown) — null is never treated as unlimited or safe.
  *
  * A verdict of TEMPORARILY_REFUSED or UNSUPPORTED is a startup refusal.
  * ADMITTED_VERIFIED is unreachable here by construction (no runtime evidence).
@@ -23,6 +29,33 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 internal object SessionAdmission {
 
     enum class OutcomeReason { INVALID_PROFILE, SAFETY_BLOCKED, VERIFICATION_UNAVAILABLE, FITS_CONFIGURED_BUDGET }
+
+    /**
+     * Honest, real capacity evidence for a batch. Null = unknown; never
+     * treated as unlimited, never treated as safe.
+     *
+     * [encodedPixelsPerSecond] — qualified encoder budget (configs PROVEN on this
+     * device); null = unknown.
+     * [uplinkKbps] — upload budget in kbps; null = unknown.
+     * [maxGroups] — max concurrent encoder groups; null = unknown.
+     * [maxDestinations] — max destination count (hard bound; null = unknown).
+     * [measuredUplinkKbps] — measured live transport throughput across the
+     * session (kbps). Evidence about CURRENT measured capacity, not a
+     * sustained probe — demand above it is treated as excessive.
+     * [qualifiedConfigKeys] — config keys (WxH@fps) the device has PROVEN
+     * (init-verified / runtime-proven / sustained); null = unknown.
+     * [safety] — explicit safety state; null = derive from [thermalStatus].
+     *            SAFE covers SAFE-or-healthy-with-no-thermal-evidence: null stays UNKNOWN.
+     */
+    data class CapacityContext(
+        val encodedPixelsPerSecond: Long? = null,
+        val uplinkKbps: Long? = null,
+        val maxGroups: Int? = null,
+        val maxDestinations: Int? = null,
+        val measuredUplinkKbps: Long? = null,
+        val qualifiedConfigKeys: Set<String>? = null,
+        val safety: AdmissionDecision.SafetyState? = null
+    )
 
     data class Outcome(
         val verdict: AdmissionDecision.Verdict,
@@ -49,21 +82,25 @@ internal object SessionAdmission {
         else -> AdmissionDecision.SafetyState.SAFE
     }
 
+    /**
+     * Pre-start admission of [destinations].
+     *
+     * [thermalStatus] — OS thermal status (null = unreadable → UNKNOWN).
+     * [capacity] — honest capacity evidence; null = nothing known.
+     */
     fun evaluate(
         destinations: List<Pair<String, DestinationProfile>>,
-        thermalStatus: Int?,
-        capacityPixels: Long? = null,
-        capacityUploadKbps: Long? = null,
-        maxGroups: Int? = null,
-        nowMs: Long = -1L
+        thermalStatus: Int? = null,
+        capacity: CapacityContext? = null
     ): Outcome {
+        val capacity = capacity ?: CapacityContext()
         val invalid = destinations.filter { (_, profile) ->
             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.validate(profile) != null
         }.map { it.first }
         val duplicatedIds = destinations.groupBy({ it.first }, { it })
             .filter { (_, ids) -> ids.size > 1 }.keys.toList()
 
-        val safety = safetyFrom(thermalStatus)
+        val safety = capacity.safety ?: safetyFrom(thermalStatus)
         if (duplicatedIds.isNotEmpty()) {
             return Outcome(AdmissionDecision.Verdict.UNSUPPORTED,
                 "Destination id(s) ${duplicatedIds.joinToString(",")} are duplicated — a destination must start with a unique id; nothing was started.",
@@ -87,24 +124,44 @@ internal object SessionAdmission {
         val groupCount = groupCountOf(destinations)
         val pixels = pixelsOf(destinations)
         val upload = uploadOf(destinations)
-        val excessivePixels = capacityPixels != null && pixels > capacityPixels
-        val excessiveUpload = capacityUploadKbps != null && upload > capacityUploadKbps
-        val excessiveGroups = maxGroups != null && groupCount > maxGroups
-        val excessive = excessivePixels || excessiveUpload || excessiveGroups
+        val qualified = capacity.qualifiedConfigKeys
+        val unqualified = qualified?.let { keys ->
+            destinations.filter { (_, profile) ->
+                val (w, h) = profile.dimensions()
+                DeviceCapabilityQualification.configKey(w, h, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(profile.fps)) !in keys
+            }.map { it.first }
+        } ?: emptyList()
+        val excessivePixels = capacity.encodedPixelsPerSecond?.let { pixels > it } == true
+        val excessiveUpload = capacity.uplinkKbps?.let { upload > it } == true ||
+            capacity.measuredUplinkKbps?.let { upload > it } == true
+        val excessiveGroups = capacity.maxGroups?.let { groupCount > it } == true
+        val excessiveDestinations = capacity.maxDestinations?.let { destinations.size > it } == true
+        val excessive = excessivePixels || excessiveUpload || excessiveGroups || excessiveDestinations
 
         val limiting = when {
             excessivePixels -> AdmissionDecision.LimitingResource.ENCODER_PIXELS
             excessiveUpload -> AdmissionDecision.LimitingResource.UPLOAD
             excessiveGroups -> AdmissionDecision.LimitingResource.GROUP_COUNT
+            excessiveDestinations -> AdmissionDecision.LimitingResource.DESTINATION_COUNT
             else -> AdmissionDecision.LimitingResource.UNKNOWN
         }
+        // Verified-worthy only when the batch is fully qualified — pre-start has no
+        // runtime evidence, so this can never yield ADMITTED_VERIFIED (unknown stays).
+        val unqualifiedReason = if (unqualified.isNotEmpty())
+            "; not proven on this device: ${unqualified.joinToString(",")}" else ""
         val verdict = if (excessive) AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE
         else AdmissionDecision.Verdict.ADMITTED_UNVERIFIED
         val reason = when {
-            excessive -> "Batch exceeds the configured budget ($pixels px/s, $upload kbps, $groupCount groups); nothing is lowered yet — " +
-                "an alternative requires an explicit user decision."
+            excessive -> "Batch exceeds the configured budget ($pixels px/s, $upload kbps, $groupCount groups, " +
+                "${destinations.size} destination(s)); nothing is lowered yet — an alternative requires an explicit user decision." + unqualifiedReason
+            safety == AdmissionDecision.SafetyState.CONSTRAINED ->
+                "Pre-start admission of ${destinations.size} destination(s): $groupCount group(s), $pixels px/s, $upload kbps upload demand; " +
+                    "thermal/memory headroom is constrained — nothing verified." + unqualifiedReason
+            safety == AdmissionDecision.SafetyState.UNKNOWN ->
+                "Pre-start admission of ${destinations.size} destination(s): $groupCount group(s), $pixels px/s, $upload kbps upload demand; " +
+                    "thermal/memory evidence is UNKNOWN — nothing verified." + unqualifiedReason
             else -> "Pre-start admission of ${destinations.size} destination(s): $groupCount group(s), $pixels px/s, $upload kbps upload demand; " +
-                "no runtime evidence yet — nothing verified."
+                "no runtime evidence yet — nothing verified." + unqualifiedReason
         }
         return Outcome(verdict, reason, limiting, safety, groupCount, pixels, upload)
     }

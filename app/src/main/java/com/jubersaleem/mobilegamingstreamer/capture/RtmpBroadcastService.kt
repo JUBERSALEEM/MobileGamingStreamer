@@ -274,6 +274,12 @@ class RtmpBroadcastService : Service() {
     private var activeProfileQuality = "1080p"
     /** Phase 08: shared profile minted at the classic preflight, reused by live joins. */
     private var classicPlannedProfile: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile? = null
+    /** Phase 08: honest shared-encoder measurement window (one codec callback = one sample). */
+    private var sharedMeasuredWindowMs = 0L
+    private var sharedMeasuredSampledAtMs = 0L
+    private var sharedPrevSampledAtMs = 0L
+    /** Phase 08: per-session join reservation registry (identity-fenced). */
+    private var joinRegistry: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry? = null
     private var activeProfileFps = 30
     // T04: the forced-render cadence currently applied to the GL interface.
     // Tracked so the heartbeat can align it with the governor-admitted encoded
@@ -2417,6 +2423,12 @@ class RtmpBroadcastService : Service() {
         reportedPreparedQuality = ""
         diagnosticSelectedProfiles = emptyList()
         diagnosticRequests = emptyList()
+        sharedMeasuredWindowMs = 0L
+        sharedMeasuredSampledAtMs = 0L
+        sharedPrevSampledAtMs = 0L
+        joinRegistry?.releaseAll()
+        joinRegistry = com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
+            sessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
         requestedBitrateBps = 0
         appliedBitrateBps = 0
         abrLastProof = ""
@@ -2931,7 +2943,9 @@ class RtmpBroadcastService : Service() {
             }
             val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
                 plannedDestinations,
-                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
+                capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
             )
             if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
                 preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3046,6 +3060,9 @@ class RtmpBroadcastService : Service() {
                     val now = SystemClock.elapsedRealtime()
                     if (display !== stream || stopping || activeSessionToken != sessionToken ||
                         !recentEncoderFps.record(sessionToken, outputFps, sampledAt, now)) return@post
+                    sharedMeasuredWindowMs = if (sharedPrevSampledAtMs > 0L) sampledAt - sharedPrevSampledAtMs else 0L
+                    sharedMeasuredSampledAtMs = sampledAt
+                    sharedPrevSampledAtMs = sampledAt
                     lastPositiveFpsAt = sampledAt
                     if (streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
                         !CaptureSessionPolicy.isInterrupted(captureState.phase)
@@ -3144,7 +3161,9 @@ class RtmpBroadcastService : Service() {
         // user-facing gate that runs before any allocation.
         val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
             independent.map { entry -> entry.destinationId to entry.toProfile() },
-            thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
+            thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
+            capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
+                maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
         )
         if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
             preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3575,6 +3594,114 @@ class RtmpBroadcastService : Service() {
     }
 
     /**
+     * Phase 08 (live-join revalidation) helpers — honest, measured.
+     *
+     * The service never fabricates a live-join measurement: the shared encoder's
+     * own samples (recentFps + real window) are fenced by session identity.
+     */
+    private fun liveJoinMembershipIds(excludeId: String? = null): List<String> = buildList {
+        // The planned profile is a single shared picture; the membership is the set
+        // of destination slots this session intends to keep alive.
+        if (excludeId != "primary") add("primary")
+        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed && excludeId != "secondary") add("secondary")
+        for (slot in extraSlots) {
+            val id = "extra-${slot.index}"
+            if (!slot.failed && id != excludeId) add(id)
+        }
+    }
+
+    /**
+     * Honest per-destination socket-write throughput across the live session
+     * (kbps), gated by real freshness windows. Absent evidence stays null.
+     */
+    private fun measuredSocketThroughputKbps(stream: MultiRtmpStream, nowMs: Long): Long? {
+        var total = 0.0
+        fun isFresh(sampledAtMs: Long?): Boolean =
+            sampledAtMs != null && sampledAtMs >= 0L && nowMs - sampledAtMs <= 15_000L
+        val primaryRate = healthMonitor.socketWriteBps
+        if (primaryRate != null && isFresh(healthMonitor.lastSampleAtMs)) total += primaryRate
+        val secondaryRate = secondaryHealthMonitor.socketWriteBps
+        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed && secondaryRate != null &&
+            isFresh(secondaryHealthMonitor.lastSampleAtMs)) total += secondaryRate
+        for (slot in extraSlots) {
+            if (slot.failed) continue
+            val snapshot = try { stream.deliveryReadinessSnapshot(slot.index + 2) } catch (_: Exception) { null }
+            val rate = slot.sharedNetworkEvidence(slot.index + 2, snapshot?.generation, requireGeneration = true).socketWriteBps
+            if (rate != null && rate.isFinite() && rate >= 0.0) total += rate
+        }
+        if (total <= 0.0) return null
+        return (total / 1_000.0).toLong()
+    }
+
+    /**
+     * Measured aggregate workload for the live full batch (membership × shared picture).
+     * Built from the service's own honest FPS window; never fabricated. Fresh evidence
+     * is what makes a future VERIFIED claim possible — absent here, admission proceeds
+     * as ADMITTED_UNVERIFIED (honest).
+     */
+    private fun measuredLiveSummary(nowMs: Long, excludeId: String? = null): com.jubersaleem.mobilegamingstreamer.capture.ActiveWorkloadSummary.Summary {
+        val planned = classicPlannedProfile
+        if (planned == null) return com.jubersaleem.mobilegamingstreamer.capture.ActiveWorkloadSummary.summarize(
+            emptyList(), nowMs, currentGenerations = emptyMap())
+        val ids = liveJoinMembershipIds(excludeId)
+        val sharedFps = recentEncoderFps.value(activeSessionToken, nowMs)
+        val windowMs = if (sharedMeasuredWindowMs > 0L && sharedMeasuredSampledAtMs > 0L)
+            sharedMeasuredWindowMs else 0L
+        val atMs = if (sharedMeasuredSampledAtMs > 0L) sharedMeasuredSampledAtMs else -1L
+        val entries = ids.map { id ->
+            val transportUp = when (id) {
+                "primary" -> primaryConfirmed
+                "secondary" -> secondaryConfirmed
+                else -> extraSlots.firstOrNull { "extra-${it.index}" == id }?.status()?.state ==
+                    OutputAggregate.OutputState.LIVE
+            }
+            com.jubersaleem.mobilegamingstreamer.capture.WorkloadSummaryBuilder.Input(
+                id = id,
+                profile = planned,
+                running = !stopping,
+                active = true,
+                terminal = false,
+                transportUp = transportUp,
+                measuredFps = sharedFps,
+                encoderGeneration = activeSessionToken,
+                lastMeasuredAtMs = atMs,
+                windowMs = if (sharedFps > 0 && atMs >= 0L) windowMs else 0L,
+                failure = null
+            )
+        }
+        val rows = com.jubersaleem.mobilegamingstreamer.capture.WorkloadSummaryBuilder.entries(entries)
+        return com.jubersaleem.mobilegamingstreamer.capture.ActiveWorkloadSummary.summarize(
+            rows, nowMs, currentGenerations = ids.associateWith { activeSessionToken })
+    }
+
+    /**
+     * Full-aggregate live-join evaluation with measured existing evidence.
+     * Never-refuse path supplies loud refusals for the candidate only; the
+     * healthy siblings are never touched.
+     */
+    private fun evaluateLiveJoin(
+        candidateId: String,
+        stream: MultiRtmpStream,
+        planned: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile,
+        existing: com.jubersaleem.mobilegamingstreamer.capture.ActiveWorkloadSummary.Summary,
+        nowMs: Long
+    ): com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Decision {
+        val capacity = com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Capacity(
+            maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS,
+            measuredUplinkKbps = measuredSocketThroughputKbps(stream, nowMs),
+            safety = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.safetyFrom(
+                DeviceVitals.readThermal(this)))
+        return com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.evaluate(
+            existing, planned, capacity, nowMs)
+    }
+
+    /** Loud, armed-but-never-harmful refusal for a candidate join. */
+    private fun refuseLiveJoin(candidateLabel: String, id: String, reason: String) {
+        recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$candidateLabel: $id — $reason")
+        Log.w(TAG, sanitizeDiagnosticText("$id refused: $reason"))
+    }
+
+    /**
      * N4: attach the second output to the running encoder (one
      * capture, one encoder, two independent RTMP sockets). Runs
      * after the primary `startStream`; the secondary handshake
@@ -3587,25 +3714,57 @@ class RtmpBroadcastService : Service() {
             return
         }
         // Phase 08 (live-join revalidation): before the secondary output
-        // commits to the running encoder, confirm the shared-encoder batch
-        // still fits the session's aggregate budget. Refused outputs fail
-        // loudly without touching the healthy primary.
+        // commits to the running encoder, confirm the full measured aggregate
+        // still fits the session. Refused joins fail loudly WITHOUT touching the
+        // healthy primary; the reservation is held atomically across allocation
+        // and revalidated before the commit, and released on success/failure.
         val shared = classicPlannedProfile
         if (shared != null) {
-            val liveAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
-                listOf("primary" to shared, "secondary" to shared),
-                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
-            )
-            if (liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
-                liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
-                recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$secondaryLabel: live-join admission refused (${liveAdmission.verdict}): ${liveAdmission.reason}")
-                Log.w(TAG, sanitizeDiagnosticText("secondary admission refused: ${liveAdmission.verdict}: ${liveAdmission.reason}"))
-                secondaryDetail = "not started: ${liveAdmission.reason}"
-                failSecondaryOutput("not started: ${liveAdmission.reason}")
+            val nowMs = SystemClock.elapsedRealtime()
+            val existing = measuredLiveSummary(nowMs, excludeId = "secondary")
+            val decision = evaluateLiveJoin("secondary", stream, shared, existing, nowMs)
+            if (decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+                decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED ||
+                decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE) {
+                refuseLiveJoin(secondaryLabel, "secondary", decision.reason)
+                secondaryDetail = "not started: ${decision.reason}"
+                failSecondaryOutput("not started: ${decision.reason}")
                 return
             }
-            Log.i(TAG, "secondary live-join admission: ${liveAdmission.verdict} (${liveAdmission.groupCount} group(s), ${liveAdmission.workloadPixelsPerSecond} px/s, ${liveAdmission.uploadKbps} kbps)")
+            val registry = joinRegistry ?: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
+                activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS).also { joinRegistry = it }
+            val reservation = registry.tryAcquire("secondary", activeSessionToken)
+            if (reservation == null || !registry.isValid(reservation, activeSessionToken) ||
+                stopping || activeSessionToken != reservation.sessionId) {
+                registry.release(reservation)
+                refuseLiveJoin(secondaryLabel, "secondary",
+                    "concurrent-join capacity reservation refused; the secondary destination was not committed")
+                secondaryDetail = "not started: concurrent-join capacity reservation refused"
+                failSecondaryOutput("not started: concurrent-join capacity reservation refused")
+                return
+            }
+            Log.i(TAG, "secondary live-join admission: ${decision.verdict} (${decision.projection?.groupCount} group(s), ${decision.projection?.encoderPixelsPerSecond} px/s, ${decision.projection?.uplinkKbps} kbps)")
+            try {
+                secondaryConfirmed = false
+                secondaryFailed = false
+                secondaryFailureDetail = ""
+                secondaryBitrate = 0L
+                secondaryLastPositiveBitrateAt = 0L
+                secondaryDetail = "connecting…"
+                secondaryRecoveredAwaitingVideo = false
+                secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel attaching to live encoder")
+                stream.startSecondaryStream(url)
+            } catch (error: Exception) {
+                Log.w(TAG, sanitizeDiagnosticText("secondary start failed") + " (" + error.javaClass.simpleName + ")")
+                failSecondaryOutput("start failed")
+            } finally {
+                registry.release(reservation)
+            }
+            return
         }
+        // Legacy path (no planned profile): no admission achievable — delegate to the
+        // historical behavior.
         secondaryConfirmed = false
         secondaryFailed = false
         secondaryFailureDetail = ""
@@ -3637,29 +3796,38 @@ class RtmpBroadcastService : Service() {
         val labels = pendingExtraLabels
         pendingExtraLabels = emptyList()
         urls.forEachIndexed { position, url ->
+            if (stopping) return@forEachIndexed
             val label = labels.getOrNull(position)?.ifBlank { null } ?: "Stream ${position + 3}"
             // Phase 08 (live-join revalidation): before a new extra output
-            // commits to the running encoder it must still fit the session's
-            // aggregate budget. Refused outputs fail loudly WITHOUT touching
-            // the healthy siblings; the capacity view is re-derived from the
-            // live planned batch, never from stale numbers.
+            // commits to the running encoder, confirm the MEASURED full aggregate
+            // still fits the session's budget. Refused outputs fail loudly WITHOUT
+            // touching the healthy siblings; the capacity view is re-derived from
+            // the live measured aggregate, never from stale numbers.
+            val candidateId = "extra-$position"
             val shared = classicPlannedProfile
+            var reservation: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry.Token? = null
+            var registry: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry? = null
             if (shared != null) {
-                val liveBatch = mutableListOf<Pair<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>>()
-                liveBatch.add("primary" to shared)
-                if (!secondaryStreamUrl.isNullOrBlank()) liveBatch.add("secondary" to shared)
-                extraSlots.forEachIndexed { idx, _ -> liveBatch.add("extra-$idx" to shared) }
-                liveBatch.add("extra-$position" to shared)
-                val liveAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
-                    liveBatch,
-                    thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this)
-                )
-                if (liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
-                    liveAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
-                    recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$label: live-join admission refused (${liveAdmission.verdict}): ${liveAdmission.reason}")
-                    Log.w(TAG, sanitizeDiagnosticText("extra admission refused: ${liveAdmission.verdict}: ${liveAdmission.reason}"))
+                val nowMs = SystemClock.elapsedRealtime()
+                val existing = measuredLiveSummary(nowMs)
+                val decision = evaluateLiveJoin(candidateId, stream, shared, existing, nowMs)
+                if (decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
+                    decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED ||
+                    decision.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE) {
+                    refuseLiveJoin(label, candidateId, decision.reason)
                     return@forEachIndexed
                 }
+                registry = joinRegistry ?: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
+                    activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS).also { joinRegistry = it }
+                reservation = registry.tryAcquire(candidateId, activeSessionToken)
+                if (reservation == null || !registry.isValid(reservation, activeSessionToken) ||
+                    stopping || activeSessionToken != reservation.sessionId) {
+                    registry.release(reservation)
+                    refuseLiveJoin(label, candidateId,
+                        "concurrent-join capacity reservation refused; the extra destination was not committed")
+                    return@forEachIndexed
+                }
+                Log.i(TAG, "extra live-join admission: ${decision.verdict} (${decision.projection?.groupCount} group(s), ${decision.projection?.encoderPixelsPerSecond} px/s, ${decision.projection?.uplinkKbps} kbps)")
             }
             // The checker needs the slot and the slot needs the engine
             // index: the box breaks the cycle (no callback can fire
@@ -3668,6 +3836,7 @@ class RtmpBroadcastService : Service() {
             val index = try {
                 stream.addExtraOutput(extraChecker(slotRef))
             } catch (_: Exception) {
+                registry?.release(reservation)
                 recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$label: engine refused the output")
                 return@forEachIndexed
             }
@@ -3682,7 +3851,13 @@ class RtmpBroadcastService : Service() {
             )
             slotRef[0] = slot
             extraSlots.add(slot)
-            slot.start(url)
+            try {
+                slot.start(url)
+            } finally {
+                // Once the destination is committed to the session it is tracked by
+                // the aggregate, not the reservation — release exactly once.
+                registry?.release(reservation)
+            }
         }
     }
 
@@ -3889,6 +4064,8 @@ class RtmpBroadcastService : Service() {
             }
         }
         extraSlots.clear()
+        // Release any in-flight join reservations: teardown is a release-all path.
+        joinRegistry?.releaseAll()
     }
 
     /** Short tails for outputs #3+ ("Kick live • Backup retry 1/5"). */

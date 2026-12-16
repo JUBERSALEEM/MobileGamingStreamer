@@ -49,7 +49,7 @@ class SessionAdmissionTest {
         val decision = SessionAdmission.evaluate(
             listOf("a" to profile(), "b" to profile()),
             thermalStatus = 0,
-            capacityPixels = 50_000_000L)
+            capacity = SessionAdmission.CapacityContext(encodedPixelsPerSecond = 50_000_000L))
         assertEquals(AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE, decision.verdict)
         assertEquals(AdmissionDecision.LimitingResource.ENCODER_PIXELS, decision.limitingResource)
         assertTrue(decision.reason.contains("nothing is lowered yet"))
@@ -57,7 +57,8 @@ class SessionAdmissionTest {
 
     @Test fun maxGroupsBreachIsReported() {
         val destinations = listOf("a" to profile("1080p", 60), "b" to profile("720p", 30))
-        val decision = SessionAdmission.evaluate(destinations, thermalStatus = 0, maxGroups = 1)
+        val decision = SessionAdmission.evaluate(destinations, thermalStatus = 0,
+            capacity = SessionAdmission.CapacityContext(maxGroups = 1))
         assertEquals(AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE, decision.verdict)
         assertEquals(AdmissionDecision.LimitingResource.GROUP_COUNT, decision.limitingResource)
     }

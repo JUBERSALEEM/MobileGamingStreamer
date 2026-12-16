@@ -7,6 +7,17 @@ executes it on the listed hardware and reports real measurements. Do not turn
 semantics (workload accounting, admission, isolation, transactions) and says
 nothing about a real stream on a phone.
 
+**Current wiring state (this commit):** the three startup-admission call sites
+(`RtmpBroadcastService` classic + dual preflight, `DualOutputEngine.startLocked`)
+now pass an honest `SessionAdmission.CapacityContext(maxDestinations = 8)`;
+remaining capacity axes (encoded pixels, uplink, groups, measured uplink, qualified
+config keys) are NOT bound — they stay null/UNKNOWN by design. Live joins
+(secondary + extra outputs) now hold an identity-fenced in-flight reservation
+(`JoinReservationRegistry`) held across the join and released on
+success/failure/cancel/rollback/removal/shutdown. This is **JVM-verified only**
+— the harness compiles and passes 769 tests, 0 failures — **Android is NOT
+compiled here**, so every service-path behavior below remains **NOT VERIFIED**.
+
 | Device class | Target device (reference) | Role |
 |---|---|---|
 | Flagship (reference) | Samsung Galaxy S25 Ultra (Android 15) | Multistream 1080p60 + 720p60, join/leave/replacement, ≥60 min soak |

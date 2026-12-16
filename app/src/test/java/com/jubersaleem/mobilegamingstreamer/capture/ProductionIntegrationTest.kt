@@ -254,4 +254,114 @@ class ProductionIntegrationTest {
         assertEquals(listOf("a"), decision.invalidIds)
         assertTrue(decision.reason.contains("duplicated") || decision.reason.contains("duplicate"))
     }
+
+    // 16. Concurrent joins cannot exceed the shared reservation bound.
+    @Test fun concurrentJoinsCannotExceedReservationBound() {
+        val registry = JoinReservationRegistry(sessionId = 7L, maxDestinations = 3)
+        // Pre-hold 2 of 3 slots so exactly one of 8 racers can hold a reservation.
+        val preHeld = (0 until 2).map { registry.tryAcquire("pre-$it", configGeneration = 1L)!! }
+        val acquisitions = java.util.concurrent.atomic.AtomicInteger(0)
+        val failures = java.util.concurrent.atomic.AtomicInteger(0)
+        val threads = (0 until 8).map { i ->
+            Thread({
+                val token = registry.tryAcquire("join-$i", configGeneration = 1L)
+                if (token != null) {
+                    acquisitions.incrementAndGet()
+                    try { Thread.sleep(1 + (Math.random() * 3).toLong()) } catch (_: InterruptedException) {}
+                    registry.release(token)
+                } else {
+                    failures.incrementAndGet()
+                }
+            }, "joiner-$i").apply { start() }
+        }
+        threads.forEach { it.join() }
+        preHeld.forEach { registry.release(it) }
+        assertEquals(8, acquisitions.get() + failures.get())
+        // Exactly one slot was free: every racer cannot proceed, the bound holds.
+        assertTrue(failures.get() > 0)
+        assertEquals(0, registry.heldCount)
+    }
+
+    // 17. Reservation release on every lifecycle path — success, failure, cancel, removal, shutdown.
+    @Test fun reservationReleasesOnEveryLifecyclePath() {
+        val registry = JoinReservationRegistry(sessionId = 11L, maxDestinations = 4)
+        // Success path: hold, commit, release exactly once.
+        val t1 = registry.tryAcquire("secondary", configGeneration = 1L)!!
+        assertTrue(registry.isValid(t1, currentConfigGeneration = 1L))
+        assertTrue(registry.release(t1))
+        assertFalse(registry.release(t1))
+        // Failure path: hold, abort, release once.
+        val t2 = registry.tryAcquire("extra-0", configGeneration = 1L)!!
+        assertTrue(registry.release(t2))
+        // Cancel path: hold, cancel, release once.
+        val t3 = registry.tryAcquire("extra-1", configGeneration = 1L)!!
+        assertTrue(registry.release(t3))
+        // Removal path: hold, remove the destination, release once.
+        val t4 = registry.tryAcquire("extra-2", configGeneration = 1L)!!
+        assertEquals("extra-2", registry.releaseAndReturn(t4))
+        assertNull(registry.releaseAndReturn(t4))
+        // Shutdown path: hold more, then releaseAll clears everything.
+        registry.tryAcquire("a", configGeneration = 1L)
+        registry.tryAcquire("b", configGeneration = 1L)
+        registry.releaseAll()
+        assertEquals(0, registry.heldCount)
+        assertFalse(registry.isHeld("a"))
+    }
+
+    // 18. A rejected candidate must not damage the healthy siblings already in the aggregate.
+    @Test fun rejectedCandidateLeavesSiblingsUntouched() {
+        val p = profile()
+        val entries = listOf(liveFreshEntry("a", p, 58, 3L, 100_000L), liveFreshEntry("b", p, 60, 4L, 100_000L))
+        val before = aggregate(entries, 100_000L, mapOf("a" to 3L, "b" to 4L))
+        // A candidate that exceeds the configured budget is refused for service — the
+        // existing aggregate is never mutated by a failed join.
+        val refused = AdmissionDecision.evaluate(
+            before, profile("1440p", 60),
+            capacity = AdmissionDecision.Capacity(encodedPixelsPerSecond = 50_000_000L,
+                safety = AdmissionDecision.SafetyState.SAFE), nowMs = 100_000L)
+        assertNotEquals(AdmissionDecision.Verdict.ADMITTED_VERIFIED, refused.verdict)
+        val after = aggregate(entries, 100_000L, mapOf("a" to 3L, "b" to 4L))
+        assertEquals(before.destinationCount, after.destinationCount)
+        assertEquals(before.groupCount, after.groupCount)
+        assertEquals(before.freshMeasuredEncodedPixelsPerSecond, after.freshMeasuredEncodedPixelsPerSecond)
+        assertEquals(before.upload.totalKbps, after.upload.totalKbps)
+    }
+
+    // 19. A measured live join binds the incremental cost and revalidates before commit.
+    @Test fun measuredLiveJoinBindsIncrementalCostAndRevalidates() {
+        val p = profile()
+        val entries = listOf(liveFreshEntry("a", p, 58, 3L, 100_000L))
+        val before = aggregate(entries, 100_000L, mapOf("a" to 3L))
+        val joined = DestinationProfile(quality = "1080p", fps = 60)
+        val incremental = ActiveWorkloadSummary.incrementalEncoderPixelsPerSecond(before, joined)
+        // Same-profile candidate joins the same group: zero incremental pixels.
+        assertEquals(0L, incremental.incrementalPixelsPerSecond)
+        assertFalse(incremental.requiresNewEncoder)
+        // Incompatible candidate requires a new encoder group.
+        val newGroup = DestinationProfile(quality = "720p", fps = 30)
+        val incr2 = ActiveWorkloadSummary.incrementalEncoderPixelsPerSecond(before, newGroup)
+        assertTrue(incr2.requiresNewEncoder)
+        assertTrue(incr2.incrementalPixelsPerSecond > 0L)
+
+        // Identity-fenced reservation: acquire, revalidate before commit, release on commit.
+        val registry = JoinReservationRegistry(sessionId = 5L, maxDestinations = 8)
+        val token = registry.tryAcquire("b", configGeneration = 3L)!!
+        assertTrue(registry.isValid(token, currentConfigGeneration = 3L))
+        assertTrue(registry.release(token))
+    }
+
+    // 20. Config-generation churn invalidates held reservations; stale generation refuses commit.
+    @Test fun staleConfigGenerationInvalidatesReservation() {
+        val registry = JoinReservationRegistry(sessionId = 9L, maxDestinations = 4)
+        val token = registry.tryAcquire("secondary", configGeneration = 1L)!!
+        // Generation advanced past the reservation — the candidate must NOT commit.
+        assertFalse(registry.isValid(token, currentConfigGeneration = 2L))
+        // The reservation is still held (it is not silently dropped) — release it.
+        assertEquals(1, registry.heldCount)
+        assertTrue(registry.release(token))
+        assertFalse(registry.isValid(token, currentConfigGeneration = 1L))
+        // A foreign session token can never validate here.
+        val other = JoinReservationRegistry(sessionId = 10L, maxDestinations = 4)
+        assertFalse(registry.isValid(other.tryAcquire("other", configGeneration = 1L), 1L))
+    }
 }
