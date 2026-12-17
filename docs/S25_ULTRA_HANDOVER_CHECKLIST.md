@@ -5,16 +5,16 @@
 ## Verified candidate build evidence (not device evidence)
 
 - Source branch: `arena/5d8f3871-mobilegamingstreamer`
-- Latest hosted-tested source SHA: `85f611b877519b4635c739b277e596a351f1ac1d` (candidate version `0.5.80`, versionCode `91`; no version bump)
-- Hosted workflow run #901: [50090552021](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50090552021)
-- `release-build` job `154435293236` passed: Android unit-test step and executed-test gates, lint, `assembleRelease`, signer verification and packaging attestation. The exact current-run test count was not captured in the available API evidence.
-- Overall run #901 concluded `failure` because API 34 emulator job `154449043424` failed (not because of the 40-minute limit): APK install/identity and launch intent passed, screenshot ADB returned `error: closed`, PID checks failed, and logcat timed out. No process-alive, screenshot, or script-complete evidence was recorded. **Emulator install-and-launch is NOT VERIFIED.** Newer bounded reconnect/diagnostic changes are pending a fresh hosted run; even an emulator pass will not prove S25 Ultra or receiver behavior.
-- APK: `MobileGamingStreamer-0.5.80-release.apk`; package `com.jubersaleem.mobilegamingstreamer`; standalone size 68,044,291 bytes; SHA-256 `cf827a9ee9a23788c90950e47d260e97bdbe67e3fa3d2fa33e696859bd5b469e` (workflow packaging annotation).
+- Latest hosted-tested source SHA: `d9e86b7d160419f08c8ffcd17f5aedec65498a14` (candidate version `0.5.80`, versionCode `91`; no version bump)
+- Hosted workflow run #902: [50097896909](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50097896909)
+- `release-build` job `154461390109` passed: Android unit-test step and executed-test gates, lint, `assembleRelease`, signer verification and packaging attestation. The exact current-run test count was not captured in available API evidence.
+- Overall run #902 concluded `failure` because API 34 emulator job `154476979655` failed: APK install/identity and launch intent passed, but screenshot retries returned `no devices/emulators found`; PID retries and device-state diagnostics also found no connected emulator, and logcat timed out. No process-alive, screenshot, or script-complete evidence was recorded. **Emulator install-and-launch is NOT VERIFIED.** Bounded ADB retries ran but did not restore the device. Even an emulator pass will not prove S25 Ultra or receiver behavior.
+- APK: `MobileGamingStreamer-0.5.80-release.apk`; package `com.jubersaleem.mobilegamingstreamer`; standalone size 68,044,291 bytes; SHA-256 `b52abd3b89a076b320aa535f56db5e8d52767ce2efb770f26cb5a53d44471daf` (workflow packaging annotation).
 - Signer certificate SHA-256: `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`. `apksigner`, `zipalign`, package metadata, native-page inspection, and byte-equality checks passed.
-- Direct GitHub Actions artifact: `MobileGamingStreamer-Arena-release.apk` (artifact ID `17136155214`, archive size 22,713,328 bytes; **not** the standalone APK size; 30-day retention). Support bundle artifact: `MobileGamingStreamer-Arena-release-bundle` (ID `17136125336`). An artifact download attempt from this sandbox failed with GitHub API EOF; the optional workspace-copy step also did not create a local APK.
+- Direct GitHub Actions artifact: `MobileGamingStreamer-Arena-release.apk` (artifact ID `17139022225`, archive size 22,713,325 bytes; **not** the standalone APK size; 30-day retention). Support bundle artifact: `MobileGamingStreamer-Arena-release-bundle` (ID `17139711762`). Emulator boot diagnostics: artifact ID `17139581456`. Downloads from this sandbox failed with EOF; the optional workspace-copy step also did not create a local APK.
 - Packaging warning to retain: one DEX is at 65,524/65,536 method references; five DEX files total 275,133 methods / 44,853 classes.
 - No existing `v0.5.80` release was found; the workflow attached nothing and did not publish a release/tag.
-- Earlier run #899 (`50063790094`) failed one stale Clay expectation; commit `05a451c` updated the light card/control expected mixes, and the full test step passed in runs #900 and #901.
+- Earlier run #899 (`50063790094`) failed one stale Clay expectation; commit `05a451c` updated the light card/control expected mixes, and the full test step passed in runs #900, #901, and #902.
 
 **Device/receiver gate remains open:** do not claim Smart Auto selection, S25 Ultra install/launch, BGMI streaming, receiver playback, audio sync, or sustained thermal performance until you collect the evidence below. Smart Auto's actual selection is authoritative; do not force target settings.
 
@@ -33,13 +33,13 @@ Fill this from the successful Android workflow summary and downloaded artifact b
 | Field | Recorded value |
 |---|---|
 | Source branch | `arena/5d8f3871-mobilegamingstreamer` |
-| Exact source commit SHA | `85f611b877519b4635c739b277e596a351f1ac1d` |
-| `android-build.yml` run ID / URL | #901 / [50090552021](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50090552021) |
+| Exact source commit SHA | `d9e86b7d160419f08c8ffcd17f5aedec65498a14` |
+| `android-build.yml` run ID / URL | #902 / [50097896909](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50097896909) |
 | Variant (`release` recommended for this handover) | `release` |
-| APK filename and byte size | `MobileGamingStreamer-0.5.80-release.apk`; 68,044,291 bytes (observed by emulator job downloading the exact artifact). Actions archive size is 22,713,328 bytes (not standalone APK size). |
+| APK filename and byte size | `MobileGamingStreamer-0.5.80-release.apk`; 68,044,291 bytes (observed by emulator job downloading the exact artifact). Actions archive size is 22,713,325 bytes (not standalone APK size). |
 | Package / application ID | `com.jubersaleem.mobilegamingstreamer` |
 | `versionName` / `versionCode` | `0.5.80` / `91` |
-| APK SHA-256 | `cf827a9ee9a23788c90950e47d260e97bdbe67e3fa3d2fa33e696859bd5b469e` (workflow packaging annotation; not independently checked locally) |
+| APK SHA-256 | `b52abd3b89a076b320aa535f56db5e8d52767ce2efb770f26cb5a53d44471daf` (workflow packaging annotation; not independently checked locally) |
 | APK signer certificate SHA-256 | `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b` |
 | APK signature and zip-alignment checks | `apksigner` and `zipalign` passed in release-build job; packaging attestation passed. |
 | Artifact download date (UTC) | |

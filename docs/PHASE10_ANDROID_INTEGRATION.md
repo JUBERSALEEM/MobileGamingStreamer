@@ -1,53 +1,49 @@
 # Phase 10 — Android Integration, Benchmarking and Real-Device Validation
 
-**Current release candidate:** branch `arena/5d8f3871-mobilegamingstreamer`, latest hosted-tested source SHA
-`85f611b877519b4635c739b277e596a351f1ac1d`, version `0.5.80` / versionCode `91`. Hosted
-`Android CI and APK Release` run **#901 / 50090552021** built that SHA. Its `release-build` job
-(154435293236) passed the full configured Android unit-test step and executed-test gates, lint,
-`assembleRelease`, signer verification and package attestation. Its API 34 emulator job
-(154449043424) **failed**: APK identity/install passed and a launch intent was sent, but screenshot
-ADB returned `error: closed`; repeated package-PID checks failed and logcat timed out (exit 124).
-No process-alive, screenshot, or script-complete evidence was recorded. Emulator launch remains
-**NOT VERIFIED**. The prior run **#900 / 50065349941** had also timed out at the 40-minute emulator
-job limit; #901 completed the emulator job in 2m32s but did not verify app runtime.
+**Current release candidate:** branch `arena/5d8f3871-mobilegamingstreamer`, hosted-tested source SHA
+`d9e86b7d160419f08c8ffcd17f5aedec65498a14`, version `0.5.80` / versionCode `91`. Hosted
+`Android CI and APK Release` run **#902 / 50097896909** built that SHA. Its `release-build` job
+(154461390109) passed the configured Android unit-test/execution gates, lint, `assembleRelease`,
+signer verification, and package attestation. Its API 34 emulator job (154476979655) **failed**:
+APK identity/install passed and a launch intent was sent, but all screenshot retries returned
+`no devices/emulators found`; subsequent PID retries failed, `adb devices` showed no emulator, and
+boot-state/activity diagnostics could not reach the device. Logcat timed out (exit 124). No
+process-alive, screenshot, or script-complete evidence was recorded. Emulator launch remains
+**NOT VERIFIED**. Earlier runs #900 and #901 also failed emulator verification (the #900 job hit its
+40-minute limit; #901 reported ADB `error: closed`).
 
-Verified package evidence from run #901's release-build and emulator annotations:
+Verified package evidence from run #902's release-build and emulator annotations:
 
 - APK filename: `MobileGamingStreamer-0.5.80-release.apk`; package
   `com.jubersaleem.mobilegamingstreamer`; versionCode `91`; min/target SDK `29` / `36`.
 - Standalone APK size: `68,044,291` bytes (reported by the emulator job after downloading the exact
   artifact; distinct from the compressed Actions artifact archive).
-- APK SHA-256: `cf827a9ee9a23788c90950e47d260e97bdbe67e3fa3d2fa33e696859bd5b469e`.
+- APK SHA-256: `b52abd3b89a076b320aa535f56db5e8d52767ce2efb770f26cb5a53d44471daf`.
 - Signer certificate SHA-256: `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
 - `apksigner`, `zipalign`, native-page inspection, and packaging byte-equality checks passed. One
   packaging warning remains: the busiest DEX contains 65,524 method references (near the 65,536
   per-DEX limit); five DEX files contain 275,133 methods / 44,853 classes in total.
-- Direct APK artifact `MobileGamingStreamer-Arena-release.apk` (ID `17136155214`, archive size
-  22,713,328 bytes) and support bundle (ID `17136125336`, 21,857,140 bytes) are linked from the run.
-  Artifact download from this sandbox's GitHub API failed with EOF; the recorded standalone size and
-  digest are from the workflow's own annotations, not an independent local hash.
-- Run URL: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50090552021
+- Direct APK artifact `MobileGamingStreamer-Arena-release.apk` (ID `17139022225`, archive size
+  22,713,325 bytes) and support bundle (ID `17139711762`, 21,857,356 bytes) are linked from the run.
+  Emulator boot diagnostics artifact `emulator-diagnostics-release` (ID `17139581456`, 4,089 bytes)
+  was uploaded. Download attempts from this sandbox returned EOF; the standalone size and digest
+  above are workflow annotations, not independent local checks.
+- Run URL: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50097896909
 - The workflow reported **no existing release `v0.5.80`; nothing was attached**. No release/tag was
   published by this verification. The optional workspace-copy step did not create a local APK.
 
 Run #899 / `50063790094` exposed a stale `DarkClayDefaultTest` expectation. Commit `05a451c`
 corrected the `.20f` card and `.12f` control mixes while retaining `.14f` for the action; the full
-hosted test step passed in both #900 and #901. No version bump was made.
+hosted test step passed in #900, #901, and #902. No version bump was made.
 
-After #901, additional bounded ADB reconnect/retry handling, failure-state diagnostics, emulator
-cleanup, and boot-log artifact capture were added locally; they have **not yet been run on hosted CI**.
-POSIX shell syntax, the workflow shell block, and fake-ADB recovery/failure-diagnostic smoke tests pass;
-these are not real emulator evidence. The changes are verification-infrastructure only and do not
-claim app-runtime success. No physical
-S25 Ultra, BGMI session, sustained-stream test, or receiver-side evidence is available. Smart Auto's
-actual choice remains to be observed and recorded on the device; 1440p60 and two outputs are test
-targets, never settings to force. The pure-Kotlin JVM harness and JVM benchmark are separate evidence
-and do not substitute for Android/physical/receiver tests.
-
-No physical S25 Ultra, BGMI session, sustained-stream test, or receiver-side evidence is available.
-Smart Auto's actual choice remains to be observed and recorded on the device; 1440p60 and two
-outputs are test targets, never settings to force. The pure-Kotlin JVM harness and JVM benchmark are
-separate evidence and do not substitute for Android/physical/receiver tests.
+Run #902 exercised the bounded ADB reconnect/retry handling and failure diagnostics added after
+#901. The retry did not restore a device; the script now records the no-device state and uploads the
+emulator boot log, but launch remains unverified. Local POSIX shell/workflow syntax and fake-ADB
+recovery/failure tests pass; these are not real emulator evidence. No physical S25 Ultra, BGMI
+session, sustained-stream test, or receiver-side evidence is available. Smart Auto's actual choice
+remains to be observed and recorded on the device; 1440p60 and two outputs are test targets, never
+settings to force. The JVM harness and benchmark do not substitute for Android/physical/receiver
+validation.
 
 > **Historical audit below:** the detailed source-level Phase 10 review was originally captured at
 > HEAD `277e6ec`. Its statements that no hosted Android build or APK had been produced are
@@ -60,12 +56,13 @@ separate evidence and do not substitute for Android/physical/receiver tests.
 ## 10.1 — Android compilation / packaging
 
 **Current status:** hosted Android release compilation/assembly, unit tests, lint, signer verification,
-and package attestation **passed** for SHA `85f611b877519b4635c739b277e596a351f1ac1d` in run
-#901 / `50090552021`. The API 34 emulator job `154449043424` failed after APK install/identity and
-launch-intent notices: screenshot ADB returned `error: closed`, package PID checks failed, and the
-bounded logcat call timed out. No screenshot/process-alive/script-complete evidence exists. A newer
-bounded-reconnect/diagnostics workflow change is pending its own hosted run. Physical-device and
-receiver status remain **NOT VERIFIED**.
+and package attestation **passed** for SHA `d9e86b7d160419f08c8ffcd17f5aedec65498a14` in run
+#902 / `50097896909`. The API 34 emulator job `154476979655` failed after APK install/identity and
+launch-intent notices: three screenshot attempts and repeated process checks found no connected
+emulator (`adb devices` returned only its header); boot-state/activity diagnostics also could not
+reach a device, and logcat timed out. The bounded retry/diagnostic change is hosted-tested, but no
+screenshot/process-alive/script-complete evidence exists. Physical-device and receiver status remain
+**NOT VERIFIED**.
 
 **Local limitation:** this checkout has no Gradle wrapper or Android SDK; Maven repositories are not
 reachable from this sandbox. Local Gradle reproduction is unavailable, so the hosted run is the
@@ -87,7 +84,7 @@ APK filename, SHA-256, and signer fingerprint against the verification annotatio
 
 ## 10.2 — End-to-end capture → output integration
 
-Audit of the capture→output chain. **Source-level review; the current candidate's release build compiled and packaged at SHA `85f611b877519b4635c739b277e596a351f1ac1d`; no physical-device or receiver validation is established.**
+Audit of the capture→output chain. **Source-level review; the current candidate's release build compiled and packaged at SHA `d9e86b7d160419f08c8ffcd17f5aedec65498a14`; no physical-device or receiver validation is established.**
 
 - **Screen capture**: `ScreenCaptureService` (diagnostic) and `RtmpBroadcastService` (broadcast)
   use `MediaProjection`; the classic path builds a `ScreenSource`/`SceneSource` (rootencoder) and
@@ -355,30 +352,32 @@ on the device**, not a pass.
 ## 10.10 — Full verification matrix (current candidate evidence)
 
 The release build compiled and packaged the app/dependency graph at SHA
-`85f611b877519b4635c739b277e596a351f1ac1d` (run #901). This proves compilation, not runtime
-streaming. The release-build job passed; the emulator job failed after install/identity and launch
-intent, with ADB transport closure during screenshot capture and no package PID. No process-alive,
-screenshot, or script-complete evidence is available. Emulator verification is separate from
-physical-device or receiver proof.
+`d9e86b7d160419f08c8ffcd17f5aedec65498a14` (run #902). This proves compilation, not runtime
+streaming. The release-build job passed; emulator install/identity and launch intent passed, but the
+ADB device disappeared before screenshots and PID confirmation. Retries found no connected device;
+boot-state/activity checks also failed and logcat timed out. No process-alive, screenshot, or
+script-complete evidence is available. Emulator verification is separate from physical-device or
+receiver proof.
 
 | Phase | Source implemented | JVM verified | Android compiled | Android integration verified | Benchmark measured | Receiver verified | Physical-device proven |
 |---|---|---|---|---|---|---|---|
-| 01 Capture ownership/consent | ✅ | ✅ | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 02 GPU texture / EGL / encoder | ✅ | ✅ (JVM pieces) | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 03 RTMP transports | ✅ | ✅ (JVM pieces) | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 04 Dual-output architecture | ✅ | ✅ (JVM pieces) | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 05 Multistream / reservations | ✅ | ✅ | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 06 Thermal adaptation | ✅ | ✅ | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 07 Runtime adaptation + recovery | ✅ | ✅ | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 08 Capture lifecycle / resize | ✅ | ✅ (JVM pieces) | ✅ release build #901 | ❌ runtime not verified | — | ❌ | ❌ |
-| 09 Unified evidence + transactions | ✅ | ✅ 974/0/123 | ✅ release build #901 | ❌ runtime not verified | ✅ JVM only (16,733 / 22,457 ns/op; emergency 500/500) | ❌ | ❌ |
-| 10 Android integration | ✅ source | ✅ JVM | ✅ release build + packaging attestation | ❌ API 34 job failed: ADB closed, no app PID or screenshot | — | ❌ | ❌ |
+| 01 Capture ownership/consent | ✅ | ✅ | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 02 GPU texture / EGL / encoder | ✅ | ✅ (JVM pieces) | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 03 RTMP transports | ✅ | ✅ (JVM pieces) | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 04 Dual-output architecture | ✅ | ✅ (JVM pieces) | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 05 Multistream / reservations | ✅ | ✅ | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 06 Thermal adaptation | ✅ | ✅ | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 07 Runtime adaptation + recovery | ✅ | ✅ | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 08 Capture lifecycle / resize | ✅ | ✅ (JVM pieces) | ✅ release build #902 | ❌ runtime not verified | — | ❌ | ❌ |
+| 09 Unified evidence + transactions | ✅ | ✅ 974/0/123 | ✅ release build #902 | ❌ runtime not verified | ✅ JVM only (16,733 / 22,457 ns/op; emergency 500/500) | ❌ | ❌ |
+| 10 Android integration | ✅ source | ✅ JVM | ✅ release build + packaging attestation | ❌ API 34 job failed: no connected ADB device, no app PID or screenshot | — | ❌ | ❌ |
 
 **Current result:** Android compilation, unit-test gate, lint, APK packaging, signing, and package
-attestation passed for SHA `85f611b`. The API 34 emulator accepted the APK and launch intent was
-sent, but ADB disconnected during screenshot capture; PID checks failed and logcat timed out. Run
-#901 failed overall. Physical S25 Ultra, BGMI, sustained-stream, Smart Auto selection, receiver,
-thermal, battery, and device-performance checks remain **NOT VERIFIED**.
+attestation passed for SHA `d9e86b7`. The API 34 emulator accepted the APK and launch intent, then
+became unavailable to ADB. Retries and device-state diagnostics confirmed no connected device;
+process, screenshot, and logcat evidence did not complete. Run #902 failed overall. Physical S25
+Ultra, BGMI, sustained-stream, Smart Auto selection, receiver, thermal, battery, and device-performance
+checks remain **NOT VERIFIED**.
 
 
 ---
@@ -387,13 +386,13 @@ thermal, battery, and device-performance checks remain **NOT VERIFIED**.
 
 | # | Gate | Status | Required next evidence |
 |---|---|---|---|
-| 1 | API 34 emulator install/launch | **NOT VERIFIED:** run #901 job `154449043424` installed the package and sent the launch intent, but screenshot ADB returned `error: closed`, PID checks failed, and logcat timed out. | Run the pending bounded ADB reconnect/retry and diagnostics changes on hosted CI; require process-alive and script-complete evidence, not just install/intent notices. |
+| 1 | API 34 emulator install/launch | **NOT VERIFIED:** run #902 job `154476979655` installed the package and sent the launch intent, but screenshot retries found no device, PID checks failed, boot-state/activity checks had no transport, and logcat timed out. A 4,089-byte emulator diagnostics artifact was uploaded; retrieval from this sandbox failed with EOF. | Inspect the boot diagnostics from run #902 (artifact ID `17139581456`) before deciding whether to adjust AVD settings or application code; require process-alive and script-complete evidence, not just install/intent notices. |
 | 2 | S25 Ultra / BGMI behavior | NOT VERIFIED | Install the exact artifact and follow the Smart Auto-first checklist; capture actual selected/output settings and device measurements. |
 | 3 | Receiver playback / audio / continuity | NOT VERIFIED | Use test receivers and retain raw receiver recordings and logs for each destination. |
 | 4 | 60-minute soak, thermal, battery, network and performance | NOT VERIFIED | Measure on the S25 Ultra at the longest safe configuration Smart Auto actually selects. |
 | 5 | Orientation, reconnect, destination-failure isolation | NOT VERIFIED | Exercise on device with receiver-side evidence; do not infer from unit/emulator tests. |
 
-The Android build/packaging gate is **closed for SHA `85f611b`** by run #901; local reproduction
-still needs Gradle/Android SDK access. The remaining emulator, device, and receiver gates require a
-fresh hosted emulator result and physical hardware/test endpoints that are not available in this
-workspace.
+The Android build/packaging gate is **closed for SHA `d9e86b7`** by run #902; local reproduction
+still needs Gradle/Android SDK access. Emulator runtime remains unverified pending diagnosis of the
+lost ADB device; physical-device and receiver gates require hardware/test endpoints unavailable in
+this workspace.

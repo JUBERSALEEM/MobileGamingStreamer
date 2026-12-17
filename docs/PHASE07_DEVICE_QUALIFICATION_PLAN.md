@@ -35,10 +35,10 @@ is marked **NOT VERIFIED**. Do not turn "it seemed fine" into a pass.
 installation, Android SDK, or full JDK 17; required Maven repositories are
 outside the sandbox's local network allowlist. The selected pure-Kotlin JVM
 harness (`tools/jvm-harness/run-pipeline.py`, 974 tests / 123 classes) does not
-compile Android/Compose/EGL glue. Hosted Android workflow results for run #901 and the exact tested `0.5.80` candidate
+compile Android/Compose/EGL glue. Hosted Android workflow results for run #902 and the exact tested `0.5.80` candidate
 are recorded in `docs/PHASE_COMPLETION_LEDGER.md` and `docs/PHASE10_ANDROID_INTEGRATION.md`.
-The latest bounded ADB reconnect/diagnostic changes are pending a fresh hosted run. Do not
-infer an APK build from the JVM result. Physical-device and receiver checks remain pending.
+The bounded ADB reconnect/diagnostic changes were exercised, but the emulator lost its ADB device;
+physical-device and receiver checks remain pending. Do not infer an APK build from the JVM result.
 
 ---
 
