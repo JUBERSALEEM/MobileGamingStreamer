@@ -2580,7 +2580,7 @@ class RtmpBroadcastService : Service() {
         sharedPrevSampledAtMs = 0L
         joinRegistry?.releaseAll()
         joinRegistry = com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
-            sessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
+            sessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
         qualityStepGate = com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate(
             com.jubersaleem.mobilegamingstreamer.capture.TransactionalQualityRecovery(sessionToken))
         requestedBitrateBps = 0
@@ -3099,7 +3099,7 @@ class RtmpBroadcastService : Service() {
                 plannedDestinations,
                 thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
                 capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
-                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
             )
             if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
                 preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3317,7 +3317,7 @@ class RtmpBroadcastService : Service() {
             independent.map { entry -> entry.destinationId to entry.toProfile() },
             thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
             capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
-                maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
+                maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
         )
         if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
             preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3841,7 +3841,7 @@ class RtmpBroadcastService : Service() {
         nowMs: Long
     ): com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Decision {
         val capacity = com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Capacity(
-            maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS,
+            maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS,
             measuredUplinkKbps = measuredSocketThroughputKbps(stream, nowMs),
             safety = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.safetyFrom(
                 DeviceVitals.readThermal(this)))
@@ -3886,7 +3886,7 @@ class RtmpBroadcastService : Service() {
                 return
             }
             val registry = joinRegistry ?: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
-                activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS).also { joinRegistry = it }
+                activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS).also { joinRegistry = it }
             val reservation = registry.tryAcquire("secondary", activeSessionToken)
             if (reservation == null || !registry.isValid(reservation, activeSessionToken) ||
                 stopping || activeSessionToken != reservation.sessionId) {
@@ -3972,7 +3972,7 @@ class RtmpBroadcastService : Service() {
                     return@forEachIndexed
                 }
                 registry = joinRegistry ?: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
-                    activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS).also { joinRegistry = it }
+                    activeSessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS).also { joinRegistry = it }
                 reservation = registry.tryAcquire(candidateId, activeSessionToken)
                 if (reservation == null || !registry.isValid(reservation, activeSessionToken) ||
                     stopping || activeSessionToken != reservation.sessionId) {

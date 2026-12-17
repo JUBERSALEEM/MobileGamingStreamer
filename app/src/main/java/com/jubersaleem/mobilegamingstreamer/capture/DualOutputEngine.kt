@@ -1090,7 +1090,7 @@ internal class DualOutputEngine(
     private var qualityStepGate: QualityStepGate? = null
     private val recoveryLoggedRefusals = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private fun producerEvidenceCache(): ProductionCapabilityCache {
-        return capabilityCache ?: ProductionCapabilityCache { EncoderEvidenceReader.read() }.also { capabilityCache = it }
+        return capabilityCache ?: ProductionCapabilityCache(readEvidence = { EncoderEvidenceReader.read() }).also { capabilityCache = it }
     }
     private fun recoveryCountersFor(groupId: String): RecoveryCounters =
         recoveryCounters.getOrPut(groupId) { RecoveryCounters() }
@@ -1457,7 +1457,7 @@ internal class DualOutputEngine(
                 inputs.map { it.id to it.profile },
                 thermalStatus = thermal,
                 capacity = SessionAdmission.CapacityContext(
-                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS))
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS))
             lastStartAdmissionReason = "${sessionAdmission.verdict}: ${sessionAdmission.reason}"
             captureEvent("session_admission", "verdict=${sessionAdmission.verdict}; reason=${sessionAdmission.reason}; groups=${sessionAdmission.groupCount}; pixels=${sessionAdmission.workloadPixelsPerSecond}; upload=${sessionAdmission.uploadKbps}")
             if (sessionAdmission.verdict == AdmissionDecision.Verdict.UNSUPPORTED ||

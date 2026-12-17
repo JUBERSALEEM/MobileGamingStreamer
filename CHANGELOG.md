@@ -1,6 +1,6 @@
 ## 0.5.80-dev
 - Candidate version bump from 0.5.79 (versionCode 90) to 0.5.80 (versionCode 91) for Android verification.
-- Android compilation and APK packaging are not yet verified; CI surfaced production Kotlin compilation errors that are being corrected.
+- Production Kotlin compiler errors found by Android CI have been corrected in source; a fresh build is required before any Android compilation or APK claim.
 - Physical-device, BGMI and receiver validation remain pending; no device or receiver pass is claimed.
 
 ## 0.5.79-dev

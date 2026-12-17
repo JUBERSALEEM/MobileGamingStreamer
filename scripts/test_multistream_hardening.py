@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CAPTURE = ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture"
 ENGINE = (CAPTURE / "DualOutputEngine.kt").read_text()
 PIPELINE = (CAPTURE / "OutputPipeline.kt").read_text()
+SERVICE = (CAPTURE / "RtmpBroadcastService.kt").read_text()
 MAIN_ACTIVITY = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt").read_text()
 
 
@@ -24,8 +25,19 @@ class MultistreamHardening(unittest.TestCase):
 
     def test_phase07_capability_cache_binds_platform_reader_to_evidence_parameter(self):
         cache = function(MAIN_ACTIVITY, "private val capabilityCache by lazy {", "private var encoderProbeGeneration")
+        producer = function(ENGINE, "private fun producerEvidenceCache()", "private fun recoveryCountersFor")
         self.assertIn("ProductionCapabilityCache(readEvidence = {", cache)
-        self.assertNotIn("ProductionCapabilityCache {", cache)
+        self.assertIn("ProductionCapabilityCache(readEvidence = {", producer)
+        self.assertNotIn("capture.ProductionCapabilityCache {", cache)
+        self.assertNotIn("?: ProductionCapabilityCache {", producer)
+
+    def test_android_capacity_and_visibility_references_resolve_to_declared_symbols(self):
+        bad_capacity_symbol = "CustomDestinations.MAX_DESTINATIONS"
+        good_capacity_symbol = "CustomDestinationPolicy.MAX_DESTINATIONS"
+        self.assertNotIn(bad_capacity_symbol, ENGINE + SERVICE)
+        self.assertIn(good_capacity_symbol, ENGINE + SERVICE)
+        self.assertIn("internal class OutputPipeline(", PIPELINE)
+        self.assertNotIn("\nclass OutputPipeline(", PIPELINE)
 
     def test_codec_handoff_and_retirement_use_admission_bounded_coordinator(self):
         switch = function(ENGINE, "override fun switchToCandidate(candidate:", "override fun readbackApplied()")
