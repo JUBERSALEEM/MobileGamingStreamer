@@ -165,4 +165,38 @@ class RuntimeAdaptationCoordinatorTest {
             d.action == RuntimeAdaptationCoordinator.Action.OPTIONAL_WORK_OFF ||
             d.action == RuntimeAdaptationCoordinator.Action.RECOVER)
     }
+
+    @Test fun resolutionStepDownIsNeverSelectedByTheCoordinator() {
+        // Phase 05: the coordinator honestly holds RESOLUTION_STEP_DOWN unsupported —
+        // it must never be returned as the action and never expose a suggestion.
+        val asi = AsiCoordinator()
+        val inputs = RuntimeAdaptationBridge.Inputs().apply {
+            measuredFps = 30
+            measuredAtMs = 100_000L
+            windowMs = 2_500L
+            targetFps = 60
+            configKey = "1920x1080@60"
+            encoderGeneration = 7L
+            thermalStatus = 0
+            thermalStatusAtMs = 100_000L
+            cpuPercent = 10.0
+            cpuAtMs = 100_000L
+            memoryLow = false
+            memoryAtMs = 100_000L
+            groupCount = 1
+            destinationCount = 1
+            freshHealthyCount = 1
+            configuredPixelsPerSecond = 124_416_000L
+            freshMeasuredPixelsPerSecond = 62_208_000L
+            multistreamHasEvidence = true
+            multistreamMeasuredAtMs = 100_000L
+            batteryPercent = 80
+            batteryAtMs = 100_000L
+            powerSaveMode = false
+        }
+        val decision = asi.runtimeAdaptation(100_000L, inputs)
+        assertNotEquals(RuntimeAdaptationCoordinator.Action.RESOLUTION_STEP_DOWN, decision.action)
+        assertNull(decision.resolutionSuggested)
+        assertNotEquals(RuntimeAdaptationCoordinator.Action.RESOLUTION_STEP_DOWN, decision.action)
+    }
 }

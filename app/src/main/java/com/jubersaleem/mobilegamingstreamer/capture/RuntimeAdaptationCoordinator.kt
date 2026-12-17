@@ -30,6 +30,12 @@ internal class RuntimeAdaptationCoordinator(
     private val cooldownMs: Long = 30_000L,
     private val minObservationMs: Long = 20_000L
 ) {
+    /**
+     * RESOLUTION_STEP_DOWN is intentionally never selected: resolution reconfiguration has no
+     * device-verified actuation path in the shared encoder or the dual transaction path. The
+     * coordinator honestly defers and never returns it; FPS_STEP_DOWN remains the only live
+     * quality actuator (same-resolution FPS rung, else next-lower-quality rung at 30 fps).
+     */
     enum class Action { EMERGENCY, RESOLUTION_STEP_DOWN, FPS_STEP_DOWN, OPTIONAL_WORK_OFF, PREVIEW_LIMIT, HOLD, RECOVER }
 
     /** Honest advisory FPS for FPS_STEP_DOWN — derived from the streaming target and
@@ -169,7 +175,7 @@ internal class RuntimeAdaptationCoordinator(
                             restoreEligible: Boolean,
                             batteryOptionalWorkReduction: Boolean): String = when (action) {
         Action.EMERGENCY -> "EMERGENCY: critical thermal/memory/CPU pressure — optional work stopped; stream stays stable"
-        Action.RESOLUTION_STEP_DOWN -> "resolution/bitrate step down required by sustained device pressure"
+        Action.RESOLUTION_STEP_DOWN -> "resolution step down is not implemented or device-verified; never selected; FPS step-down is the only live actuator"
         Action.FPS_STEP_DOWN -> "sustained encoder pressure (${snapshot.streaming.detail}) — recommend FPS step down"
         Action.OPTIONAL_WORK_OFF -> if (batteryOptionalWorkReduction && !thermal.needsAdaptation && !memory.active && !cpuGpu.needsAdaptation) "low battery / power-save mode — optional work limited" else "thermal/memory/CPU pressure (${memory.message}; ${thermal.message}; ${cpuGpu.message}) — optional work limited"
         Action.PREVIEW_LIMIT -> "preview limited (${snapshot.preview.previewFps} FPS cap) — preview/background work reduced"
