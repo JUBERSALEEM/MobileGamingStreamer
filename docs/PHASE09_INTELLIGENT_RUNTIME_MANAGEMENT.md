@@ -1,6 +1,6 @@
 # Phase 09 — Intelligent Runtime Management (unified evidence, adaptation, arbitration, transactional recovery)
 
-**Status: JVM-implemented + JVM-verified (940/0/121); Android NOT compiled.** This document records
+**Status: JVM-implemented + JVM-verified (956/0/122); Android NOT compiled.** This document records
 the honest split, not a proof:
 
 - implemented = the pure-Kotlin design + pure-component production wiring (heartbeat/dual-engine call sites, class-level)
@@ -115,13 +115,30 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 - rollback is never a commit; the caller must re-apply last-known-good via the existing transaction
   path after a rollback.
 
+## Final-completion additions (mission Phases 01–09)
+
+The mission targeted the following gaps; the current state is:
+
+| Gap | Resolution |
+|---|---|
+| 01 Classic async transaction lifecycle | GATE lifecycle rebuilt: `begin` arms the machine, `onSubmission` binds the real tx id, `onTerminal` is the only async terminal path (foreign/stale/older-generation events ignored, exactly-once); session retirement via `cancelInFlight`; never applied/committed from submission alone |
+| 02 Gate terminal handling | Sync terminal advances before any applied claim; async terminal only after matching real tx id; COMMITTED_DOWNSTREAM_VERIFIED→success, ROLLED_BACK_VERIFIED→verified rollback, ROLLBACK_UNVERIFIED→explicit failure, timeout/cancel/owner-gen change→explicit terminal; at most one terminal per tx; reset never erases a live transaction |
+| 03 Dual-output gate unification | Gate created per engine session; leader-only FPS step-down; pending recovery/uncertain rollback block the step; the step is fenced to session/group/encoder generation/config key/tx id; terminal events forwarded from the engine's verification sweeps; no second loop |
+| 04 Truthful outcome reporting | Bounded ledger (16 entries) of real production tx records: STARTED/APPLIED/COMMITTED_DOWNSTREAM_VERIFIED/ROLLED_BACK_VERIFIED/ROLLBACK_UNVERIFIED/REJECTED/FAILED/CANCELLED — submitted vs applied distinguished; local codec/destination-lineage vs receiver playback verification kept distinct; receiver-verified never claimable; rate-limited diagnostic logging |
+| 05 Resolution step-down | NOT implemented — honestly deferred and never returned: the shared root encoder cannot reconfigure resolution mid-stream (rejection is wired), no device-verified step-down capability exists, and a resolution suggestion is never fabricated. See `RuntimeAdaptationCoordinator` (`resolutionSuggested = null`; never selected) |
+| 06 Network/battery re-audit | Unchanged paths: per-destination ABR + SharedNetworkHealth (no second controller); fresh low battery/power-save → OPTIONAL_WORK_OFF only; stale/missing battery never healthy; stale CPU/memory/thermal/encoder/network/audio/multistream never qualify; session transitions invalidate prior adaptation and gate state |
+| 07 Production integration tests | `QualityStepGateLifecycleTest` (16 tests, 122 classes) + the 15 Phase 09 production-integration tests cover classic/dual gate lifecycle, tx terminal delivery, fencing, lifecycle, resolution-unsupported |
+| 08 Performance / safety | One gate per session; no per-frame work; no unbounded history; no new loops; direct GPU texture path and Phase 02/08 ordering/reservations preserved |
+| 09 Verification + docs | JVM harness: 956 passed, 0 failed, 122 classes; Android NOT compiled; no receiver/physical-device verification |
+| 10 Commit/push discipline | No history rewrites; no APK claim; untracked files preserved |
+
 ## Honest status split (evidence — what is claimed, and what is NOT)
 
 | Claim | Status |
 |---|---|
 | Unified runtime evidence / SmartAutoLoop / bridge / policies | IMPLEMENTED, JVM-verified |
 | FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified, NOT compiled on Android |
-| Quality-step gate + transactional recovery (WARN + rollback + verification discipline) | IMPLEMENTED + JVM-verified, source-wired, NOT on device |
+| Quality-step gate + transactional recovery (WARN + rollback + verification discipline; async terminal lifecycle; bounded outcome ledger; fencing) | IMPLEMENTED + JVM-verified, source-wired, NOT on device |
 | Network evidence (honest, read-only from existing ABR; no second controller) | IMPLEMENTED + JVM-verified, NOT on device |
 | Battery / power-save → optional-work reduction (bounded, never quality reduction alone) | IMPLEMENTED + JVM-verified, NOT on device |
 | Multistream per-group health (FPS vs target, backpressure never healthy, identity fencing) | IMPLEMENTED + JVM-verified, NOT on device |
@@ -133,7 +150,7 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 
 ## Verified (JVM harness + benchmark)
 
-- 940 tests pass in the JVM harness (0 failures, 121 test classes). Phase 09 coverage:
+- 956 tests pass in the JVM harness (0 failures, 122 test classes). Phase 09 coverage:
   evidence (20+), multistream health / identity / backpressure (~20), thermal (8), memory (7),
   CPU/GPU (10), arbitration (12+), bridge (5), transactional recovery (12), quality-step gate (12),
   network + battery honesty (9), FPS-step-down candidate ladder (7), SmartAutoLoop cadence/depth/
@@ -169,10 +186,23 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
   read-only reflection (never fabricated throughput, never healthy when stale). NOT on device.
 - Transactional recovery — the state machine and the fence discipline are implemented and unit-tested,
   but no live codec switch has ever been exercised through this path.
-- Quality-step gate (classic heartbeat) — submits ONE candidate at a time — Started only on a
-  validated, session-fenced candidate; a synchronously-rejected record resets honestly; commit only
-  after COMMITTED_DOWNSTREAM_VERIFIED; rollback after verified/unverified rollback; never claims a
-  commit that was not verified.
+- Quality-step gate (classic heartbeat + dual-engine sweeps) — one in flight per session, armed only
+  for a validated session-fenced candidate; the gate binds the real engine transaction id and never
+  claims applied from submission alone; sync terminal records advanced immediately, async terminal
+  records only after a matching real tx id (foreign/stale/older-generation events never consumed);
+  session retirement resolves the gate via cancelInFlight; commit only after
+  COMMITTED_DOWNSTREAM_VERIFIED; unverified rollback recorded as an explicit failure, never a success.
+  Classic path: the shared root encoder cannot switch profiles mid-stream, so most submissions end in
+  an honest, explicit failure/cancel (REJECTED_UNSUPPORTED/SUPERSEDED/ABORTED_PREPARE_FAILED/
+  ROLLBACK_UNVERIFIED) — never a claimed applied step. Dual path: real transaction; downstream
+  verification governed by the engine sweep; terminal outcomes forwarded to the gate exactly once.
+- Resolution step-down — NOT IMPLEMENTED (Phase 05, honestly deferred): no device-verified resolution
+  reconfiguration capability exists in the current paths (Shared RootEncoder cannot change resolution
+  mid-stream; direct dual engine can switch codec but is fenced by plan-level constraints); the
+  coordinator never selects RESOLUTION_STEP_DOWN and never exposes a resolution suggestion. A FPS
+  step-down through the gate is the only live actuator, bounded to same-resolution/next-lower-rung
+  derivation. The honest fix requires a new device-verified resolution actuation capability, which
+  has not been implemented and is not claimed.
 
 ## Files
 
