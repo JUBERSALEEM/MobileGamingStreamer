@@ -1,34 +1,62 @@
 # Phase 10 — Android Integration, Benchmarking and Real-Device Validation
 
-**Date: 2026-12-17 · Branch: `arena/5d8f3871-mobilegamingstreamer` · HEAD at audit: 277e6ec**
+**Current release candidate:** branch `arena/5d8f3871-mobilegamingstreamer`, tested source SHA
+`05a451c2ecd44d136e2c502277ff5e9be1b129c2`, version `0.5.80` / versionCode `91`. The hosted
+`Android CI and APK Release` run **#900 / 50065349941** has a successful `release-build` job
+(154346521626): the full configured Android unit-test step and executed-test gates passed, Android
+lint passed, `assembleRelease` produced an APK, and signing/package attestations passed. The API 34 emulator install-and-launch job (154356990010) **timed out at its 40-minute job limit**;
+run #900's overall conclusion is `cancelled`. Emulator annotations show APK identity/install OK and
+a launch intent sent, but screenshot capture failed and no process-alive/script-complete evidence was
+recorded. The emulator launch gate is therefore **NOT VERIFIED**.
 
-This document records Phase 10 honestly. What is recorded as verified is only what this sandbox
-actually shows: pure-Kotlin JVM tests and source-level static audits. Every "Android" claim is
-split into: **source implemented / JVM verified / Android compiled / Android integration verified /
-Benchmark measured / Receiver verified / Physical-device proven** — never presented across buckets.
+Verified package evidence from the release-build annotations:
+
+- APK filename: `MobileGamingStreamer-0.5.80-release.apk`; package
+  `com.jubersaleem.mobilegamingstreamer`; versionCode `91`; min/target SDK `29` / `36`.
+- APK SHA-256: `9b7e2d371e01dbe2d39025771f2d7d67d2b39cf0d57fde4f9adcee7ed0523ef7`.
+- Signer certificate SHA-256: `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
+- `apksigner`, `zipalign`, native-page inspection, and packaging byte-equality checks passed. One
+  packaging warning remains: the busiest DEX contains 65,524 method references (near the 65,536
+  per-DEX limit); five DEX files contain 275,133 methods / 44,853 classes in total.
+- Direct APK artifact: `MobileGamingStreamer-Arena-release.apk` (GitHub artifact archive: 22,713,324
+  bytes; this is the artifact archive size, not the APK's uncompressed file size). Support bundle:
+  `MobileGamingStreamer-Arena-release-bundle`. Both are available from the run page below.
+- Run URL: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50065349941
+- The workflow reported **no existing release `v0.5.80`; nothing was attached**. No release/tag was
+  published by this verification. The optional workspace-copy step did not create a local APK; use
+  the direct Actions artifact for download.
+
+The preceding run **#899 / 50063790094** failed in unit tests because `DarkClayDefaultTest` still
+expected the pre-refinement `.40f` light-card mix. Commit `05a451c` updates the test to the current
+`.20f` card and `.12f` control mixes, retaining the `.14f` action assertion; the full hosted unit-test
+step now passes. No version bump was made.
+
+No physical S25 Ultra, BGMI session, sustained-stream test, or receiver-side evidence is available.
+Smart Auto's actual choice remains to be observed and recorded on the device; 1440p60 and two
+outputs are test targets, never settings to force. The pure-Kotlin JVM harness and JVM benchmark are
+separate evidence and do not substitute for Android/physical/receiver tests.
+
+> **Historical audit below:** the detailed source-level Phase 10 review was originally captured at
+> HEAD `277e6ec`. Its statements that no hosted Android build or APK had been produced are
+> superseded by the candidate run above. The local sandbox still lacks Gradle/Android SDK; hosted CI
+> supplied the Android build. Source inspection still does not prove capture, encoding, streaming,
+> receiver quality, or physical-device behavior.
 
 ---
 
 ## 10.1 — Android compilation / packaging
 
-**Status: BLOCKED in this sandbox. NOT verified.** Do not treat JVM-verified source as
-Android-compiled.
+**Current status:** hosted Android release compilation/assembly, unit tests, lint, signer verification,
+and package attestation **passed** for SHA `05a451c2ecd44d136e2c502277ff5e9be1b129c2` in run
+50065349941. The API 34 emulator install/launch job timed out after 40 minutes; `adb install` and
+package identity passed, but screenshot capture failed and no process-alive confirmation was emitted.
+Physical-device and receiver status remain **NOT VERIFIED**.
 
-Exact blockers (all confirmed this session):
-- No Android SDK in the sandbox (`ANDROID_HOME` unset; no `/opt/android-sdk`; no `sdkmanager`).
-- No Gradle wrapper in the repository (`gradle/wrapper/` absent, no `gradlew`, no `local.properties`).
-  The only available "JDK" is the `jdk4py` JRE (no `javac`, no `gradle`).
-- Maven repositories (google(), mavenCentral(), jitpack.io) are unreachable — outbound access is
-  restricted to github.com / codeload.github.com / api.github.com / registry.npmjs.org / pypi.org /
-  files.pythonhosted.org. The project needs AGP 8.13.2, Kotlin 2.2.20, Compose BOM 2025.10.01,
-  `androidx.*`, robolectric 4.17, roborazzi 1.79.0 — all from Maven repos.
-- Hosted CI is explicitly excluded by mission rules (no hosted CI), so the CI workflow
-  (`.github/workflows/android-build.yml`) was not used to compile or package.
-
-What this is **not**: a JVM verification of the production sources. The JVM harness compiles the
-pure-Kotlin capture components (`x` sources) with kotlinc 2.x against harness stubs, not against
-Android SDK classes. The 857 app Kotlin files and the rootencoder libraries were NOT compiled
-here.
+**Local limitation:** this checkout has no Gradle wrapper or Android SDK; Maven repositories are not
+reachable from this sandbox. Local Gradle reproduction is unavailable, so the hosted run is the
+Android build evidence. The 974-test / 123-class JVM harness is a separate pure-Kotlin check and is
+not the Android compile. The current hosted unit-test gate passed; its exact case count is not
+recorded here because the run's JUnit logs were not available from the sandbox API.
 
 What is real and checkable from source:
 - `app/build.gradle.kts`: AGP 8.13.2 / Kotlin 2.2.20 / Compose / Robolectric unit tests / Roborazzi
@@ -39,15 +67,12 @@ What is real and checkable from source:
 - `app/src/main/AndroidManifest.xml`, `app/src/main/java/...` — 195 capture-domain Kotlin files,
   complex multi-module wiring.
 
-**Required to unblock:** an environment with JDK 17, Android SDK (compileSdk 36), Gradle 8.13+,
-and network access to the Maven repositories — or a repository that ships a Gradle wrapper. The
-exact command is: `./gradlew :app:assembleDebug` (or `:app:assembleRelease`). Once it succeeds, record
-the artifact path, the `assemble*[a-z]` task output, and the APK's `versionCode`/`versionName`.
-Until then: **Android compiled = NOT VERIFIED.**
+The release APK artifact and support bundle are in the run above. Confirm the exact source SHA,
+APK filename, SHA-256, and signer fingerprint against the verification annotations before installing.
 
 ## 10.2 — End-to-end capture → output integration
 
-Audit of the capture→output chain. **Source-level; NOT Android-compiled; NOT receiver-verified.**
+Audit of the capture→output chain. **Source-level review; the current candidate's release build compiled and packaged at SHA `05a451c2ecd44d136e2c502277ff5e9be1b129c2`; no physical-device or receiver validation is established.**
 
 - **Screen capture**: `ScreenCaptureService` (diagnostic) and `RtmpBroadcastService` (broadcast)
   use `MediaProjection`; the classic path builds a `ScreenSource`/`SceneSource` (rootencoder) and
@@ -95,7 +120,7 @@ an Android-only stack; the JVM harness tests do not exercise EGL/MediaCodec/Tran
 
 ## 10.3 — Audio + A/V integration
 
-**Source-level; NOT Android-compiled; NOT receiver-verified.**
+**Source-level review; hosted Android compilation passed for the current candidate; no physical-device or receiver validation is established.**
 
 - **Capture → PCM**: classic path uses microphone audio via rootencoder (`AudioEncoder`,
   `MicrophoneManager`) with `ProcessedMixAudioSource`/`GameStreamAudioEffect` (voice noise
@@ -131,7 +156,7 @@ an Android-only stack; the JVM harness tests do not exercise EGL/MediaCodec/Tran
 
 ## 10.4 — Multistream verification
 
-**Source-level; NOT Android-compiled; NOT receiver-verified.**
+**Source-level review; hosted Android compilation passed for the current candidate; no physical-device or receiver validation is established.**
 
 - **1 destination** (classic + dual): primary = one RTMP stream on the shared encoder; the dual
   engine handles a single-group pipeline exactly.
@@ -164,7 +189,7 @@ an Android-only stack; the JVM harness tests do not exercise EGL/MediaCodec/Tran
 
 ## 10.5 — Runtime adaptation/thermal lifecycle
 
-**Status: IMPLEMENTED + JVM-verified. Source-wired (classic + dual); NOT compiled; NOT on device.**
+**Status: IMPLEMENTED + JVM-verified; hosted Android release compilation passed for the candidate SHA; not exercised on a physical device.**
 
 - **Evidence → Smart Auto → decision → QualityStepGate → MediaGraphTransaction → downstream
   verification → outcome**:
@@ -199,7 +224,7 @@ an Android-only stack; the JVM harness tests do not exercise EGL/MediaCodec/Tran
 
 ## 10.6 — Resize/orientation/lifecycle
 
-**Source-level; NOT Android-compiled; NOT device-verified.**
+**Source-level review; current candidate Android compilation passed; resize/orientation behavior is not device-verified.**
 
 - **Portrait ↔ landscape**: dual engine `applyPendingCaptureSize()` (VirtualDisplay `setSurface(null)` →
   `replaceCaptureSurface` → `capture.resize` → `setSurface`); classic path `onDisplaySizeChanged`;
@@ -244,8 +269,8 @@ JVM microbenchmark (`tools/phase09-benchmark/run-benchmark.py`), run this sessio
 
 | Metric | Measured (JVM) |
 |---|---|
-| evidence-snapshot | ~14 µs/op (2000 iters; checksum 6000) |
-| coordinator-evaluate | ~22 µs/op (2000 iters; checksum 10000) |
+| evidence-snapshot | 16,733 ns/op (2,000 iterations) |
+| coordinator-evaluate | 22,457 ns/op (2,000 iterations) |
 | critical-thermal EMERGENCY | 500 / 500 |
 | session-fence HOLD | action=HOLD, restoreEligible=false, sessionStale=true |
 
@@ -266,9 +291,10 @@ baseline recorded — none of which exists in this sandbox.
 
 - Target device: Samsung Galaxy S25 Ultra (primary) — no access here.
 - Game: BGMI (Battlegrounds Mobile India / Mobile Legends-style 1440p) — no access here.
-- Required: ≥60 minutes sustained landscape 1440p60; two destinations when qualified;
-  first-frame/start stability; thermal; battery; memory; drops; reconnects;
-  quality adaptations; transactions; receiver recordings.
+- Required: at least 60 minutes on the longest safe configuration actually selected by Smart Auto;
+  first-frame/start stability; thermal; battery; memory; drops; reconnects; quality adaptations;
+  transactions; and receiver recordings. **1440p60 and two destinations are targets only** if Smart
+  Auto and the device accept them; never force either setting to reach a checklist target.
 
 What this sandbox can honestly ship:
 
@@ -282,9 +308,10 @@ Procedure (device-capable environment):
 ./gradlew :app:assembleDebug
 # 2. Install and launch on the S25 Ultra (USB/ADB, adb install)
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-# 3. Launch BGMI in landscape at native resolution; do NOT change settings
-# 4. Start streaming to two RTMP destinations (one 1080p60, one 1080p30)
-# 5. Record first-frame time, warm-up, sustained minutes, receiver recordings (kept)
+# 3. Launch BGMI in landscape. Select Smart Auto and record its actual choice/reason.
+# 4. Start with one test RTMP receiver at the profile Smart Auto selected; verify receiver output.
+# 5. Add a second receiver only if the app/device accepts it; do not force 1440p60 or dual output.
+# 6. Record first-frame time, warm-up, actual selected/output profile, soak duration and raw receiver recordings.
 # 6. Soak ≥60 minutes; log thermal, battery, memory, fps, drops, reconnects,
 #    quality-step outcomes, rollbacks at 60 s intervals
 # 7. Receiver recordings: store raw FLV for A/V sync + continuity claims
@@ -308,38 +335,48 @@ on the device**, not a pass.
 | No cross-destination corruption | ✅ source | per-destination queues, isolation, and identity fencing (`DestinationDeliveryIsolation`, `SharedCodecSocketLineage`) |
 | No false downstream/receiver claim | ✅ JVM + source | `QualityStepGate` docs + `OutcomeRecord.receiverVerified=false` invariant; receiver never claimable; `TransactionalQualityRecovery` + `MediaGraphTransaction` keep receiver playback honestly unverified |
 
-**Regression status: GREEN (source + JVM harness). NOT Android-compiled; NOT on device.**
+**Regression status:** source and JVM harness are green; hosted Android release compilation/package passed for the current candidate. No physical-device test has been run.
 
-## 10.10 — Full verification matrix
+## 10.10 — Full verification matrix (current candidate evidence)
+
+The release build compiled and packaged the app/dependency graph at SHA
+`05a451c2ecd44d136e2c502277ff5e9be1b129c2` (run #900). This proves compilation, not runtime
+streaming. The emulator install/launch job timed out and the overall run was cancelled. It emitted
+successful package identity/install notices, but launch-process and screenshot evidence did not
+complete. Emulator verification is separate from physical-device or receiver proof.
 
 | Phase | Source implemented | JVM verified | Android compiled | Android integration verified | Benchmark measured | Receiver verified | Physical-device proven |
 |---|---|---|---|---|---|---|---|
-| 01 Capture ownership/consent | ✅ | ✅ | ❌ NOT VERIFIED | ❌ NOT VERIFIED | — | ❌ | ❌ |
-| 02 GPU texture / EGL / encoder | ✅ | ✅ (JVM pieces) | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 03 RTMP transports | ✅ | ✅ (JVM pieces) | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 04 Dual-output architecture | ✅ | ✅ (JVM pieces) | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 05 Multistream / reservations | ✅ | ✅ | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 06 Thermal adaptation | ✅ | ✅ | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 07 Runtime adaptation + recovery | ✅ | ✅ | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 08 Capture lifecycle / resize | ✅ | ✅ (JVM pieces) | ❌ NOT VERIFIED | ❌ | — | ❌ | ❌ |
-| 09 Unified evidence + transactions | ✅ | ✅ 974/0/123 | ❌ NOT VERIFIED | ❌ | ✅ JVM micro (14 µs / 22 µs / 500 emergency) | ❌ | ❌ |
-| 10 Android integration (this mission) | ✅-source | ✅ (JVM) | ❌ NOT VERIFIED | ❌ | ❌ | ❌ | ❌ |
+| 01 Capture ownership/consent | ✅ | ✅ | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 02 GPU texture / EGL / encoder | ✅ | ✅ (JVM pieces) | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 03 RTMP transports | ✅ | ✅ (JVM pieces) | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 04 Dual-output architecture | ✅ | ✅ (JVM pieces) | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 05 Multistream / reservations | ✅ | ✅ | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 06 Thermal adaptation | ✅ | ✅ | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 07 Runtime adaptation + recovery | ✅ | ✅ | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 08 Capture lifecycle / resize | ✅ | ✅ (JVM pieces) | ✅ release build #900 | ❌ runtime not verified | — | ❌ | ❌ |
+| 09 Unified evidence + transactions | ✅ | ✅ 974/0/123 | ✅ release build #900 | ❌ runtime not verified | ✅ JVM only (16,733 / 22,457 ns/op; emergency 500/500) | ❌ | ❌ |
+| 10 Android integration | ✅ source | ✅ JVM | ✅ release build + packaging attestation | ❌ API 34 job timed out (40-minute limit); install/identity OK, launch process and screenshot unconfirmed | — | ❌ | ❌ |
 
-**Result: Phase 10 can be marked Done only at the JVM-source level. Android compile/integration/
-benchmark/receiver/device claims are NOT VERIFIED.**
+**Current result:** Android compilation, unit-test gate, lint, APK packaging, signing, and package
+attestation passed for the exact candidate SHA. The API 34 emulator job exceeded its 40-minute limit;
+run #900 concluded `cancelled`. The device accepted the APK and launch intent was sent, but no
+process-alive result or screenshot was recorded. Physical S25 Ultra, BGMI, sustained-stream, Smart
+Auto selection, receiver, thermal, battery, and device-performance checks remain **NOT VERIFIED**.
+
 
 ---
 
-## Remaining blockers
+## Remaining verification gates
 
-| # | Component | Severity | Evidence | Action |
-|---|---|---|---|---|
-| 1 | Android build/APK | Critical (Phase 10.1) | no gradlew / SDK / Maven access | build in Android Studio or CI with SDK; then record artifact |
-| 2 | Physically-device validation | Critical (Phase 10.8) | no device access | run BGMI soak + recordings on S25 Ultra (procedure in 10.8) |
-| 3 | Device receiver evidence | High (Phase 10.3/10.4) | no receiver recordings exist | store raw FLV from receiver; verify A/V sync and continuity |
-| 4 | Device benchmarks | High (Phase 10.7) | unavailable | run benchmark matrix in device-capable env |
-| 5 | Device resize/orientation soak | Medium (Phase 10.6) | no device | run portrait↔landscape flip soak |
-| 6 | Device multistream soak | Medium (Phase 10.4) | no device | run 2-destination soak with one failing dest + reconnect |
+| # | Gate | Status | Required next evidence |
+|---|---|---|---|
+| 1 | API 34 emulator install/launch | **NOT VERIFIED:** job `154356990010` timed out after 40 minutes; install/identity notices passed, screenshot capture failed, and process-alive/script-complete evidence is absent. | Fix bounded adb handling in `scripts/emulator_install_verify.sh`, then rerun the same release candidate without changing its version. |
+| 2 | S25 Ultra / BGMI behavior | NOT VERIFIED | Install the exact artifact and follow the Smart Auto-first checklist; capture actual selected/output settings and device measurements. |
+| 3 | Receiver playback / audio / continuity | NOT VERIFIED | Use test receivers and retain raw receiver recordings and logs for each destination. |
+| 4 | 60-minute soak, thermal, battery, network and performance | NOT VERIFIED | Measure on the S25 Ultra at the longest safe configuration Smart Auto actually selects. |
+| 5 | Orientation, reconnect, destination-failure isolation | NOT VERIFIED | Exercise on device with receiver-side evidence; do not infer from unit/emulator tests. |
 
-Each of these carries the user-side requirement to supply a device/host with Android toolchain
-and physical device access — no local fix is honestly available in this sandbox.
+The Android build/packaging gate is **closed for candidate SHA `05a451c`** by run #900; local
+reproduction still needs Gradle/Android SDK access. The remaining device and receiver gates require
+hardware and test endpoints that are not available in this workspace.

@@ -1,8 +1,16 @@
-# Master Completion Audit
+# Master Completion Audit (historical snapshot)
 
-Branch: `arena/42b54d32-mobilegamingstreamer` (protected `arena/6bf9f13d-mobilegamingstreamer` untouched).
-Scope: source audit against the master completion directive, plus the real-time
-delivery and capture-ownership corrections made in this pass.
+> **Historical record:** this audit was performed on an earlier branch at
+> starting HEAD `43cd011`. Its baseline, gaps, and verdict are not current
+> release status. See the current-candidate evidence in
+> [`PHASE10_ANDROID_INTEGRATION.md`](PHASE10_ANDROID_INTEGRATION.md) and the
+> **Current release verification** addendum in
+> [`PHASE_COMPLETION_LEDGER.md`](PHASE_COMPLETION_LEDGER.md). Historical notes
+> below are retained for provenance and must not be read as current claims.
+
+Historical branch: `arena/42b54d32-mobilegamingstreamer` (protected `arena/6bf9f13d-mobilegamingstreamer` untouched).
+Scope at that time: source audit against the master completion directive, plus the real-time
+delivery and capture-ownership corrections made in that pass.
 
 ## 0. Baseline (verified at the start of this pass)
 

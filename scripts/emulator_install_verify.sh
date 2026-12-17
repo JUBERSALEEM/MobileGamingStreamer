@@ -16,8 +16,36 @@
 # Expects the direct APK artifact downloaded to ./apk/ and an already-booted
 # emulator reachable via adb. Must stay POSIX-sh (dash) clean: validate with
 # `sh -n scripts/emulator_install_verify.sh`.
+# Bound adb client calls: an unresponsive emulator must fail with a useful
+# annotation instead of consuming the workflow's full 40-minute timeout.
+ADB_TIMEOUT_BIN="$(command -v timeout || true)"
+if [ -z "$ADB_TIMEOUT_BIN" ]; then
+  echo "::error::VERIFY phase=adb-timeout-guard result=FAILED detail=coreutils-timeout-missing"
+  exit 1
+fi
+adb_limited() {
+  seconds="$1"
+  shift
+  "$ADB_TIMEOUT_BIN" --signal=TERM --kill-after=5s "${seconds}s" adb "$@"
+}
+capture_screenshot() {
+  phase="$1"
+  path="$2"
+  capture_rc=0
+  adb_limited 30 exec-out screencap -p >"$path" 2>"$path.stderr" || capture_rc=$?
+  bytes="$(stat -c%s "$path" 2>/dev/null || echo 0)"
+  if [ "$capture_rc" -eq 0 ] && [ "$bytes" -gt 0 ]; then
+    echo "::notice::VERIFY phase=$phase result=OK bytes=$bytes"
+  else
+    detail="$(tr '\n' '|' <"$path.stderr" 2>/dev/null | cut -c1-300)"
+    [ -n "$detail" ] || detail="empty-screenshot-or-adb-timeout"
+    echo "::warning::VERIFY phase=$phase result=UNAVAILABLE adb_exit=$capture_rc detail=$detail"
+    rm -f "$path"
+  fi
+  rm -f "$path.stderr"
+}
 
-echo "::notice::VERIFY phase=script-start result=OK shell=$0"
+echo "::notice::VERIFY phase=script-start result=OK shell=$0 adb-timeout=enabled"
 ls -la apk/ || echo "::error::VERIFY phase=list-apk-dir result=FAILED"
 APK="$(find apk -name '*.apk' 2>/dev/null | head -n 1)"
 if [ -z "$APK" ] || [ ! -f "$APK" ]; then
@@ -46,45 +74,76 @@ else
   echo "$BADGING" | head -n 1 | cut -c1-250 | sed 's/^/::notice::VERIFY phase=badging /'
   echo "::notice::VERIFY phase=identity result=OK package=$PACKAGE"
 fi
-INSTALL_OUT="$(adb install -r "$APK" 2>&1)"
+INSTALL_OUT="$(adb_limited 180 install -r "$APK" 2>&1)"
+INSTALL_RC=$?
 echo "$INSTALL_OUT"
-if echo "$INSTALL_OUT" | grep -q '^Success'; then
+if [ "$INSTALL_RC" -eq 0 ] && echo "$INSTALL_OUT" | grep -q '^Success'; then
   echo "::notice::VERIFY phase=install result=OK package=$PACKAGE"
 else
-  echo "::error::VERIFY phase=install result=FAILED package=$PACKAGE detail=$(echo "$INSTALL_OUT" | tr '\n' '|' | cut -c1-1200)"
+  echo "::error::VERIFY phase=install result=FAILED adb_exit=$INSTALL_RC package=$PACKAGE detail=$(echo "$INSTALL_OUT" | tr '\n' '|' | cut -c1-1200)"
   exit 1
 fi
-adb shell pm dump "$PACKAGE" 2>/dev/null | grep -m2 -E 'versionName|codePath' | tr '\n' '|' | cut -c1-300 | sed 's/^/::notice::VERIFY phase=dumpsys /' || true
-MONKEY_OUT="$(adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 2>&1)"
+DUMPSYS_OUT="$(adb_limited 30 shell pm dump "$PACKAGE" 2>/dev/null)"
+DUMPSYS_RC=$?
+if [ "$DUMPSYS_RC" -eq 0 ]; then
+  DUMPSYS_SHORT="$(printf '%s\n' "$DUMPSYS_OUT" | grep -E 'versionName|codePath' | head -n 2 | tr '\n' '|' | cut -c1-300)"
+  [ -n "$DUMPSYS_SHORT" ] && echo "::notice::VERIFY phase=dumpsys $DUMPSYS_SHORT" || echo "::warning::VERIFY phase=dumpsys result=NO_IDENTITY_LINES"
+else
+  echo "::warning::VERIFY phase=dumpsys result=UNAVAILABLE adb_exit=$DUMPSYS_RC"
+fi
+MONKEY_OUT="$(adb_limited 30 shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 2>&1)"
+MONKEY_RC=$?
 echo "$MONKEY_OUT"
-echo "::notice::VERIFY phase=launch-intent result=SENT detail=$(echo "$MONKEY_OUT" | tr '\n' '|' | cut -c1-300)"
+if [ "$MONKEY_RC" -eq 0 ]; then
+  echo "::notice::VERIFY phase=launch-intent result=SENT detail=$(echo "$MONKEY_OUT" | tr '\n' '|' | cut -c1-300)"
+else
+  echo "::error::VERIFY phase=launch-intent result=FAILED adb_exit=$MONKEY_RC detail=$(echo "$MONKEY_OUT" | tr '\n' '|' | cut -c1-500)"
+  exit 1
+fi
 sleep 5
 mkdir -p emulator-shots
-adb exec-out screencap -p > emulator-shots/launch.png || echo "::error::VERIFY phase=screenshot-launch result=FAILED"
-PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
+capture_screenshot screenshot-launch emulator-shots/launch.png
+PID=""
+PID_RC=1
+for attempt in 1 2 3 4 5; do
+  PID_OUT="$(adb_limited 15 shell pidof "$PACKAGE" 2>/dev/null)"
+  PID_RC=$?
+  PID="$(printf '%s' "$PID_OUT" | tr -d '\r')"
+  if [ "$PID_RC" -eq 0 ] && [ -n "$PID" ]; then break; fi
+  sleep 2
+done
 if [ -z "$PID" ]; then
-  LOGTAIL="$(adb logcat -d 2>/dev/null | grep -i -E 'fatal|exception|AndroidRuntime' | tail -n 12 | tr '\n' '|' | cut -c1-1500)"
-  if [ -z "$LOGTAIL" ]; then LOGTAIL="no-fatal-lines"; fi
-  echo "::error::VERIFY phase=process-alive result=FAILED package=$PACKAGE logcat=$LOGTAIL"
+  LOGTAIL_OUT="$(adb_limited 20 logcat -d 2>/dev/null)"
+  LOGTAIL_RC=$?
+  LOGTAIL="$(printf '%s\n' "$LOGTAIL_OUT" | grep -i -E 'fatal|exception|AndroidRuntime' | tail -n 12 | tr '\n' '|' | cut -c1-1500)"
+  [ -n "$LOGTAIL" ] || LOGTAIL="no-fatal-lines"
+  echo "::error::VERIFY phase=process-alive result=FAILED package=$PACKAGE pidof_exit=$PID_RC logcat_exit=$LOGTAIL_RC logcat=$LOGTAIL"
   exit 1
 fi
 echo "::notice::VERIFY phase=process-alive result=OK package=$PACKAGE pid=$PID"
 sleep 5
-adb exec-out screencap -p > emulator-shots/running.png || echo "::error::VERIFY phase=screenshot-running result=FAILED"
-PID2="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
-if [ -n "$PID2" ]; then
+capture_screenshot screenshot-running emulator-shots/running.png
+PID2_OUT="$(adb_limited 15 shell pidof "$PACKAGE" 2>/dev/null)"
+PID2_RC=$?
+PID2="$(printf '%s' "$PID2_OUT" | tr -d '\r')"
+if [ "$PID2_RC" -eq 0 ] && [ -n "$PID2" ]; then
   echo "::notice::VERIFY phase=still-alive-after-10s result=OK pid=$PID2"
 else
-  echo "::error::VERIFY phase=still-alive-after-10s result=FAILED"
+  echo "::error::VERIFY phase=still-alive-after-10s result=FAILED adb_exit=$PID2_RC"
   exit 1
 fi
 # Capture the real Stream page of the installed candidate, not a Compose fixture.
 # Fresh CI AVD has no user account or stream credentials. This does not assert
 # live streaming or reference-image similarity.
-if adb shell am start -n "$PACKAGE/com.jubersaleem.mobilegamingstreamer.MainActivity" \
-    --es com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE STREAM >/dev/null 2>&1; then
+STREAM_PAGE_OUT="$(adb_limited 30 shell am start -n "$PACKAGE/com.jubersaleem.mobilegamingstreamer.MainActivity" \
+    --es com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE STREAM 2>&1)"
+STREAM_PAGE_RC=$?
+if [ "$STREAM_PAGE_RC" -eq 0 ]; then
+  echo "::notice::VERIFY phase=stream-page-intent result=SENT detail=$(echo "$STREAM_PAGE_OUT" | tr '\n' '|' | cut -c1-300)"
   sleep 3
-  adb exec-out screencap -p > emulator-shots/stream-page.png || echo "::warning::Stream page screenshot unavailable"
+  capture_screenshot screenshot-stream-page emulator-shots/stream-page.png
+else
+  echo "::warning::VERIFY phase=stream-page-intent result=UNAVAILABLE adb_exit=$STREAM_PAGE_RC detail=$(echo "$STREAM_PAGE_OUT" | tr '\n' '|' | cut -c1-300)"
 fi
 {
   echo "## Emulator install verification"

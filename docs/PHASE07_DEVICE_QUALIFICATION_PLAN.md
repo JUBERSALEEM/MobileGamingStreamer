@@ -5,11 +5,11 @@ device was available in this environment, no `adb`/`emulator` session was
 run against a real device, and no numbers below are measured. Every
 device-side pass condition is written as **NOT VERIFIED** until someone
 executes this plan on the listed hardware and reports real measurements.
-Do not read this file as a quality claim: the automated evidence that
-existed here (`659` JVM harness tests across the pipeline, GPU-sync and
-sender-transition harnesses, and the structural wiring scripts) establishes
-that the code **compiles** and passes its **JVM** contracts — it says nothing
-about a real stream on a phone.
+Do not read this file as a quality claim. The current selected pure-Kotlin
+JVM harness reports 974 tests across 123 classes; those sources compile and
+pass the harness contracts, but this is not an Android app/module compile and
+says nothing about a real stream on a phone. Current hosted Android workflow
+results are tracked separately in `docs/PHASE_COMPLETION_LEDGER.md`.
 
 | Device class | Target device (reference) | Role |
 |---|---|---|
@@ -31,15 +31,14 @@ is marked **NOT VERIFIED**. Do not turn "it seemed fine" into a pass.
 3. Confirm the video capture service can start: **NOT VERIFIED** until you
    see a stream start.
 
-**Android toolchain status at this commit:** Android compilation is **blocked
-in this environment** — the checkout has no Gradle wrapper, no `gradle`
-binary, no Android SDK, and no JDK, and the network allowlist does not cover
-the required repositories. Do not read this document (or the JVM harness)
-as a claim that the APK builds. The Android-facing contracts are pinned by
-the JVM harness (`tools/jvm-harness/run-pipeline.py`, 659 tests) and the
-structural wiring scripts; Android-compiling glue (`DualOutputEngine`,
-`OutputPipeline`, `MainActivity`, `RtmpBroadcastService`, the EGL/GL paths)
-is NOT byte-verified here.
+**Local toolchain limitation:** this checkout has no Gradle wrapper, Gradle
+installation, Android SDK, or full JDK 17; required Maven repositories are
+outside the sandbox's local network allowlist. The selected pure-Kotlin JVM
+harness (`tools/jvm-harness/run-pipeline.py`, 974 tests / 123 classes) does not
+compile Android/Compose/EGL glue. Hosted Android workflow results for the exact candidate SHA tested in run #900 are
+recorded in `docs/PHASE_COMPLETION_LEDGER.md` and `docs/PHASE10_ANDROID_INTEGRATION.md`;
+a separate emulator-script hardening change is pending a fresh hosted run. Do not infer
+an APK build from the JVM result. Physical-device and receiver checks remain pending.
 
 ---
 

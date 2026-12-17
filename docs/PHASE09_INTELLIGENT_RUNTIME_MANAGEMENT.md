@@ -1,17 +1,24 @@
 # Phase 09 — Intelligent Runtime Management (unified evidence, adaptation, arbitration, transactional recovery)
 
-**Status: JVM-implemented + JVM-verified (974/0/123); Android NOT compiled.** Phase 09 sync-terminal correction landed;
-this document records
-the honest split, not a proof:
+**Phase 09 status:** JVM-implemented + JVM-verified (974 tests / 123 classes / 0 failures). The current
+candidate's hosted Android release build also passed at source SHA
+`05a451c2ecd44d136e2c502277ff5e9be1b129c2` in run #900: Android unit-test step, test-execution
+gates, lint, `assembleRelease`, signing, and packaging attestation passed. The separate API 34
+emulator job timed out at its 40-minute limit; install/identity notices passed, but process-alive and
+screenshot evidence did not. Overall run #900 concluded cancelled. No physical-device, BGMI,
+receiver, thermal-endurance, or actual Smart Auto selection evidence exists.
+
+This document records the split, not a proof:
 
 - implemented = the pure-Kotlin design + pure-component production wiring (heartbeat/dual-engine call sites, class-level)
 - JVM-verified = the pure components + the exact pure-component integration paths (974 tests, 123 classes, 0 failures)
-- production-integration = wired in source as pure components on the production paths (the classic heartbeat, dual engine); NOT run on any device
-- Android-compiled = NOT verified (no Gradle/SDK in this sandbox; no APK)
-- receiver-verified = NOT verified; physical-device = NOT verified
-what Phase 09 adds on top of the existing Phase 07/08 machinery, what was verified, and what remains
-honestly unverified. All code below is pure Kotlin, session-fenced and bounded — no OS access, no GPU
-telemetry claims, no Bitmap/CPU frame-copy, no parallel engine.
+- production-integration = wired in source as pure components on the production paths (classic heartbeat, dual engine); not exercised in a live session
+- Android-compiled = release APK/dependency graph compiled for the exact candidate SHA in hosted CI; local Gradle/Android SDK are unavailable
+- receiver-verified / physical-device = NOT VERIFIED
+
+Phase 09 adds on top of the existing Phase 07/08 machinery and reports what remains honestly
+unverified. All design evidence below is pure Kotlin, session-fenced and bounded — it makes no OS/GPU
+telemetry or receiver-quality claims and does not add a Bitmap/CPU frame-copy or parallel engine.
 
 ## What was built (new, not duplicating)
 
@@ -130,15 +137,15 @@ The mission targeted the following gaps; the current state is:
 | 06 Network/battery re-audit | Unchanged paths: per-destination ABR + SharedNetworkHealth (no second controller); fresh low battery/power-save → OPTIONAL_WORK_OFF only; stale/missing battery never healthy; stale CPU/memory/thermal/encoder/network/audio/multistream never qualify; session transitions invalidate prior adaptation and gate state |
 | 07 Production integration tests | `QualityStepGateLifecycleTest` (16 tests, 122 classes) + the 15 Phase 09 production-integration tests cover classic/dual gate lifecycle, tx terminal delivery, fencing, lifecycle, resolution-unsupported |
 | 08 Performance / safety | One gate per session; no per-frame work; no unbounded history; no new loops; direct GPU texture path and Phase 02/08 ordering/reservations preserved |
-| 09 Verification + docs | JVM harness: 974 passed, 0 failed, 123 classes (18 new sync-terminal-evidence tests); Android NOT compiled; no receiver/physical-device verification |
-| 10 Commit/push discipline | No history rewrites; no APK claim; untracked files preserved |
+| 09 Verification + docs | JVM harness: 974 passed, 0 failed, 123 classes (18 new sync-terminal-evidence tests); hosted Android release build/test/lint/package passed at SHA `05a451c`; receiver/physical-device verification remains NOT VERIFIED |
+| 10 Commit/push discipline | No history rewrites; tested candidate artifact/evidence are recorded in Phase 10; no release/tag publication or physical-device claim |
 
 ## Honest status split (evidence — what is claimed, and what is NOT)
 
 | Claim | Status |
 |---|---|
 | Unified runtime evidence / SmartAutoLoop / bridge / policies | IMPLEMENTED, JVM-verified |
-| FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified, NOT compiled on Android |
+| FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified; Android source graph compiled in hosted release build #900; NOT device-tested |
 | Quality-step gate + transactional recovery (WARN + rollback + verification discipline; async terminal lifecycle; bounded outcome ledger; fencing) | IMPLEMENTED + JVM-verified, source-wired, NOT on device |
 | Network evidence (honest, read-only from existing ABR; no second controller) | IMPLEMENTED + JVM-verified, NOT on device |
 | Battery / power-save → optional-work reduction (bounded, never quality reduction alone) | IMPLEMENTED + JVM-verified, NOT on device |
@@ -147,7 +154,8 @@ The mission targeted the following gaps; the current state is:
 | Sustained degradation → actuator; session retirement/handover cache clearing | IMPLEMENTED + JVM-verified, NOT on device |
 | Downstream verification before commit; rollback honesty | JVM-verified at machine level; source-wired, NOT on device |
 | GPU-direct GPU texture-to-encoder delivery, audio invariants | PRESERVED (no bypass); JVM-verified tests only; NOT on device |
-| Android build / APK / receiver / thermal / battery / display | NOT VERIFIED anywhere in this sandbox |
+| Android build/APK | VERIFIED for candidate SHA `05a451c` by hosted run #900; exact APK and signer hashes are in `docs/PHASE10_ANDROID_INTEGRATION.md` |
+| Receiver playback, physical-device thermal/battery/display/throughput | NOT VERIFIED; no S25 Ultra session or receiver recording exists |
 
 
 ## Phase 09.1 correction — synchronous transaction-terminal discipline
@@ -189,24 +197,25 @@ What the correction does:
   retire/force (8+), SmartAutoAdvisory clamps (4), the classic+dual decision/actuator pair, and
   15 production-facing integration tests (session handover clears, stale evidence refuses, gate
   terminal-once, rollback, honest network read-only wiring, retirement vs reservation honesty).
-- Phase 09 benchmark (`tools/phase09-benchmark/`): evidence snapshot ~14 µs/op (13.9 µs, 2,000 iters),
-  coordinator evaluate ~18 µs/op (17.9 µs, 2,000 iters), 500/500 critical-thermal EMERGENCY, session-fence
-  HOLD with `restoreEligible=false`. JVM sandbox only; not device evidence.
+- Latest Phase 09 benchmark (`tools/phase09-benchmark/`): evidence snapshot 16,733 ns/op and
+  coordinator evaluation 22,457 ns/op (2,000 iterations each), 500/500 critical-thermal EMERGENCY,
+  session-fence HOLD with `restoreEligible=false`. JVM-only; not device evidence.
 - `git diff --check` is clean; the full harness is green.
 
 ## NOT verified (honestly)
 
-- Android build — NOT attempted (no Gradle distribution, no Android SDK, no AGP in this sandbox;
-  not downloadable — allowed hosts only github.com/codeload.github.com/api.github.com/registry.npmjs.org/pypi.org/files.pythonhosted.org).
-  No APK exists; do not claim one.
+- Local Android build reproduction — NOT available in this sandbox (no Gradle distribution or Android
+  SDK; required Maven repositories are outside the local allowlist). The exact candidate was built in
+  hosted run #900 and the APK is available as a GitHub Actions artifact; local artifact download was
+  unavailable here. This build evidence does not establish live streaming or device performance.
 - Device/thermal/battery/GPU/codec throughput — NOT measured on any physical device. The battery and
   Android sensor paths are unverified.
-- Live Smart Auto wiring — **wired in source, compile-unverified**: the new loop (`smartAuto`) is
-  invoked from `sessionHeartbeat` (dual + classic paths); preview FPS, published encoded caps, scene
-  effects and overlay refresh are actuated from the decision; the classic profile step-down gate
-  respects session-stale advisory evidence. This is source-level intended wiring, NOT a device
-  verified result — no Android build is available in this sandbox, so the tick sites and actuators
-  have not been compiled or started on a device.
+- Live Smart Auto wiring — **wired in source and compiled in the hosted release build; not device-verified**:
+  the loop (`smartAuto`) is invoked from `sessionHeartbeat` (dual + classic paths); preview FPS,
+  published encoded caps, scene effects and overlay refresh are actuated from the decision; the
+  classic profile step-down gate respects session-stale advisory evidence. The build does not show
+  that a Smart Auto decision was made or started on a phone; record the actual selection during S25
+  qualification and do not force a target profile.
 - Network adaptation is fed through the existing `SustainableAbrPolicy`/`SharedNetworkHealth` path —
   not a new parallel network controller. A speed test is not live capacity; configured bitrate is
   not available bandwidth; no upstream-capacity claim is made.

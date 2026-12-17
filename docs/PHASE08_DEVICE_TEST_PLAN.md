@@ -1,22 +1,32 @@
 # Phase 08 — device test plan (NOT EXECUTED HERE)
 
-No physical device, emulator, `adb`, or capture session was available in this
-environment. Every pass condition below is **NOT VERIFIED** until someone
-executes it on the listed hardware and reports real measurements. Do not turn
-"the JVM harness is green" into a device claim: the harness pins pure-component
-semantics (workload accounting, admission, isolation, transactions) and says
-nothing about a real stream on a phone.
+This document is a physical-device test plan, not a result. No physical
+device session or receiver-side evidence is available here. Every device pass
+condition below remains **NOT VERIFIED** until measured on the listed hardware.
+The selected pure-Kotlin JVM harness pins workload-accounting/admission/isolation
+contracts; it does not prove a real stream. Hosted Android build and emulator
+results are recorded separately in `docs/PHASE_COMPLETION_LEDGER.md` and
+`docs/PHASE10_ANDROID_INTEGRATION.md`.
 
-**Current wiring state (this commit):** the three startup-admission call sites
-(`RtmpBroadcastService` classic + dual preflight, `DualOutputEngine.startLocked`)
-now pass an honest `SessionAdmission.CapacityContext(maxDestinations = 8)`;
-remaining capacity axes (encoded pixels, uplink, groups, measured uplink, qualified
-config keys) are NOT bound — they stay null/UNKNOWN by design. Live joins
-(secondary + extra outputs) now hold an identity-fenced in-flight reservation
-(`JoinReservationRegistry`) held across the join and released on
-success/failure/cancel/rollback/removal/shutdown. This is **JVM-verified only**
-— the harness compiles and passes 769 tests, 0 failures — **Android is NOT
-compiled here**, so every service-path behavior below remains **NOT VERIFIED**.
+**Smart Auto guardrail:** record the requested profile and Smart Auto's actual
+selection separately. Smart Auto's actual selection is authoritative; profile,
+resolution, FPS, and destination-count targets below are conditional test goals,
+not settings to force. If the app/device steps down or refuses a configuration,
+record the reason and continue with the accepted configuration.
+
+**Source/wiring snapshot:** the classic path, dual preflight, and
+`DualOutputEngine.startLocked` pass the policy bound from
+`CustomDestinationPolicy.MAX_DESTINATIONS` into `SessionAdmission`. Other
+capacity evidence (`encodedPixelsPerSecond`, uplink budgets/measurements,
+encoder-group limits, qualified configurations, and safety when unreadable)
+remains null/UNKNOWN unless a caller supplies real evidence; the pre-start path
+projects aggregate configured work but does not fabricate a measured budget.
+Live secondary/extra joins use the identity-fenced `JoinReservationRegistry`
+across validation and commit, with release on success/failure/cancel/rollback/
+removal/shutdown. The selected JVM harness is 974 tests / 123 classes; hosted
+Hosted Android build status for the tested `0.5.80` candidate is in the linked ledger;
+the bounded-emulator-script retry is a separate, not-yet-run change. All device and
+receiver behavior below remains **NOT VERIFIED**.
 
 | Device class | Target device (reference) | Role |
 |---|---|---|
@@ -26,21 +36,27 @@ compiled here**, so every service-path behavior below remains **NOT VERIFIED**.
 
 ## 1. Shared GPU frame production (C2)
 
-1. Start a 2-destination session with identical profiles (one group). Verify
-   that the source texture is latched **once per frame** (the engine's
-   single `updateTexImage`), that preview drawing is shared, and that no
-   extra per-destination `updateTexImage` happens. **NOT VERIFIED** — device counters.
+1. If Smart Auto and the device accept two destinations with compatible
+   profiles, verify that the source texture is latched **once per frame**
+   (the engine's single `updateTexImage`), preview drawing is shared, and no
+   extra per-destination `updateTexImage` happens. Do not force a profile or
+   destination count; record any refusal/step-down. **NOT VERIFIED** — device counters.
 2. Confirm no CPU frame copy, `ImageReader`, or per-output `Bitmap` exists in
-   the shared path. **NOT VERIFIED** (Android glue is not compiled here).
-3. Confirm 2-destination mode at 1440p60 does not degrade a 3rd 720p30
-   destination sharing a compatible group. **NOT VERIFIED**.
+   the shared path. The exact candidate compiled in hosted run #900; this
+   runtime-path behavior remains **NOT VERIFIED** on a device.
+3. Only if Smart Auto and the device admit the requested configuration, assess
+   whether two destinations at the selected high-resolution/FPS profile affect
+   a third compatible destination. `1440p60` + `720p30` are examples/targets,
+   not forced settings. **NOT VERIFIED**.
 
 ## 2. Encoder-group architecture (C3)
 
 1. Confirm two identical profiles share one codec (one `MediaCodec` per group,
    not per destination). **NOT VERIFIED** — codec counters on device.
-2. Confirm two incompatible profiles (e.g. 1080p60 + 720p30) run independent
-   codecs, with a failure in one not touching the other. **NOT VERIFIED**.
+2. Only if the app/device accepts distinct profiles under its selected mode,
+   confirm incompatible outputs (e.g. 1080p60 + 720p30) run independent codecs
+   and failure in one does not touch the other. Do not force a profile; record
+   refusal/step-down instead. **NOT VERIFIED**.
 3. Confirm group replacement (resolution/fps/codec change) re-verifies
    membership and downstream media before committing. **NOT VERIFIED**.
 

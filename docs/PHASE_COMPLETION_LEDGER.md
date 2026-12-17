@@ -1,17 +1,24 @@
-# Phase Completion Ledger — Phases 0–6
+# Phase Completion Ledger — historical Phases 0–6 and current release evidence
 
-Branch: `arena/42b54d32-mobilegamingstreamer`
-Ledger audited at HEAD: `8bdca52` (69 commits beyond base `1c385167`)
-Scope: the numbered phase roadmap in `docs/MASTER_PHASE_EXECUTION_STATUS.md`
-and `docs/REMAINING_PHASES_PLAN.md`. The roadmap defines Phases 0–6 only.
-No Phase 7 or later definition exists in `docs/`, `README.md`,
-`CHANGELOG.md`, `PLAY_STORE_READINESS.md`, or the commit history.
+> **Historical section below:** the Phases 0–6 implementation audit was made on
+> branch `arena/42b54d32-mobilegamingstreamer` at `8bdca52`. Its phase scope,
+> branch, and run IDs remain historical. This document is not a complete
+> current roadmap. Current hosted Android release-attempt evidence and the
+> exact candidate SHA are appended in the **Current release verification**
+> section at the end. See `docs/PHASE10_ANDROID_INTEGRATION.md` for the split
+> between hosted CI, JVM-only checks, APK/device, and receiver proof.
+
+Historical branch: `arena/42b54d32-mobilegamingstreamer`.
+Historical ledger HEAD: `8bdca52` (69 commits beyond base `1c385167`).
+Historical scope: roadmap as it existed in the earlier Phase 0–6 audit.
 
 Result categories are reported separately throughout:
 - **Source / unit** — code exists and pure-Kotlin tests pass (local harness).
-- **CI** — GitHub `Development CI` workflow result.
-- **Emulator** — GitHub `Android Emulator Smoke Tests` result. An emulator
-  is not a device.
+- **CI** — historical `Development CI` result for each row; current candidate
+  `Android CI and APK Release` evidence is in the addendum below.
+- **Emulator** — historical `Android Emulator Smoke Tests` result in the rows;
+  the API 34 emulator install/launch outcome for candidate run #900 is recorded
+  in the addendum. It timed out; an emulator is not a physical device.
 - **Device** — physical Samsung Galaxy S25 Ultra evidence. None exists.
 - **Receiver-side** — what an ingest server or YouTube actually received.
   None exists.
@@ -43,19 +50,52 @@ No row claims PHYSICAL DEVICE VERIFIED or receiver-side success.
    the same time is established only on a device. Source cannot prove it.
 3. **Every device, A/V sync and receiver-side item in Phase 6.** These need
    the S25 Ultra and a receiving ingest server or YouTube stream.
-4. **Phase 7 and later.** No definition exists in the repository. This
-   ledger does not invent one.
+4. **Later phase coverage.** This ledger's original scope was Phases 0–6 and
+   it did not cover the later Phase 07–10 plans and results. Those documents now
+   exist separately (`PHASE07_DEVICE_QUALIFICATION_PLAN.md`,
+   `PHASE08_DEVICE_TEST_PLAN.md`, `PHASE09_INTELLIGENT_RUNTIME_MANAGEMENT.md`,
+   and `PHASE10_ANDROID_INTEGRATION.md`); this historical table does not
+   replace them.
 
 ---
 
-## Current verdict
+## Historical verdict at the original ledger audit
 
-- Phases 0–5: CODE VERIFIED. Several have device items pending.
+- Phases 0–5: CODE VERIFIED. Several had device items pending.
 - Phase 6: AUTOMATED CHECKS COMPLETE. DEVICE NOT VERIFIED.
-- No recoverable phase remains in the numbered roadmap that can be closed
-  without device or receiver evidence.
-- The Master Completion Directive remains **IMPLEMENTATION INCOMPLETE**
-  (see `docs/MASTER_COMPLETION_AUDIT.md`). It covers work outside this
-  roadmap: audio sequencing, dual-path I-frame interval, single-owner
-  mutual exclusion, hardware profiles, the normal pill and expanded card
-  redesign, all 12 screens, the chat regression, and physical acceptance.
+- The original audit found no remaining item in its numbered Phases 0–6
+  roadmap that could be closed without device or receiver evidence.
+- The Master Completion Directive status and gap list below reflect that
+  historical audit only. Current candidate verification and open handover
+  gates are recorded in the addendum that follows.
+
+---
+
+## Current release verification — candidate 0.5.80
+
+This section supersedes the older Phase 0–6 summary only for the release-candidate/build facts below.
+It does not convert emulator evidence into physical-device or receiver evidence.
+
+| Field | Evidence |
+|---|---|
+| Work branch | `arena/5d8f3871-mobilegamingstreamer` |
+| Candidate source SHA tested | `05a451c2ecd44d136e2c502277ff5e9be1b129c2` |
+| App version | `0.5.80` / versionCode `91` (no version bump) |
+| Corrective commit | `05a451c` — aligns the light Clay lower-tone test with `.20f` card / `.12f` control mixes, retaining `.14f` action mix |
+| Previous failed run | #899 / `50063790094`; one stale `DarkClayDefaultTest` expected value failed after 3,866 cases were reported |
+| Current hosted workflow | #900 / `50065349941` — [run page](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50065349941) |
+| Build job | `release-build` / `154346521626`: **success**; unit-test step and executed-test gates, Android lint, `assembleRelease`, signer verification and package attestation all passed |
+| Overall workflow / emulator | Run #900 concluded **cancelled** when API 34 emulator job `154356990010` exceeded its 40-minute limit. Release-build job succeeded. Emulator notices show package identity/install OK and launch intent sent; screenshot capture failed and process-alive/script-complete evidence is absent. Dedicated `verify-release-artifact`, `apk-only`, and `scene-verification` jobs were skipped by the selected inputs; the release-build job's compositor-probe APK build/upload and rendered-fixture attestation passed. |
+| APK / package | `MobileGamingStreamer-0.5.80-release.apk`; `com.jubersaleem.mobilegamingstreamer`; versionCode `91`; minSdk `29`; targetSdk `36` |
+| APK SHA-256 | `9b7e2d371e01dbe2d39025771f2d7d67d2b39cf0d57fde4f9adcee7ed0523ef7` |
+| Signer certificate SHA-256 | `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b` (matches pinned development signing key; not a Play production key) |
+| Packaging checks | `apksigner`, `zipalign`, package metadata, native-page inspection, and byte-equality attestation passed. Warning: busiest DEX uses 65,524 of 65,536 method references; five DEX files contain 275,133 methods / 44,853 classes. |
+| Direct APK artifact | `MobileGamingStreamer-Arena-release.apk`, artifact ID `17122987098` (22,713,324 bytes for the stored artifact archive; not the APK's standalone size; 30-day retention) |
+| Support bundle | `MobileGamingStreamer-Arena-release-bundle`, artifact ID `17123556513` (21,857,310 bytes) |
+| Publication | The workflow reported `No existing release v0.5.80; nothing attached`. This verification did not create a release or tag. The optional workspace APK-copy step warned that delivery was unavailable; use the direct Actions artifact. |
+| Test count | The complete configured Android unit-test step and executed-test gates passed. The exact current-run case count was not captured in the API evidence available here; do not copy the prior run's count as the current pass count. |
+| Physical S25 Ultra / BGMI / Smart Auto / receiver | **NOT VERIFIED / NOT EXECUTED.** No stream, physical install, sustained soak, or receiver recording is established. Follow `docs/S25_ULTRA_HANDOVER_CHECKLIST.md`; Smart Auto's actual choice is authoritative, and target settings must not be forced. |
+
+The artifact is evidence for exactly the tested source SHA, not for any later source change. Run #900
+proves Android build/package and its configured tests; its emulator job timed out, and it does not
+prove app launch, streaming behavior, receiver quality, thermal endurance, or S25 Ultra acceptance.

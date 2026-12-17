@@ -1,13 +1,19 @@
-# Master Phase Execution Status
+# Master Phase Execution Status (historical Phase 0–6 record)
 
-Cumulative record required by the master execution directive. It exists so
-a later cycle can resume without re-deriving context, and so nothing is
-ever claimed as "working" merely because a build went green.
+This file preserves the original Phase 0–6 execution history; its branch name,
+commit references, and CI run IDs below are historical, not the active branch's
+current status. The current candidate's hosted Android build/package evidence
+and open physical-device/receiver gates are recorded in
+[`PHASE10_ANDROID_INTEGRATION.md`](PHASE10_ANDROID_INTEGRATION.md) and the
+**Current release verification** addendum in
+[`PHASE_COMPLETION_LEDGER.md`](PHASE_COMPLETION_LEDGER.md). Phase 07–09 plans
+and results remain in their phase-specific documents.
 
-Branch: `arena/6bf9f13d-mobilegamingstreamer`
+Original branch for the historical record: `arena/6bf9f13d-mobilegamingstreamer`.
+Current work branch: `arena/5d8f3871-mobilegamingstreamer`.
 Labels used: **CODE VERIFIED · UNIT TESTED · INTEGRATION TESTED · CI
 VERIFIED · EMULATOR VERIFIED · PHYSICAL DEVICE VERIFIED · NOT VERIFIED ·
-BLOCKED**
+BLOCKED**. Emulator evidence is never physical-device or receiver evidence.
 
 ---
 

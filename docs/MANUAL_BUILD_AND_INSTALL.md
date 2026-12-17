@@ -1,14 +1,19 @@
 # Manual Build and Install Guide
 
-This guide explains how to build the latest app from the
-`arena/239daa25-mobilegamingstreamer` branch and install it on an
+This guide explains how to build the current app from the
+`arena/5d8f3871-mobilegamingstreamer` branch and install it on an
 Android phone. No programming tools are needed — only a GitHub account
 with access to the repository and a phone browser.
 
-> Note: the workflow is named **Android CI and APK Release** for
-> historical reasons. It does **not** publish public releases or create
-> tags — it only builds, verifies, and uploads installable APK
-> artifacts for the run you start.
+> Note: a standard full run of **Android CI and APK Release** builds,
+> verifies, and uploads an APK; on a manual dispatch it may attach that APK
+> to an already-existing `v<version>` release, but it does not create a new
+> tag/release. There are explicit publication paths: the legacy
+> `apk_only` + `publish_apk` inputs in this workflow, and the separate
+> `.github/workflows/android-prerelease-publish.yml` workflow (which consumes
+> a successful exact-source build artifact). Do not enable publication unless
+> it is specifically intended. See `docs/PHASE10_ANDROID_INTEGRATION.md` for
+> the current candidate's verification status.
 
 ## 1. Open the repository's Actions tab
 
@@ -26,9 +31,10 @@ with access to the repository and a phone browser.
 
 1. Tap the **Run workflow** button (top right, above the run list).
 2. Open the **Use workflow from: Branch** dropdown.
-3. Select **`arena/239daa25-mobilegamingstreamer`**.
+3. Select **`arena/5d8f3871-mobilegamingstreamer`**.
 4. Double-check the branch name — builds from any other branch are a
-   different app state.
+   different app state. Confirm the run summary's source commit before
+   treating its APK as the candidate under test.
 
 ## 4. Select the build variant
 
@@ -36,7 +42,7 @@ with access to the repository and a phone browser.
 2. Choose **`release`** to update the normal app
    (`com.jubersaleem.mobilegamingstreamer`).
 3. Choose **`debug`** only if you explicitly want the separate debug
-   app (`...mobilegamingstreamer.debug`, version `0.5.23-debug`) —
+   app (`...mobilegamingstreamer.debug`, version `0.5.80-debug`) —
    it installs **alongside** the normal app, never as an update.
 
 ## 5. Start the run
@@ -47,12 +53,14 @@ with access to the repository and a phone browser.
 ## 6. Monitor the build
 
 1. Tap the new run to open it.
-2. Wait for both jobs to finish (about 10–20 minutes):
+2. Wait for both jobs to finish (often 10–20 minutes; the emulator job has a 40-minute limit):
    - **release-build**: tests, lint, APK build, and APK verification.
    - **Install and launch verification (emulator)**: installs the APK
      on an Android emulator and launches it (manual runs only).
-3. Green check marks mean success. A red mark means something failed —
-   open the failed job and read the red error lines.
+3. Green check marks mean success. A red/cancelled mark means something
+   failed or timed out — open that job and read its annotations. The release-build
+   job may still have produced a verified APK, but the overall run is not green
+   and emulator launch must not be claimed as passed.
 
 ## 7. Download the APK artifact
 
@@ -61,7 +69,7 @@ with access to the repository and a phone browser.
    (or `...-debug.apk` for a debug run). GitHub delivers artifacts as
    a `.zip` file — that is normal.
 3. Unzip the downloaded file to get the APK inside, e.g.
-   `MobileGamingStreamer-0.5.23-release.apk`.
+   `MobileGamingStreamer-0.5.80-release.apk`.
 4. (Optional) The `...-bundle` artifact contains the same APK plus a
    checksum, build info, and install notes.
 
@@ -69,7 +77,7 @@ with access to the repository and a phone browser.
 
 On the run page, open the **Summary** and confirm:
 
-- Source branch is `arena/239daa25-mobilegamingstreamer`.
+- Source branch is `arena/5d8f3871-mobilegamingstreamer`.
 - The commit SHA matches the change you want.
 - App version / version code are what you expect.
 - The **Packaging attestation** section shows apksigner passed,
@@ -104,7 +112,7 @@ version, and certificate against the installed app.
 
 1. On the phone, open **Settings → Apps** and find the app.
 2. Confirm the version matches the run summary
-   (e.g. `0.5.23`, or `0.5.23-debug` for the debug app).
+   (e.g. `0.5.80`, or `0.5.80-debug` for the debug app).
 3. Open the app once to confirm it launches.
 
 ## GitHub mobile app notes
