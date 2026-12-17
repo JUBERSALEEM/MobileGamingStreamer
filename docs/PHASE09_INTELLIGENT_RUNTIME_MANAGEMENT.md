@@ -1,6 +1,13 @@
 # Phase 09 — Intelligent Runtime Management (unified evidence, adaptation, arbitration, transactional recovery)
 
-**Status: JVM implementation + tests, no Android build, no device validation.** This document records
+**Status: JVM-implemented + JVM-verified (940/0/121); Android NOT compiled.** This document records
+the honest split, not a proof:
+
+- implemented = the pure-Kotlin design + pure-component production wiring (heartbeat/dual-engine call sites, class-level)
+- JVM-verified = the pure components + the exact pure-component integration paths (940 tests, 121 classes, 0 failures)
+- production-integration = wired in source as pure components on the production paths (the classic heartbeat, dual engine); NOT run on any device
+- Android-compiled = NOT verified (no Gradle/SDK in this sandbox; no APK)
+- receiver-verified = NOT verified; physical-device = NOT verified
 what Phase 09 adds on top of the existing Phase 07/08 machinery, what was verified, and what remains
 honestly unverified. All code below is pure Kotlin, session-fenced and bounded — no OS access, no GPU
 telemetry claims, no Bitmap/CPU frame-copy, no parallel engine.
@@ -108,15 +115,34 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 - rollback is never a commit; the caller must re-apply last-known-good via the existing transaction
   path after a rollback.
 
+## Honest status split (evidence — what is claimed, and what is NOT)
+
+| Claim | Status |
+|---|---|
+| Unified runtime evidence / SmartAutoLoop / bridge / policies | IMPLEMENTED, JVM-verified |
+| FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified, NOT compiled on Android |
+| Quality-step gate + transactional recovery (WARN + rollback + verification discipline) | IMPLEMENTED + JVM-verified, source-wired, NOT on device |
+| Network evidence (honest, read-only from existing ABR; no second controller) | IMPLEMENTED + JVM-verified, NOT on device |
+| Battery / power-save → optional-work reduction (bounded, never quality reduction alone) | IMPLEMENTED + JVM-verified, NOT on device |
+| Multistream per-group health (FPS vs target, backpressure never healthy, identity fencing) | IMPLEMENTED + JVM-verified, NOT on device |
+| Retirement vs destination reservations (separated, no double-count) | IMPLEMENTED + JVM-verified, NOT on device |
+| Sustained degradation → actuator; session retirement/handover cache clearing | IMPLEMENTED + JVM-verified, NOT on device |
+| Downstream verification before commit; rollback honesty | JVM-verified at machine level; source-wired, NOT on device |
+| GPU-direct GPU texture-to-encoder delivery, audio invariants | PRESERVED (no bypass); JVM-verified tests only; NOT on device |
+| Android build / APK / receiver / thermal / battery / display | NOT VERIFIED anywhere in this sandbox |
+
 ## Verified (JVM harness + benchmark)
 
-- 861 tests pass in the JVM harness (0 failures, 114 test classes): 86 new tests covering evidence
-  (20), thermal (8), memory (7), CPU/GPU (10), arbitration (12), bridge (5), transactional recovery
-  (12), AsiCoordinator integration (4), `SmartAutoLoop` cadence/depth/retire/force (8) and
-  `SmartAutoAdvisory` clamps (4) — plus the Phase 07/08 suite.
-- Phase 09 benchmark (`tools/phase09-benchmark/`): ~6 µs/op evidence snapshot, ~20 µs/op coordinator
-  evaluate (2,000 iters, GC-warm, JVM sandbox). 500/500 critical-thermal EMERGENCY. Session-fence
-  HOLD with `restoreEligible=false`.
+- 940 tests pass in the JVM harness (0 failures, 121 test classes). Phase 09 coverage:
+  evidence (20+), multistream health / identity / backpressure (~20), thermal (8), memory (7),
+  CPU/GPU (10), arbitration (12+), bridge (5), transactional recovery (12), quality-step gate (12),
+  network + battery honesty (9), FPS-step-down candidate ladder (7), SmartAutoLoop cadence/depth/
+  retire/force (8+), SmartAutoAdvisory clamps (4), the classic+dual decision/actuator pair, and
+  15 production-facing integration tests (session handover clears, stale evidence refuses, gate
+  terminal-once, rollback, honest network read-only wiring, retirement vs reservation honesty).
+- Phase 09 benchmark (`tools/phase09-benchmark/`): evidence snapshot ~14 µs/op (13.9 µs, 2,000 iters),
+  coordinator evaluate ~18 µs/op (17.9 µs, 2,000 iters), 500/500 critical-thermal EMERGENCY, session-fence
+  HOLD with `restoreEligible=false`. JVM sandbox only; not device evidence.
 - `git diff --check` is clean; the full harness is green.
 
 ## NOT verified (honestly)
@@ -135,8 +161,18 @@ commit/rollback). Session-fenced, single-transaction-in-flight, terminal-state d
 - Network adaptation is fed through the existing `SustainableAbrPolicy`/`SharedNetworkHealth` path —
   not a new parallel network controller. A speed test is not live capacity; configured bitrate is
   not available bandwidth; no upstream-capacity claim is made.
+- Battery honesty — bounded: fresh low battery (<=15%) or power-save mode forces OPTIONAL_WORK_OFF
+  only; battery evidence never forces quality reduction alone; stale/missing battery is never
+  healthy. NOT on device.
+- Network honesty — read-only from the existing per-destination ABR + SharedNetworkHealth; no second
+  controller; no fabricated capacity; `currentNetworkEvidence()` in AsiCoordinator exposes the honest
+  read-only reflection (never fabricated throughput, never healthy when stale). NOT on device.
 - Transactional recovery — the state machine and the fence discipline are implemented and unit-tested,
   but no live codec switch has ever been exercised through this path.
+- Quality-step gate (classic heartbeat) — submits ONE candidate at a time — Started only on a
+  validated, session-fenced candidate; a synchronously-rejected record resets honestly; commit only
+  after COMMITTED_DOWNSTREAM_VERIFIED; rollback after verified/unverified rollback; never claims a
+  commit that was not verified.
 
 ## Files
 
