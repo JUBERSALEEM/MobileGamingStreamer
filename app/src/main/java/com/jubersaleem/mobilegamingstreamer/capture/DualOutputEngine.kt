@@ -333,10 +333,9 @@ internal class DualOutputEngine(
         val aggregateUpload = inputs.sumOf { input ->
             ActiveWorkloadSummary.UploadDemand.forDestination(input.profile).totalKbps
         }
-        val aggregateLine = encodeGroups.size + " group(s), configured=" + aggregateConfiguredPixels +
-            " px/s, uplink=" + aggregateUpload + " kbps"
+        val aggregateLine = "${encodeGroups.size} group(s), configured=${aggregateConfiguredPixels} px/s, uplink=${aggregateUpload} kbps"
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
-            groupFor(id).map { destinationId -> destinationId to (explanation + "; " + workloadDetails.getValue(id) +
+            groupFor(id).map { member -> member.id to (explanation + "; " + workloadDetails.getValue(id) +
                 "; aggregate (" + aggregateLine + "); audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
         }.toMap()
         var pacingSnapshot: OutputPacingActuation.Snapshot? = null

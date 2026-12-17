@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CAPTURE = ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture"
 ENGINE = (CAPTURE / "DualOutputEngine.kt").read_text()
 PIPELINE = (CAPTURE / "OutputPipeline.kt").read_text()
+MAIN_ACTIVITY = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt").read_text()
 
 
 def function(text, signature, next_signature):
@@ -14,6 +15,18 @@ def function(text, signature, next_signature):
 
 
 class MultistreamHardening(unittest.TestCase):
+    def test_phase09_output_diagnostics_use_destination_ids_and_safe_string_formatting(self):
+        aggregate = function(ENGINE, "val aggregateLine =", "val explanations =")
+        explanations = function(ENGINE, "val explanations =", "var pacingSnapshot:")
+        self.assertIn('"${encodeGroups.size} group(s), configured=${aggregateConfiguredPixels}', aggregate)
+        self.assertIn("groupFor(id).map { member -> member.id to", explanations)
+        self.assertNotIn("map { destinationId -> destinationId to", explanations)
+
+    def test_phase07_capability_cache_binds_platform_reader_to_evidence_parameter(self):
+        cache = function(MAIN_ACTIVITY, "private val capabilityCache by lazy {", "private var encoderProbeGeneration")
+        self.assertIn("ProductionCapabilityCache(readEvidence = {", cache)
+        self.assertNotIn("ProductionCapabilityCache {", cache)
+
     def test_codec_handoff_and_retirement_use_admission_bounded_coordinator(self):
         switch = function(ENGINE, "override fun switchToCandidate(candidate:", "override fun readbackApplied()")
         rollback = function(ENGINE, "override fun rollbackToPrior(prior:", "override fun readbackRestored()")

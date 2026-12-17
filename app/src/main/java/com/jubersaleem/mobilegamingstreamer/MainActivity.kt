@@ -191,9 +191,9 @@ class MainActivity : ComponentActivity() {
     // The platform reader never runs per frame; the UI and selection paths read the cache,
     // which re-reads only on explicit refresh or session start.
     private val capabilityCache by lazy {
-        com.jubersaleem.mobilegamingstreamer.capture.ProductionCapabilityCache {
+        com.jubersaleem.mobilegamingstreamer.capture.ProductionCapabilityCache(readEvidence = {
             try { EncoderEvidenceReader.read() } catch (_: Exception) { DeviceEncoderEvidence(false, emptyList()) }
-        }
+        })
     }
     private var encoderProbeGeneration = 0L
     private var consentedRequestedProfiles: Map<String, DestinationProfile>? = null

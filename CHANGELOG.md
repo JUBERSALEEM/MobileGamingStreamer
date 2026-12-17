@@ -1,7 +1,7 @@
 ## 0.5.80-dev
-- Phase 01-10 release readiness: quality-step sync-terminal correction landed (terminal records advance before any applied claim; commit/rollback require real evidence and validated machine transitions; unverified states never claim success).
-- Android release packaging via the existing pinned-dev-key + workflow-verification lineage; artifact verified by APK signing check, packaging attestation, and independent APK SHA-256.
-- Corrected, evidence-separated Phase 10 audit (source/JVM/NOT-device): Android compilation, receiver recording and physical-device soak remain NOT VERIFIED in this session.
+- Candidate version bump from 0.5.79 (versionCode 90) to 0.5.80 (versionCode 91) for Android verification.
+- Android compilation and APK packaging are not yet verified; CI surfaced production Kotlin compilation errors that are being corrected.
+- Physical-device, BGMI and receiver validation remain pending; no device or receiver pass is claimed.
 
 ## 0.5.79-dev
 - Restore Android compilation for startup-profile review and the shared-encoder transaction reporting path.
