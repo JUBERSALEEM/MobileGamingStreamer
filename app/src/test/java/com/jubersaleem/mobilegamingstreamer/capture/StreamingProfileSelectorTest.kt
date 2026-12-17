@@ -356,7 +356,7 @@ class StreamingProfileSelectorTest {
     fun customUnsupportedResolutionIsRejectedWithAnAlternative() {
         val saved = profile("1440p", 60)
         val s = one(saved, StreamingMode.CUSTOM, device(encoder(budget(px1080, 60))))
-        assertTrue(s.blocked, "blocked profile must not produce a selection")
+        assertTrue("blocked profile must not produce a selection", s.blocked)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertTrue(s.reason, s.reason.contains("Closest compatible setting: 1080p60."))
         // The saved profile must be preserved verbatim — the selector must never
@@ -365,8 +365,8 @@ class StreamingProfileSelectorTest {
         assertEquals(saved.quality, s.requested.quality)
         assertEquals(saved.fps, s.requested.fps)
         assertEquals(saved.orientation, s.requested.orientation)
-        assertFalse(s.adjusted, "a blocked CUSTOM request must not adopt any selection")
-        assertNull(s.selected, "a blocked CUSTOM request must not publish a selection")
+        assertFalse("a blocked CUSTOM request must not adopt any selection", s.adjusted)
+        assertNull("a blocked CUSTOM request must not publish a selection", s.selected)
     }
 
     @Test
