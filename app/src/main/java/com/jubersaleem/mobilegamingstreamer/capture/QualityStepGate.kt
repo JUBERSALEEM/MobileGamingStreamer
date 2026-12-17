@@ -5,21 +5,27 @@ import java.util.ArrayDeque
 /**
  * Bounded, session-fenced quality-step submission gate (FPS/resolution step-downs).
  *
- * Mission contract (final completion scope):
+ * Mission contract (Phase 09 correction — synchronous transaction-terminal discipline):
  *  - begin() validates evidence/fences and arms the machine; it NEVER claims success.
  *  - onSubmission(record) consumes the real [MediaGraphTransaction.Record] returned by the
- *    engine submit path: a synchronously-terminal record is advanced immediately (before any
- *    "applied" claim); a non-terminal record binds the gate to the real transaction id and the
- *    machine stays in-flight until the terminal event arrives.
+ *    engine submit path. A synchronously-terminal record is advanced immediately — before any
+ *    APPLIED claim — and its evidence is checked. A non-terminal record binds the gate to the
+ *    real transaction id and the machine stays in-flight until the terminal event arrives.
  *  - onTerminal() is the ONLY async terminal path; foreign/stale/older-generation records are
  *    ignored and never consumed. Exactly one terminal outcome per transaction, exactly once.
+ *  - Every state transition is checked. The gate never records COMMITTED_DOWNSTREAM_VERIFIED
+ *    or ROLLED_BACK_VERIFIED unless the engine's actual record proves it: a COMMITTED record
+ *    must carry applied readback; a verified rollback must carry restored readback plus a
+ *    rollback-locally-restored flag. Transition failures produce an honest FAILED outcome —
+ *    never a false success. ROLLBACK_UNVERIFIED is never a success state.
+ *  - The gate never fabricates transaction application: the machine is driven only through its
+ *    own validated transitions, from its honest current state, with the engine's real record.
+ *  - The MediaGraphTransaction remains the authority for applying and rolling back media
+ *    configuration; this gate carries the machine, records bounded diagnostics and never
+ *    duplicates the rollback mechanism or engine lifecycle.
  *  - The gate releases the machine exactly once per terminal outcome. reset() may only be used
- *    for an UNSTARTED gate; an unresolved live transaction must be resolved with cancelInFlight().
- *  - Every outcome is recorded in a bounded ledger ([outcomes]) and never claimed beyond the
- *    evidence it is derived from. "APPLIED" means the engine read back the applied state; it is
- *    never a claim of downstream or receiver verification.
- *  - Keeps the MediaGraphTransaction as the authority — this gate owns no encoder, engine or
- *    scheduler; it only carries the machine and records bounded diagnostics.
+ *    for an UNSTARTED gate (never-submitted); an unresolved live transaction must be resolved
+ *    with cancelInFlight().
  *
  * Bounded and allocation-light. No engine access; no I/O.
  */
@@ -81,6 +87,10 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
     /** The real transaction id bound to the armed gate (or -1). */
     var lastTxId: Long = -1L; private set
 
+    /** The recovery-machine state honestly reached at the latest terminal advance (or null). */
+    var lastMachineTerminalState: String? = null
+        private set
+
     private val history = ArrayDeque<OutcomeRecord>()
 
     /** Every recorded outcome in bounded history (oldest first, at most MAX_HISTORY). */
@@ -95,7 +105,7 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
     fun pendingTxId(): Long = lastTxId
 
     /**
-     * Validate + arm the quality step. Returns [Outcome.Started] only; never claims applied.
+     * Validate + arm the quality step. Returns [BeginOutcome.Started] only; never claims applied.
      *
      * @param snapshot evidence for this session — null is accepted only for fenced dual-engine
      *   paths, which pass [fence] for identity fencing instead. A stale fence session is refused.
@@ -159,29 +169,45 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
 
     /**
      * Consume the real transaction record the engine returned from the step-down submit path.
-     * A synchronously-terminal record is advanced immediately (before any applied claim);
-     * a non-terminal record binds the id and keeps the gate in-flight until the terminal event.
+     * A synchronously-terminal record is advanced immediately, before any applied claim — the
+     * terminal classification is derived from the engine's actual record, not from the machine.
+     * A non-terminal record binds the id and keeps the gate in-flight until the terminal event.
      */
     fun onSubmission(record: MediaGraphTransaction.Record, nowMs: Long, liveFence: Fence? = null): OutcomeRecord? {
         val fence = pendingFence ?: return null
         if (record.transactionId <= 0L) return null
+        if (lastTxId >= 0L && record.transactionId != lastTxId) return null // foreign record — never consumed
         lastTxId = record.transactionId
         if (record.isTerminal) {
-            return advanceTerminal(
+            return classifyTerminal(
                 txId = record.transactionId,
-                state = record.state.name,
+                state = record.state,
                 nowMs = nowMs,
                 liveFence = liveFence,
-                reason = record.reason,
-                appliedLocallyParam = record.appliedReadback != null,
-                downstreamVerified = false
+                syncEvidence = SyncEvidence(record.appliedReadback, record.restoredReadback, record.rollbackLocallyRestored),
+                syncReason = record.reason
             )
         }
         // Non-terminal record (e.g. SWITCHED_AWAITING_DOWNSTREAM — switch + local readback
         // succeeded): the gate is bound and stays in-flight. APPLIED means local readback
         // only; downstream verification still has to arrive.
         val submitted = recovery.markApplied(nowMs, record.transactionId)
-        if (!submitted.ok) return null
+        if (!submitted.ok) {
+            // The machine refused APPLIED: the engine's non-terminal record could not be
+            // honestly reflected (e.g. it arrived for an unknown tx). Resolve and never claim it.
+            recovery.cancel("submission could not bind: ${submitted.reason}")
+            val doomed = OutcomeRecord(
+                txId = record.transactionId, sessionId = fence.sessionId, groupId = fence.groupId,
+                candidate = pendingCandidateKey(), action = RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN,
+                outcome = Outcome.FAILED, reason = "submission could not bind: ${submitted.reason}",
+                appliedLocally = false, downstreamVerified = false, receiverVerified = false, atMs = nowMs)
+            record(doomed)
+            pendingFence = null
+            lastTxId = -1L
+            lastMachineTerminalState = "CANCELLED"
+            recovery.reset()
+            return doomed
+        }
         val applied = OutcomeRecord(
             txId = record.transactionId, sessionId = fence.sessionId, groupId = fence.groupId,
             candidate = pendingCandidateKey(), action = RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN,
@@ -192,15 +218,34 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
     }
 
     /**
-     * The ONLY async terminal path. Feeds a real terminal record from the MediaGraphTransaction
-     * engine. Foreign/stale/older-generation records are ignored and never consumed.
+     * The ONLY async terminal path. The engine's terminal verdict is the authority — the gate
+     * never fabricates verification evidence it was not given; commitment is still gated on
+     * the recovery machine actually reaching the committed/rolled-back state. Foreign/stale/
+     * older-generation records are ignored and never consumed.
      *
      * @return the terminal outcome record, or null when the record is not the armed one.
      */
     fun onTerminal(txId: Long, state: String, nowMs: Long, liveFence: Fence? = null): OutcomeRecord? {
         if (pendingFence == null) return null
         if (txId <= 0L || txId != lastTxId) return null
-        return advanceTerminal(txId, state, nowMs, liveFence, reason = null, appliedLocallyParam = true, downstreamVerified = false)
+        val recordState = when (state) {
+            "COMMITTED_DOWNSTREAM_VERIFIED" -> MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED
+            "ROLLED_BACK_VERIFIED" -> MediaGraphTransaction.State.ROLLED_BACK_VERIFIED
+            "ROLLBACK_UNVERIFIED" -> MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
+            "ABORTED_PREPARE_FAILED" -> MediaGraphTransaction.State.ABORTED_PREPARE_FAILED
+            "REJECTED_CONSTRAINTS" -> MediaGraphTransaction.State.REJECTED_CONSTRAINTS
+            "REJECTED_UNSUPPORTED" -> MediaGraphTransaction.State.REJECTED_UNSUPPORTED
+            "SUPERSEDED_OR_EXPIRED" -> MediaGraphTransaction.State.SUPERSEDED_OR_EXPIRED
+            else -> MediaGraphTransaction.State.SUPERSEDED_OR_EXPIRED // unknown → expired, never a success
+        }
+        return classifyTerminal(
+            txId = txId,
+            state = recordState,
+            nowMs = nowMs,
+            liveFence = liveFence,
+            syncEvidence = null,
+            syncReason = null
+        )
     }
 
     /**
@@ -220,6 +265,7 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
         record(outcome)
         pendingFence = null
         lastTxId = -1L
+        lastMachineTerminalState = "CANCELLED"
         recovery.reset()
         return outcome
     }
@@ -239,10 +285,6 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
             recovery.reset()
             return true
         }
-        // Not armed: idempotent cleanup of a terminal machine
-        if (recovery.currentState() != TransactionalQualityRecovery.State.IDLE) {
-            recovery.reset()
-        }
         return true
     }
 
@@ -250,23 +292,28 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
 
     // ---- internal ----
 
-    private fun advanceTerminal(
+    /** The evidence bundle a synchronously-terminal record carries. */
+    private data class SyncEvidence(
+        val appliedReadback: MediaGraphTransaction.Spec?,
+        val restoredReadback: MediaGraphTransaction.Spec?,
+        val rollbackLocallyRestored: Boolean
+    )
+
+    /**
+     * The one terminal classification path — drives the recovery machine honestly and
+     * records exactly one outcome per transaction, exactly once.
+     */
+    private fun classifyTerminal(
         txId: Long,
-        state: String,
+        state: MediaGraphTransaction.State,
         nowMs: Long,
         liveFence: Fence?,
-        reason: String?,
-        appliedLocallyParam: Boolean,
-        downstreamVerified: Boolean
+        syncEvidence: SyncEvidence?,
+        syncReason: String?
     ): OutcomeRecord? {
         val fence = pendingFence ?: return null
         if (txId != lastTxId) return null
-        var appliedLocally = appliedLocallyParam
-        if (txId != -1L && recovery.currentState() == TransactionalQualityRecovery.State.VALIDATING) {
-            // A real tx bound at submission was never marked applied; it never applied.
-            // The record terminal state must still advance the machine honestly.
-            appliedLocally = false
-        }
+
         // Generation / session / group check: only the armed fence may advance.
         if (fence.encoderGeneration >= 0L) {
             if (liveFence == null) return null // unverifiable: caller owns retirement
@@ -284,61 +331,189 @@ internal class QualityStepGate(private val recovery: TransactionalQualityRecover
                 record(outcome)
                 pendingFence = null
                 lastTxId = -1L
+                lastMachineTerminalState = "CANCELLED"
                 recovery.reset()
                 return outcome
             }
         }
-        val isCommitted = state == "COMMITTED_DOWNSTREAM_VERIFIED"
-        val isVerifiedRollback = state == "ROLLED_BACK_VERIFIED"
-        val isUnverifiedRollback = state == "ROLLBACK_UNVERIFIED"
-        val isRejected = state == "REJECTED_CONSTRAINTS" || state == "REJECTED_UNSUPPORTED"
-        val isCancelled = state == "SUPERSEDED_OR_EXPIRED"
-        val isPrepareFailure = state == "ABORTED_PREPARE_FAILED"
 
-        when {
-            isCommitted -> {
-                // Downstream verified: machine APPLIED→VERIFYING→COMMITTED.
-                recovery.markVerifying(nowMs)
-                recovery.commit(nowMs)
+        val isCommitted = state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED
+        val isVerifiedRollback = state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED
+        val isUnverifiedRollback = state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
+        val isRejected = state == MediaGraphTransaction.State.REJECTED_CONSTRAINTS || state == MediaGraphTransaction.State.REJECTED_UNSUPPORTED
+        val isCancelled = state == MediaGraphTransaction.State.SUPERSEDED_OR_EXPIRED
+        val isPrepareFailure = state == MediaGraphTransaction.State.ABORTED_PREPARE_FAILED
+
+        // ---- evidence check: never claim success from a record whose evidence is missing ----
+        if (syncEvidence != null) {
+            if (isCommitted && syncEvidence.appliedReadback == null) {
+                // A COMMITTED record with no applied readback is incoherent — never a success.
+                return failTerminal(txId, fence, "committed record lacks applied readback evidence", nowMs)
             }
-            isVerifiedRollback || isUnverifiedRollback -> {
-                recovery.rollback(nowMs, reason ?: state)
-            }
-            isRejected || isCancelled || isPrepareFailure || !isCommitted && !isVerifiedRollback && !isUnverifiedRollback -> {
-                // Rejected / superseded / aborted-prepare / unknown: machine must never claim
-                // commit; cancel and record the honest classification.
-                recovery.cancel(reason ?: state)
+            if (isVerifiedRollback && (syncEvidence.restoredReadback == null || !syncEvidence.rollbackLocallyRestored)) {
+                // A verified rollback must prove restoration through readback — never claim it.
+                return failTerminal(txId, fence, "verified rollback record lacks restoration evidence", nowMs)
             }
         }
 
+        // ---- drive the recovery machine from its honest current state ----
+        var machineOk = true
+        var appliedLocally = false
+        var downstreamVerified = false
+
+        when {
+            isCommitted -> {
+                // COMMITTED: drive PREPARING → APPLIED → VERIFYING → COMMITTED (or finish only
+                // the remaining transitions when already APPLIED/VERIFYING on the async path).
+                // Every transition is checked; any failure is an honest FAILED, never success.
+                val machine = recovery.currentState()
+                val applied = when {
+                    machine == TransactionalQualityRecovery.State.VALIDATING ||
+                        machine == TransactionalQualityRecovery.State.PREPARING ->
+                        recovery.markApplied(nowMs, txId)
+                    machine == TransactionalQualityRecovery.State.APPLIED ||
+                        machine == TransactionalQualityRecovery.State.VERIFYING ->
+                        TransactionalQualityRecovery.Verdict(machine, true, "already applied")
+                    else -> TransactionalQualityRecovery.Verdict(machine, false, "not in a committable state")
+                }
+                if (applied.ok) {
+                    val verifying = recovery.markVerifying(nowMs)
+                    machineOk = verifying.ok && recovery.commit(nowMs).ok
+                    appliedLocally = true
+                    downstreamVerified = machineOk
+                } else {
+                    machineOk = false
+                    appliedLocally = false
+                    downstreamVerified = false
+                }
+                lastMachineTerminalState = if (machineOk) recovery.currentState().name else null
+                if (!machineOk) {
+                    // Honest resolution: cancel the machine and never claim commitment.
+                    recovery.cancel("commit could not complete: machine in ${recovery.currentState()}")
+                    lastMachineTerminalState = "CANCELLED"
+                }
+            }
+            isVerifiedRollback -> {
+                // ROLLED_BACK_VERIFIED: machine must reach ROLLED_BACK to be claimable success.
+                // Rollback is legal from APPLIED (skip the verifying step — verification never
+                // completed for this transaction); never invent application the record denies.
+                val machine = recovery.currentState()
+                val applied = when {
+                    machine == TransactionalQualityRecovery.State.VALIDATING ||
+                        machine == TransactionalQualityRecovery.State.PREPARING ->
+                        recovery.markApplied(nowMs, txId)
+                    machine == TransactionalQualityRecovery.State.APPLIED ||
+                        machine == TransactionalQualityRecovery.State.VERIFYING ->
+                        TransactionalQualityRecovery.Verdict(machine, true, "already applied")
+                    else -> TransactionalQualityRecovery.Verdict(machine, false, "not in a rollback-eligible state")
+                }
+                if (applied.ok) {
+                    val rolledBack = recovery.rollback(nowMs, "verified rollback")
+                    machineOk = rolledBack.ok
+                    appliedLocally = machineOk
+                    downstreamVerified = machineOk
+                } else {
+                    machineOk = false
+                    appliedLocally = false
+                    downstreamVerified = false
+                }
+                lastMachineTerminalState = if (machineOk) recovery.currentState().name else null
+                if (!machineOk) {
+                    recovery.cancel("rollback could not complete: machine in ${recovery.currentState()}")
+                    lastMachineTerminalState = "CANCELLED"
+                }
+            }
+            isUnverifiedRollback -> {
+                // Unverified rollback: never a success. Only attempt the machine's rollback when
+                // it is genuinely in APPLIED/VERIFYING; otherwise cancel honestly (the machine
+                // never applied).
+                val machine = recovery.currentState()
+                if (machine == TransactionalQualityRecovery.State.APPLIED || machine == TransactionalQualityRecovery.State.VERIFYING) {
+                    val rolledBack = recovery.rollback(nowMs, "rollback unverified")
+                    machineOk = rolledBack.ok
+                    lastMachineTerminalState = if (rolledBack.ok) "ROLLED_BACK" else "CANCELLED"
+                } else {
+                    recovery.cancel("rollback unverified (never applied)")
+                    machineOk = true // not a success either way; machine honestly cancelled
+                    lastMachineTerminalState = "CANCELLED"
+                }
+                appliedLocally = false
+                downstreamVerified = false
+            }
+            isRejected -> {
+                recovery.cancel("engine rejected the quality step")
+                lastMachineTerminalState = "CANCELLED"
+            }
+            isCancelled -> {
+                recovery.cancel("superseded or expired")
+                lastMachineTerminalState = "CANCELLED"
+            }
+            isPrepareFailure -> {
+                recovery.cancel("candidate preparation failed")
+                lastMachineTerminalState = "CANCELLED"
+            }
+            else -> {
+                // Unknown terminal state: never a success — cancel and record FAILED.
+                recovery.cancel("unknown terminal state: ${state.name}")
+                lastMachineTerminalState = "CANCELLED"
+                machineOk = false
+            }
+        }
+
+        // ---- classify the outcome from the machine's actual result ----
         val outcomeEnum = when {
-            isCommitted -> Outcome.COMMITTED_DOWNSTREAM_VERIFIED
-            isVerifiedRollback -> Outcome.ROLLED_BACK_VERIFIED
+            isCommitted && machineOk -> Outcome.COMMITTED_DOWNSTREAM_VERIFIED
+            isVerifiedRollback && machineOk -> Outcome.ROLLED_BACK_VERIFIED
             isUnverifiedRollback -> Outcome.ROLLBACK_UNVERIFIED
             isRejected -> Outcome.REJECTED
             isCancelled -> Outcome.CANCELLED
             isPrepareFailure -> Outcome.FAILED
             else -> Outcome.FAILED
         }
-        val verified = isCommitted || isVerifiedRollback
-        val result = OutcomeRecord(
-            txId = txId, sessionId = fence.sessionId, groupId = fence.groupId,
-            candidate = pendingCandidateKey(), action = RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN,
+        val reason = syncReason?.takeIf { it.isNotBlank() } ?: defaultReason(outcomeEnum)
+        return resultOutcome(
+            txId = txId, sessionOf = fence.sessionId, groupId = fence.groupId, nowMs = nowMs,
             outcome = outcomeEnum,
-            reason = reason ?: when (outcomeEnum) {
-                Outcome.COMMITTED_DOWNSTREAM_VERIFIED -> "local codec + destination lineage verified; receiver playback remains unverified"
-                Outcome.ROLLED_BACK_VERIFIED -> "verified rollback (restored configuration read back locally; receiver playback remains unverified)"
-                Outcome.ROLLBACK_UNVERIFIED -> "rollback unverified — downstream restoration not proven"
-                Outcome.REJECTED -> "engine rejected the quality step"
-                Outcome.FAILED -> "step failed"
-                Outcome.CANCELLED -> "cancelled"
-                Outcome.STARTED -> "armed"
-                Outcome.APPLIED -> "applied"
-            },
-            appliedLocally = appliedLocally || isCommitted || isVerifiedRollback,
-            downstreamVerified = verified,
-            receiverVerified = false,
+            reason = reason,
+            appliedLocally = appliedLocally,
+            downstreamVerified = downstreamVerified,
             atMs = nowMs)
+    }
+
+    private fun failTerminal(txId: Long, fence: Fence, reason: String, nowMs: Long): OutcomeRecord {
+        recovery.cancel(reason)
+        lastMachineTerminalState = "CANCELLED"
+        return resultOutcome(
+            txId = txId, sessionOf = fence.sessionId, groupId = fence.groupId, nowMs = nowMs,
+            outcome = Outcome.FAILED, reason = reason,
+            appliedLocally = false, downstreamVerified = false, atMs = nowMs)
+    }
+
+    private fun defaultReason(outcome: Outcome): String = when (outcome) {
+        Outcome.COMMITTED_DOWNSTREAM_VERIFIED -> "local codec + destination lineage verified; receiver playback remains unverified"
+        Outcome.ROLLED_BACK_VERIFIED -> "verified rollback (restored configuration read back locally; receiver playback remains unverified)"
+        Outcome.ROLLBACK_UNVERIFIED -> "rollback unverified — downstream restoration not proven"
+        Outcome.REJECTED -> "engine rejected the quality step"
+        Outcome.FAILED -> "step failed"
+        Outcome.CANCELLED -> "cancelled"
+        Outcome.STARTED -> "armed"
+        Outcome.APPLIED -> "applied"
+    }
+
+    private fun resultOutcome(
+        txId: Long, sessionOf: Long, groupId: String, nowMs: Long,
+        outcome: Outcome, reason: String,
+        appliedLocally: Boolean, downstreamVerified: Boolean, atMs: Long
+    ): OutcomeRecord {
+        val result = OutcomeRecord(
+            txId = txId, sessionId = sessionOf, groupId = groupId,
+            candidate = pendingCandidateKey(), action = RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN,
+            outcome = outcome,
+            reason = reason,
+            appliedLocally = appliedLocally,
+            downstreamVerified = downstreamVerified,
+            receiverVerified = false,
+            atMs = atMs)
         record(result)
         pendingFence = null
         lastTxId = -1L

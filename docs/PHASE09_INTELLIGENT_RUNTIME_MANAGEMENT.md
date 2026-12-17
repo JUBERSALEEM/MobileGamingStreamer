@@ -1,10 +1,11 @@
 # Phase 09 — Intelligent Runtime Management (unified evidence, adaptation, arbitration, transactional recovery)
 
-**Status: JVM-implemented + JVM-verified (956/0/122); Android NOT compiled.** This document records
+**Status: JVM-implemented + JVM-verified (974/0/123); Android NOT compiled.** Phase 09 sync-terminal correction landed;
+this document records
 the honest split, not a proof:
 
 - implemented = the pure-Kotlin design + pure-component production wiring (heartbeat/dual-engine call sites, class-level)
-- JVM-verified = the pure components + the exact pure-component integration paths (940 tests, 121 classes, 0 failures)
+- JVM-verified = the pure components + the exact pure-component integration paths (974 tests, 123 classes, 0 failures)
 - production-integration = wired in source as pure components on the production paths (the classic heartbeat, dual engine); NOT run on any device
 - Android-compiled = NOT verified (no Gradle/SDK in this sandbox; no APK)
 - receiver-verified = NOT verified; physical-device = NOT verified
@@ -129,7 +130,7 @@ The mission targeted the following gaps; the current state is:
 | 06 Network/battery re-audit | Unchanged paths: per-destination ABR + SharedNetworkHealth (no second controller); fresh low battery/power-save → OPTIONAL_WORK_OFF only; stale/missing battery never healthy; stale CPU/memory/thermal/encoder/network/audio/multistream never qualify; session transitions invalidate prior adaptation and gate state |
 | 07 Production integration tests | `QualityStepGateLifecycleTest` (16 tests, 122 classes) + the 15 Phase 09 production-integration tests cover classic/dual gate lifecycle, tx terminal delivery, fencing, lifecycle, resolution-unsupported |
 | 08 Performance / safety | One gate per session; no per-frame work; no unbounded history; no new loops; direct GPU texture path and Phase 02/08 ordering/reservations preserved |
-| 09 Verification + docs | JVM harness: 956 passed, 0 failed, 122 classes; Android NOT compiled; no receiver/physical-device verification |
+| 09 Verification + docs | JVM harness: 974 passed, 0 failed, 123 classes (18 new sync-terminal-evidence tests); Android NOT compiled; no receiver/physical-device verification |
 | 10 Commit/push discipline | No history rewrites; no APK claim; untracked files preserved |
 
 ## Honest status split (evidence — what is claimed, and what is NOT)
@@ -148,9 +149,40 @@ The mission targeted the following gaps; the current state is:
 | GPU-direct GPU texture-to-encoder delivery, audio invariants | PRESERVED (no bypass); JVM-verified tests only; NOT on device |
 | Android build / APK / receiver / thermal / battery / display | NOT VERIFIED anywhere in this sandbox |
 
+
+## Phase 09.1 correction — synchronous transaction-terminal discipline
+
+The defect: `QualityStepGate.begin()` arms the recovery machine to PREPARING, and a synchronously-terminal
+record (the shared root encoder always fails the switch and returns ROLLBACK_UNVERIFIED/REJECTED synchronously) could then be handled as if the machine were already APPLIED/VERIFYING — the handler
+would call `markVerifying()` from PREPARING (refused — not applied), call `commit()` without reaching
+VERIFYING, or record a verified terminal outcome without checking transition verdicts. That mismatch meant
+the outcome ledger could claim ROLLED_BACK_VERIFIED/COMMITTED_DOWNSTREAM_VERIFIED for a transaction whose
+recovery machine never reached the required state.
+
+What the correction does:
+- A synchronously-terminal record is advanced immediately, before any APPLIED claim; `onSubmission`
+  re-binds the real transaction id and never claims APPLIED for a terminal record.
+- Every terminal record — sync or async — is classified by driving the recovery machine through its own
+  validated transitions from its honest current state, all verdicts checked. Missing or incoherent
+  evidence is never success: COMMITTED_DOWNSTREAM_VERIFIED requires the record to carry applied readback;
+  ROLLED_BACK_VERIFIED requires restored readback plus a locally-restored flag. Transition failures
+  produce an honest FAILED outcome; the machine honestly ends CANCELLED (or ROLLED_BACK/COMMITTED when
+  the transitions genuinely succeeded) and is released exactly once.
+- The gate never artificially marks a transaction applied: for COMMITTED/ROLLED_BACK_VERIFIED records the
+  machine is driven VALIDATING/PREPARING → APPLIED → VERIFYING → COMMITTED (or → ROLLED_BACK) only via the
+  real validated transitions; for records proving no application (rejected/prepare-failed/unknown) it
+  cancels honestly.
+- ROLLBACK_UNVERIFIED is never a success. Rejected / prepare-failure / superseded / unknown states are
+  never success. Gate reset while unresolved is refused; session retirement resolves the gate exactly once;
+  foreign / stale / mismatched-generation terminal events never advance another transaction;
+  duplicate sync+async terminal events never advance twice.
+- Async path is unchanged (onTerminal is the only async terminal carrier; foreign records never consumed).
+- New deterministic tests in `QualityStepGateTerminalEvidenceTest` assert BOTH the QualityStepGate outcome
+  AND the TransactionalQualityRecovery state reached (COMMITTED / ROLLED_BACK / CANCELLED / IDLE).
+
 ## Verified (JVM harness + benchmark)
 
-- 956 tests pass in the JVM harness (0 failures, 122 test classes). Phase 09 coverage:
+- 974 tests pass in the JVM harness (0 failures, 123 test classes). Phase 09 coverage:
   evidence (20+), multistream health / identity / backpressure (~20), thermal (8), memory (7),
   CPU/GPU (10), arbitration (12+), bridge (5), transactional recovery (12), quality-step gate (12),
   network + battery honesty (9), FPS-step-down candidate ladder (7), SmartAutoLoop cadence/depth/

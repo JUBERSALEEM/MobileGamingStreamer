@@ -645,12 +645,18 @@ class RtmpBroadcastService : Service() {
                                         gate.cancelInFlight("engine refused submission", nowHeartbeat)
                                     } else {
                                         // Sync terminal record: advanced immediately, before any
-                                        // applied claim. Non-terminal: gate stays in-flight until the
-                                        // terminal event arrives; submission is never "applied".
+                                        // applied claim.
                                         val outcome = gate.onSubmission(record, nowHeartbeat)
                                         if (outcome != null && outcome.outcome != com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.APPLIED) {
                                             recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
                                                 "component=quality_step stage=terminal outcome=${outcome.outcome} tx=${outcome.txId} reason=${outcome.reason.take(180)}")
+                                        }
+                                        if (outcome != null && outcome.outcome == com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.APPLIED) {
+                                            // Shared RootEncoder never completes a switch — a
+                                            // non-terminal record here is a contract violation.
+                                            // Resolve the gate honestly rather than leave it
+                                            // in-flight for the rest of the session.
+                                            gate.cancelInFlight("shared root encoder returned a non-terminal record", nowHeartbeat)
                                         }
                                     }
                                 }
