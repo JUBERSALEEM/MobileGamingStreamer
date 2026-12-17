@@ -1,3 +1,8 @@
+## 0.5.80-dev
+- Phase 01-10 release readiness: quality-step sync-terminal correction landed (terminal records advance before any applied claim; commit/rollback require real evidence and validated machine transitions; unverified states never claim success).
+- Android release packaging via the existing pinned-dev-key + workflow-verification lineage; artifact verified by APK signing check, packaging attestation, and independent APK SHA-256.
+- Corrected, evidence-separated Phase 10 audit (source/JVM/NOT-device): Android compilation, receiver recording and physical-device soak remain NOT VERIFIED in this session.
+
 ## 0.5.79-dev
 - Restore Android compilation for startup-profile review and the shared-encoder transaction reporting path.
 - Refine Sky Blue Clay tones and honor the selected card gradient direction.
