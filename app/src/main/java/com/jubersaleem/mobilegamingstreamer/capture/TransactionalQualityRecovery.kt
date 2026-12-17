@@ -84,6 +84,26 @@ internal class TransactionalQualityRecovery(
         return Verdict(state, true, "validated", candidate)
     }
 
+    /**
+     * Validation for the fenced dual-engine path (no evidence snapshot available at decision
+     * time — the fence carries identity). Same safety floor as [begin]: in-flight and
+     * emergency action are refused. Everything else is validated by the caller's own fence.
+     */
+    fun beginFenced(candidate: Candidate, nowMs: Long): Verdict {
+        require(nowMs >= 0)
+        if (isInFlight()) return Verdict(state, false, "transaction already in flight (${pendingCandidate?.targetKey})", pendingCandidate)
+        if (state == State.COMMITTED || state == State.ROLLED_BACK || state == State.CANCELLED)
+            return Verdict(state, false, "terminal state: reset before a fresh transaction", pendingCandidate)
+        if (candidate.requesterAction == RuntimeAdaptationCoordinator.Action.EMERGENCY)
+            return Verdict(state, false, "emergency pressure: no transaction, optional work is already stopped and recovery is not allowed")
+        if (candidate.requesterAction == RuntimeAdaptationCoordinator.Action.HOLD)
+            return Verdict(state, false, "coordinator holds a stable state: nothing to transact")
+        state = State.VALIDATING
+        pendingCandidate = candidate
+        validationReason = "validated"
+        return Verdict(state, true, "validated", candidate)
+    }
+
     /** Validation completed: prepare the transaction (before the engine applies it). */
     fun prepare(nowMs: Long): Verdict {
         if (state != State.VALIDATING) return Verdict(state, false, "not validating")

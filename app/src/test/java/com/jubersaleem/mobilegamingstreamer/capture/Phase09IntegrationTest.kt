@@ -121,7 +121,7 @@ class Phase09IntegrationTest {
         val recovery = TransactionalQualityRecovery(1L)
         val gate = QualityStepGate(recovery)
         val outcome = gate.begin(d.evidence, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now)
-        assertTrue(outcome is QualityStepGate.Outcome.Started)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Started)
         assertTrue(gate.isInFlight())
         // markApplied with a real id — never a fabricated/self-assigned id
         gate.markApplied(777L, now)
@@ -137,7 +137,7 @@ class Phase09IntegrationTest {
         val candidate = FpsStepDownCandidateDerivation.derive("1080p", 60, 0, { _, _ -> null })
         assertTrue(candidate != null)
         val refused = gate.begin(staleSnapshot, candidate!!, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now)
-        assertTrue(refused is QualityStepGate.Outcome.Refused)
+        assertTrue(refused is QualityStepGate.BeginOutcome.Refused)
         // floor + lowest resolution (720p@30) — no lower rung — honestly null
         assertNull(FpsStepDownCandidateDerivation.derive("720p", 30, 0, { _, _ -> null }))
         // unsupported rung (explicit false) → null candidate
@@ -145,7 +145,7 @@ class Phase09IntegrationTest {
         // emergency action refused even with fresh healthy evidence
         val fresh = snapshotFor(now, 1L)
         val emergency = gate.begin(fresh, candidate ?: FpsStepDownCandidate("1080p", 30, 4_000, FpsStepDownCandidate.CandidateSource.SAME_RESOLUTION_LOWER_FPS, "test"), RuntimeAdaptationCoordinator.Action.EMERGENCY, now)
-        assertTrue(emergency is QualityStepGate.Outcome.Refused)
+        assertTrue(emergency is QualityStepGate.BeginOutcome.Refused)
     }
 
     private fun snapshotFor(nowMs: Long, sessionId: Long): RuntimePerformanceEvidence.Snapshot {
@@ -287,9 +287,9 @@ class Phase09IntegrationTest {
         val gate = QualityStepGate(recovery)
         val snap = snapshotFor(now, 1L)
         val candidate = FpsStepDownCandidate("1080p", 30, 4_000, FpsStepDownCandidate.CandidateSource.SAME_RESOLUTION_LOWER_FPS, "fps_step_down")
-        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.Outcome.Started)
+        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.BeginOutcome.Started)
         // second request refused
-        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.Outcome.Refused)
+        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.BeginOutcome.Refused)
         gate.markApplied(7L, now)
         gate.onTerminal(7L, "COMMITTED_DOWNSTREAM_VERIFIED", now)
         assertFalse(gate.isInFlight())
@@ -297,6 +297,6 @@ class Phase09IntegrationTest {
         gate.onTerminal(7L, "COMMITTED_DOWNSTREAM_VERIFIED", now)
         assertFalse(gate.isInFlight())
         // fresh step-down is allowed after reset
-        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.Outcome.Started)
+        assertTrue(gate.begin(snap, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now) is QualityStepGate.BeginOutcome.Started)
     }
 }

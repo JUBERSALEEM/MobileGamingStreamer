@@ -41,7 +41,7 @@ class QualityStepGateTest {
     @Test fun beginsAndMarksAppliedWithRealTransactionId() {
         val g = gate()
         val outcome = g.begin(snap(), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
-        assertTrue(outcome is QualityStepGate.Outcome.Started)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Started)
         g.markApplied(42L, 100_000L)
         assertTrue(g.isInFlight())
     }
@@ -50,25 +50,25 @@ class QualityStepGateTest {
         val g = gate()
         g.begin(snap(), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
         val second = g.begin(snap(), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
-        assertTrue(second is QualityStepGate.Outcome.Refused)
+        assertTrue(second is QualityStepGate.BeginOutcome.Refused)
     }
 
     @Test fun staleSessionEvidenceIsRefused() {
         val g = gate()
         val outcome = g.begin(snap(sessionStale = true), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
-        assertTrue(outcome is QualityStepGate.Outcome.Refused)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Refused)
     }
 
     @Test fun unknownEncoderEvidenceIsRefused() {
         val g = gate()
         val outcome = g.begin(snap(focusUnknown = true), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
-        assertTrue(outcome is QualityStepGate.Outcome.Refused)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Refused)
     }
 
     @Test fun emergencyActionIsRefusedEvenWithHealthyEvidence() {
         val g = gate()
         val outcome = g.begin(snap(), candidate(), RuntimeAdaptationCoordinator.Action.EMERGENCY, 100_000L)
-        assertTrue(outcome is QualityStepGate.Outcome.Refused)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Refused)
     }
 
     @Test fun markAppliedIgnoresNegativeId() {
@@ -128,6 +128,6 @@ class QualityStepGateTest {
         assertFalse(g.isInFlight())
         // a fresh step may begin
         val outcome = g.begin(snap(), candidate(), RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, 100_000L)
-        assertTrue(outcome is QualityStepGate.Outcome.Started)
+        assertTrue(outcome is QualityStepGate.BeginOutcome.Started)
     }
 }

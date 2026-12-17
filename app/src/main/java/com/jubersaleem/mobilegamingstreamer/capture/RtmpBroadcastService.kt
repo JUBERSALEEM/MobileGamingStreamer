@@ -613,39 +613,50 @@ class RtmpBroadcastService : Service() {
                     ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat) &&
                     smartDecision?.evidence?.sessionStale != true
                 ) {
-                    val activeFps = appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps
-                    val candidate = FpsStepDownCandidateDerivation.derive(
-                        activeQuality = activeProfileQuality,
-                        activeFps = activeFps,
-                        explicitBitrateKbps = sharedCaptureProfile.videoBitrateKbps,
-                        // No device-verification at decision time; honestly unverified. Never claimed verified.
-                        supported = { _, _ -> null }
-                    )
-                    val snapshot = smartDecision?.evidence
+                    // One gate per session: the step-down is armed once, submitted through the
+                    // existing engine transaction, and terminal outcomes are forwarded exactly once.
+                    // Refusals never claim a transaction; an unsubmitted gate never claims success.
                     val gate = qualityStepGate
-                    if (candidate != null && snapshot != null && gate != null) {
-                        when (val outcome = gate.begin(snapshot, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, nowHeartbeat)) {
-                            is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.Started -> {
-                                val candidateProfile = sharedCaptureProfile.copy(
-                                    quality = candidate.quality,
-                                    fps = candidate.fps,
-                                    videoBitrateKbps = candidate.videoBitrateKbps
-                                )
-                                val record = executeVideoProfileTransaction("shared", candidateProfile, nowHeartbeat)
-                                if (record != null) {
-                                    // A synchronously rejected/expired record never applied —
-                                    // advance the gate to terminal and reset, never claim commit.
-                                    if (record.state.isTerminal) {
-                                        gate.onTerminal(record.transactionId, record.state.name, nowHeartbeat)
+                    if (gate != null && !gate.isInFlight()) {
+                        val activeFps = appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps
+                        val candidate = FpsStepDownCandidateDerivation.derive(
+                            activeQuality = activeProfileQuality,
+                            activeFps = activeFps,
+                            explicitBitrateKbps = sharedCaptureProfile.videoBitrateKbps,
+                            // No device-verification at decision time; honestly unverified. Never claimed verified.
+                            supported = { _, _ -> null }
+                        )
+                        val snapshot = smartDecision?.evidence
+                        if (candidate != null && snapshot != null) {
+                            when (val outcome = gate.begin(snapshot, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, nowHeartbeat,
+                                    com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Fence(
+                                        sessionId = activeSessionToken,
+                                        groupId = "shared"))) {
+                                is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.BeginOutcome.Started -> {
+                                    val candidateProfile = sharedCaptureProfile.copy(
+                                        quality = candidate.quality,
+                                        fps = candidate.fps,
+                                        videoBitrateKbps = candidate.videoBitrateKbps
+                                    )
+                                    val record = executeVideoProfileTransaction("shared", candidateProfile, nowHeartbeat)
+                                    if (record == null) {
+                                        // Engine refused to submit (session torn down): resolve the
+                                        // gate explicitly — never an abandoned "armed" machine.
+                                        gate.cancelInFlight("engine refused submission", nowHeartbeat)
                                     } else {
-                                        gate.markApplied(record.transactionId, nowHeartbeat)
+                                        // Sync terminal record: advanced immediately, before any
+                                        // applied claim. Non-terminal: gate stays in-flight until the
+                                        // terminal event arrives; submission is never "applied".
+                                        val outcome = gate.onSubmission(record, nowHeartbeat)
+                                        if (outcome != null && outcome.outcome != com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.APPLIED) {
+                                            recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                                                "component=quality_step stage=terminal outcome=${outcome.outcome} tx=${outcome.txId} reason=${outcome.reason.take(180)}")
+                                        }
                                     }
-                                } else {
-                                    gate.reset()
                                 }
-                            }
-                            is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.Refused -> {
-                                Log.i(TAG, "quality step-down refused: ${outcome.reason}")
+                                is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.BeginOutcome.Refused -> {
+                                    Log.i(TAG, "quality step-down refused: ${outcome.reason}")
+                                }
                             }
                         }
                     }
@@ -4863,9 +4874,10 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(secondaryReconnectRunnable)
         stopExtraSlots()
-        // Quality-step gate: teardown releases the in-flight machine; the next
-        // session owns a fresh one (a stale/previous identity never leaks).
-        qualityStepGate?.reset()
+        // Quality-step gate: teardown resolves the armed machine explicitly — a
+        // submission in flight must never leak into the next session. The next
+        // session owns a fresh gate.
+        qualityStepGate?.cancelInFlight("session retired", SystemClock.elapsedRealtime())
         qualityStepGate = null
         // Phase 3: the dual engine owns its own encoders, EGL surfaces,
         // transports AND the session's VirtualDisplay, so it must be
