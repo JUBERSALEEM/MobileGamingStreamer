@@ -43,8 +43,15 @@ class StreamingProfileSelectorTest {
     private fun one(
         requested: DestinationProfile,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
-    ): StreamingSelection = StreamingProfileSelector.selectOne("dest", "Dest", requested, mode, evidence)
+        evidence: DeviceEncoderEvidence,
+        automaticLimits: AutomaticSelectionLimits? = null
+    ): StreamingSelection = StreamingProfileSelector.selectOne("dest", "Dest", requested, mode, evidence,
+        automaticLimits = automaticLimits ?: if (mode == StreamingMode.AUTO)
+            AutomaticSelectionLimits(maxQuality = requested.quality, maxFps = requested.fps)
+        else AutomaticSelectionLimits())
+
+    private fun explicitLimits(requests: List<StreamRequest>): Map<String, AutomaticSelectionLimits> =
+        requests.associate { it.destinationId to AutomaticSelectionLimits(it.profile.quality, it.profile.fps) }
 
     @Test
     fun adaptiveResolutionLadderNeverInventsAnUnsupported480pRung() {
@@ -275,6 +282,24 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun autoUsesTheFullAdvertisedLadderUnlessAnExplicitLimitApplies() {
+        val saved = profile("720p", 30)
+        val evidence = device(encoder(budget(px2k, 60)))
+        val unconstrained = StreamingProfileSelector.selectOne("dest", "Dest", saved, StreamingMode.AUTO,
+            evidence, StartupPreflightConditions(estimatedUploadBps = 100_000_000))
+        assertEquals("1440p", unconstrained.selected!!.quality)
+        assertEquals(60, unconstrained.selected!!.fps)
+        assertTrue(unconstrained.reason.contains("preference, not a resolution or frame-rate ceiling"))
+        assertEquals(saved, unconstrained.requested)
+
+        val limited = StreamingProfileSelector.selectOne("dest", "Dest", saved, StreamingMode.AUTO,
+            evidence, StartupPreflightConditions(estimatedUploadBps = 100_000_000),
+            automaticLimits = AutomaticSelectionLimits(maxQuality = "1080p", maxFps = 30))
+        assertEquals("1080p", limited.selected!!.quality)
+        assertEquals(30, limited.selected!!.fps)
+    }
+
+    @Test
     fun autoStillStartsOnlyWhenNothingBlocks() {
         val report = StreamingProfileSelector.selectAll(
             listOf(StreamRequest("yt", "YouTube", profile("1440p", 60))),
@@ -462,7 +487,7 @@ class StreamingProfileSelectorTest {
         val lower = profile("720p", 30)
         val requests = listOf(StreamRequest("a", "A", high), StreamRequest("b", "B", lower))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 1)))
+            device(encoder(budget(px2k, 60), max = 1)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertNull(report.concurrency)
         assertEquals(listOf("a", "b"), report.selections.map { it.destinationId })
@@ -483,7 +508,7 @@ class StreamingProfileSelectorTest {
         val requests = listOf(StreamRequest("a", "A", profile("1440p", 30)),
             StreamRequest("b", "B", profile("1080p", 30)), StreamRequest("c", "C", profile("720p", 30)))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 2)))
+            device(encoder(budget(px2k, 60), max = 2)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertEquals(1, report.resourceEstimate!!.videoEncoderGroups)
         assertTrue(report.selections.all { it.reason.contains("exceed") && !it.reason.contains("only one") })
@@ -495,7 +520,7 @@ class StreamingProfileSelectorTest {
             StreamRequest("b", "B", profile("720p", 30, bitrate = 2500)),
             StreamRequest("c", "C", profile("1080p", 30, bitrate = 6000)))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 1)))
+            device(encoder(budget(px2k, 60), max = 1)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertEquals(requests.map { it.destinationId }, report.selections.map { it.destinationId })
         assertTrue(report.selections.all { it.selected!!.quality == "720p" && it.selected!!.videoBitrateKbps == 2500 })
@@ -510,7 +535,7 @@ class StreamingProfileSelectorTest {
         val requests = listOf(StreamRequest("a", "A", shared), StreamRequest("b", "B", shared),
             StreamRequest("c", "C", separate))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 2)))
+            device(encoder(budget(px2k, 60), max = 2)), automaticLimits = explicitLimits(requests))
         val demand = report.resourceEstimate!!
         assertEquals(3, demand.destinations)
         assertEquals(2, demand.videoEncoderGroups)
@@ -532,7 +557,7 @@ class StreamingProfileSelectorTest {
         val a = profile("1080p", 30)
         val b = profile("720p", 30)
         for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"),
-            b.copy(audioBitrateKbps = a.audioBitrateKbps + 32), b.copy(encoderName = "named"))) {
+            b.copy(audioBitrateKbps = a.audioBitrateKbps + 32))) {
             val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", different)), StreamingMode.AUTO, dev)
             assertFalse(report.startable)
             assertEquals(CapabilityState.UNSUPPORTED, report.concurrency)
@@ -641,7 +666,7 @@ class StreamingProfileSelectorTest {
         val selection = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
             StreamingMode.AUTO, evidence, StartupPreflightConditions(lowRamDevice = true)).selections.single()
         assertEquals(60, selection.selected!!.fps)
-        assertEquals("1080p", selection.selected!!.quality)
+        assertEquals("1440p", selection.selected!!.quality)
         assertEquals(60, selection.requested.fps)
         assertTrue(selection.reason.contains("not yet measured"))
         // Actual low-memory pressure remains a separate safety signal.

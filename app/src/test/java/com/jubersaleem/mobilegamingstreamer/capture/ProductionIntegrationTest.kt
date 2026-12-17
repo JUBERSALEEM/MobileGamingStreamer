@@ -364,4 +364,126 @@ class ProductionIntegrationTest {
         val other = JoinReservationRegistry(sessionId = 10L, maxDestinations = 4)
         assertFalse(registry.isValid(other.tryAcquire("other", configGeneration = 1L), 1L))
     }
+
+    // 21. Production AUTO selection -> route -> v2 service handoff -> actual shared-encoder inputs.
+    @Test fun smartAutoSelectedProfileIsTheSharedEncoderConfiguration() {
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts("hardware-avc", SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val saved = DestinationProfile(quality = "1080p", fps = 30,
+            orientation = com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT)
+        val report = StartupSelectionPipeline.select(
+            requests = listOf(StreamRequest("yt", "YouTube", saved)),
+            mode = StreamingMode.AUTO,
+            evidence = evidence,
+            conditions = StartupPreflightConditions(estimatedUploadBps = 100_000_000),
+            records = emptyList(),
+            nowWallMs = 10_000L,
+            keyFor = { null }
+        )
+        val selected = report.selections.single().selected!!
+        assertEquals("1440p", selected.quality) // AUTO searches beyond saved resolution.
+        assertEquals(60, selected.fps)           // and saved frame rate.
+        assertEquals(saved.orientation, selected.orientation)
+        assertEquals(CapabilityState.SUPPORTED, report.selections.single().state)
+        assertTrue(report.selections.single().reason.contains("advertised, not runtime-proven"))
+
+        val routed = StartupSelectionPipeline.route(report, listOf(
+            DestinationRouting.Requested("yt", "YouTube", saved, endpointConfigured = true)
+        )) { CapabilityRules.advertisedProfileAnswer(evidence, it) }
+        assertTrue(routed.isStartable)
+        assertTrue(routed.bound.all { it.route == DestinationRouting.Route.SHARED_ENCODER })
+        val handoff = StartupSelectionPipeline.handoff(routed,
+            urlsById = mapOf("yt" to "rtmp://receiver.invalid/live"),
+            labelsById = mapOf("yt" to "YouTube"))
+        val servicePlan = DestinationPlanCodec.decode(DestinationPlanCodec.encode(handoff))!!
+        val encoder = EncoderStartupConfiguration.resolve(
+            selected = servicePlan.encoderEntry(), legacy = null,
+            fallbackProfile = DestinationProfile(), fallbackBitrateBps = 0,
+            iframeSeconds = 3
+        )
+        assertEquals(selected, encoder.profile)
+        assertEquals(selected.dimensions(), encoder.profile.dimensions())
+        assertEquals(60, encoder.profile.fps)
+        assertEquals(selected.effectiveVideoBitrateKbps() * 1_000, encoder.initialBitrateBps)
+        assertEquals(3, encoder.iframeSeconds)
+    }
+
+    // 22. Independent handoff keeps each selected profile and group assignment intact.
+    @Test fun smartAutoSelectedProfilesReachTheirIndependentEncoderInputs() {
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts("hardware-avc", SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val landscape = DestinationProfile(quality = "720p", fps = 30)
+        val portrait = landscape.copy(orientation =
+            com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT)
+        val report = StartupSelectionPipeline.select(
+            requests = listOf(StreamRequest("a", "A", landscape), StreamRequest("b", "B", portrait)),
+            mode = StreamingMode.AUTO,
+            evidence = evidence,
+            conditions = StartupPreflightConditions(estimatedUploadBps = 100_000_000),
+            records = emptyList(), nowWallMs = 10_000L, keyFor = { null }
+        )
+        assertTrue(report.startable)
+        val routed = StartupSelectionPipeline.route(report, listOf(
+            DestinationRouting.Requested("a", "A", landscape, true),
+            DestinationRouting.Requested("b", "B", portrait, true)
+        )) { CapabilityRules.advertisedProfileAnswer(evidence, it) }
+        assertTrue(routed.isStartable)
+        assertTrue(routed.bound.all { it.route == DestinationRouting.Route.INDEPENDENT_PIPELINE })
+        val plan = StartupSelectionPipeline.handoff(routed,
+            mapOf("a" to "rtmp://a.invalid/live", "b" to "rtmp://b.invalid/live"),
+            mapOf("a" to "A", "b" to "B"))
+        val decoded = DestinationPlanCodec.decode(DestinationPlanCodec.encode(plan))!!
+        val inputs = StartupOutputInputs.independent(decoded, iframeSeconds = 2)
+        assertEquals(2, inputs.size)
+        assertEquals(setOf("LANDSCAPE", "PORTRAIT"), inputs.map { it.profile.orientation.name }.toSet())
+        assertEquals(report.selections.map { it.selected }.toSet(), inputs.map { it.profile }.toSet())
+        assertEquals(2, EncoderGroupPlan.groups(inputs.map {
+            EncoderGroupPlan.Member(it.id, it.profile, it.iframeSeconds)
+        }).size)
+    }
+
+    // 23. Named hardware evidence cannot bleed across codecs: shared RootEncoder
+    // is refused for an exact codec request, while independent OutputPipeline keeps it.
+    @Test fun smartAutoNamedEncoderIsScopedAndPinnedOnlyOnIndependentOutputs() {
+        val namedCodec = "codec.named"
+        val otherCodec = "codec.other"
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts(namedCodec, SizeRateQuery { _, _, _ -> true }, 4),
+            AvcEncoderFacts(otherCodec, SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val named = DestinationProfile(quality = "1080p", fps = 30, encoderName = namedCodec)
+        val solo = StartupSelectionPipeline.select(
+            listOf(StreamRequest("named", "Named", named)), StreamingMode.AUTO, evidence,
+            StartupPreflightConditions(estimatedUploadBps = 100_000_000), emptyList(), 10_000L) { null }
+        assertEquals(namedCodec, solo.selections.single().selected!!.encoderName)
+        val sharedRoute = StartupSelectionPipeline.route(solo, listOf(
+            DestinationRouting.Requested("named", "Named", named, endpointConfigured = true)
+        )) { CapabilityRules.advertisedProfileAnswer(evidence, it) }
+        assertFalse(sharedRoute.isStartable)
+        assertTrue(sharedRoute.refusal is DestinationRouting.Refusal.InvalidProfile)
+        assertTrue(sharedRoute.refusal!!.describe().contains("not supported by the shared engine"))
+
+        val automatic = named.copy(orientation =
+            com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT,
+            encoderName = "")
+        val multi = StartupSelectionPipeline.select(
+            listOf(StreamRequest("named", "Named", named), StreamRequest("auto", "Auto", automatic)),
+            StreamingMode.AUTO, evidence,
+            StartupPreflightConditions(estimatedUploadBps = 100_000_000), emptyList(), 10_000L) { null }
+        val independentRoute = StartupSelectionPipeline.route(multi, listOf(
+            DestinationRouting.Requested("named", "Named", named, endpointConfigured = true),
+            DestinationRouting.Requested("auto", "Auto", automatic, endpointConfigured = true)
+        )) { CapabilityRules.advertisedProfileAnswer(evidence, it) }
+        assertTrue(independentRoute.isStartable)
+        assertTrue(independentRoute.bound.all { it.route == DestinationRouting.Route.INDEPENDENT_PIPELINE })
+        val handoff = StartupSelectionPipeline.handoff(independentRoute,
+            mapOf("named" to "rtmp://named.invalid/live", "auto" to "rtmp://auto.invalid/live"),
+            mapOf("named" to "Named", "auto" to "Auto"))
+        val inputs = StartupOutputInputs.independent(
+            DestinationPlanCodec.decode(DestinationPlanCodec.encode(handoff))!!, iframeSeconds = 2)
+        assertEquals(namedCodec, inputs.single { it.id == "named" }.profile.encoderName)
+        assertEquals("", inputs.single { it.id == "auto" }.profile.encoderName)
+    }
 }

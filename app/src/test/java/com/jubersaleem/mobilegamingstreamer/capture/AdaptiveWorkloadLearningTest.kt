@@ -5,6 +5,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,11 +26,29 @@ class AdaptiveWorkloadLearningTest {
         return result
     }
 
+    private fun autoAt(
+        requests: List<StreamRequest>,
+        baseline: StreamingSelectionReport,
+        fpsLimits: Map<String, Int> = emptyMap(),
+        qualityLimits: Map<String, String> = emptyMap(),
+        conditions: StartupPreflightConditions = StartupPreflightConditions()
+    ): StreamingSelectionReport {
+        val limits = baseline.selections.associate { row ->
+            val selected = checkNotNull(row.selected)
+            row.destinationId to AutomaticSelectionLimits(
+                maxQuality = qualityLimits[row.destinationId] ?: selected.quality,
+                maxFps = fpsLimits[row.destinationId] ?: selected.fps
+            )
+        }
+        return StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device, conditions,
+            automaticLimits = limits)
+    }
+
     @Test fun realWindowsInfluenceTheRealWholeSessionStartupSelection() {
         assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, collect(RuntimeWorkloadEvidence.State.PRESSURED, 6_000, listOf("shared")))
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, collect(RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS, listOf("shared")))
         val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
-        val lower = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device)
+        val lower = autoAt(listOf(request), base, fpsLimits = mapOf("a" to 30))
         val now = 9_000_000L
         val records = listOf(AdaptiveWorkloadLearning.Record(key(base.selections)!!, AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1_000, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
             AdaptiveWorkloadLearning.Record(key(lower.selections)!!, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2_000))
@@ -46,8 +65,9 @@ class AdaptiveWorkloadLearningTest {
     private fun keyDefault(rows: List<StreamingSelection>) = key(rows)
 
     @Test fun legacyTwoMinuteCandidateCannotAuthorizeTheNewLongWindowStartup() {
-        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
-        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
+        val high = base.selections
+        val low = autoAt(listOf(request), base, fpsLimits = mapOf("a" to 30)).selections
         fun legacy(rows: List<StreamingSelection>): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             fun add(value: String) {
@@ -71,8 +91,9 @@ class AdaptiveWorkloadLearningTest {
     }
 
     @Test fun oldPressureWithoutAudioGateCannotInfluenceStartup() {
-        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
-        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
+        val high = base.selections
+        val low = autoAt(listOf(request), base, fpsLimits = mapOf("a" to 30)).selections
         fun oldKey(rows: List<StreamingSelection>): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             fun add(value: String) {
@@ -179,8 +200,9 @@ class AdaptiveWorkloadLearningTest {
     }
 
     @Test fun legacyPressureWithUncertainPacingCannotInfluenceStartup() {
-        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
-        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
+        val high = base.selections
+        val low = autoAt(listOf(request), base, fpsLimits = mapOf("a" to 30)).selections
         fun oldKey(rows: List<StreamingSelection>): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             fun add(value: String) {
@@ -214,8 +236,7 @@ class AdaptiveWorkloadLearningTest {
         val second = StreamRequest("b", "Second", request.profile)
         val requests = listOf(request, second)
         val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
-        val lowRequests = requests.map { it.copy(profile = it.profile.copy(fps = 30)) }
-        val low = StreamingProfileSelector.selectAll(lowRequests, StreamingMode.AUTO, device)
+        val low = autoAt(requests, high, fpsLimits = requests.associate { it.destinationId to 30 })
         val now = 10_000L
         val records = listOf(AdaptiveWorkloadLearning.Record(key(high.selections)!!,
             AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
@@ -254,8 +275,7 @@ class AdaptiveWorkloadLearningTest {
         val second = StreamRequest("b", "Second", request.profile.copy(orientation = OutputOrientation.PORTRAIT))
         val requests = listOf(request, second)
         val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
-        val lowRequests = listOf(request.copy(profile = request.profile.copy(fps = 30)), second)
-        val low = StreamingProfileSelector.selectAll(lowRequests, StreamingMode.AUTO, device)
+        val low = autoAt(requests, high, fpsLimits = mapOf("a" to 30))
         val now = 10_000L
         val records = listOf(AdaptiveWorkloadLearning.Record(key(high.selections)!!,
             AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1,
@@ -266,6 +286,61 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(30, decision.selections[0].selected!!.fps)
         assertEquals(60, decision.selections[1].selected!!.fps)
         assertEquals(second.profile, decision.selections[1].requested)
+    }
+
+    @Test fun automaticSelectionIgnoresSavedRateCeilingsButHonorsExplicitLimits() {
+        val advertised = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts("full-ladder", SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val saved = StreamRequest("one", "One", request.profile.copy(quality = "720p", fps = 30))
+        val unconstrained = StreamingProfileSelector.selectAll(listOf(saved), StreamingMode.AUTO,
+            advertised, StartupPreflightConditions(estimatedUploadBps = 100_000_000))
+        assertEquals("1440p", unconstrained.selections.single().selected!!.quality)
+        assertEquals(60, unconstrained.selections.single().selected!!.fps)
+
+        val uploadLimited = StreamingProfileSelector.selectAll(listOf(saved), StreamingMode.AUTO,
+            advertised, StartupPreflightConditions(estimatedUploadBps = 4_000_000))
+        assertEquals("720p", uploadLimited.selections.single().selected!!.quality)
+        assertEquals(30, uploadLimited.selections.single().selected!!.fps)
+
+        val constrained = StreamingProfileSelector.selectAll(listOf(saved), StreamingMode.AUTO,
+            advertised, StartupPreflightConditions(estimatedUploadBps = 100_000_000),
+            automaticLimits = mapOf("one" to AutomaticSelectionLimits(maxQuality = "1080p", maxFps = 30)))
+        assertEquals("1080p", constrained.selections.single().selected!!.quality)
+        assertEquals(30, constrained.selections.single().selected!!.fps)
+    }
+
+    @Test fun namedEncoderEvidenceCannotBorrowAnotherCodecOrUnclassifiedInitResult() {
+        val selected = "codec.selected"
+        val other = "codec.other"
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts(other, SizeRateQuery { _, _, _ -> true }, 4)
+        ), unclassifiedCodecs = false, initResults = mapOf(
+            "1920x1080@60" to false,
+            "1920x1080@30" to true
+        ))
+        val named = request.profile.copy(encoderName = selected, quality = "1080p", fps = 60)
+        val answer = StreamingProfileSelector.selectAll(listOf(request.copy(profile = named)),
+            StreamingMode.AUTO, evidence, StartupPreflightConditions(estimatedUploadBps = 100_000_000))
+        assertNull(answer.selections.single().selected)
+        assertNotEquals(CapabilityState.SUPPORTED, answer.selections.single().state)
+        assertEquals(false, CapabilityRules.advertisedProfileAnswer(evidence, named))
+    }
+
+    @Test fun namedEncoderDoesNotReuseIdentitylessRuntimeEvidenceFromAnotherCodec() {
+        val named = "codec.named"
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts(named, SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val saved = DestinationProfile(quality = "1440p", fps = 60, encoderName = named)
+        val key = "2560x1440@60"
+        val selection = StreamingProfileSelector.selectOne(
+            "named", "Named", saved, StreamingMode.AUTO, evidence,
+            runtime = mapOf(key to RuntimeFrameEvidence(key, windowMs = 6_000L, framesEncoded = 0L))
+        )
+        assertEquals(named, selection.selected!!.encoderName)
+        assertFalse(selection.reason.contains("unhealthy runtime window"))
+        assertTrue(selection.reason.contains("sustained performance and upload capacity are not yet measured"))
     }
 
     @Test fun interruptedOrChangedContextsNeverTeachAStaleProfile() {
@@ -310,7 +385,7 @@ class AdaptiveWorkloadLearningTest {
         val second = StreamRequest("b", "Second", request.profile.copy(orientation = OutputOrientation.PORTRAIT))
         val requests = listOf(request, second)
         val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
-        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30)), second), StreamingMode.AUTO, device)
+        val low = autoAt(requests, high, fpsLimits = mapOf("a" to 30))
         val now = 1_000_000L
         val records = mutableListOf<AdaptiveWorkloadLearning.Record>()
         fun session(fps: Int, pressured: Boolean, duration: Long, context: String) {
@@ -365,7 +440,7 @@ class AdaptiveWorkloadLearningTest {
 
     @Test fun newerSuccessSupersedesPressureAndCandidateMustAlsoBeFresh() {
         val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
-        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device)
+        val low = autoAt(listOf(request), high, fpsLimits = mapOf("a" to 30))
         val now = 10_000L
         val highKey = key(high.selections)!!
         val lowKey = key(low.selections)!!
@@ -464,19 +539,20 @@ class AdaptiveWorkloadLearningTest {
 
     @Test fun experienceDrivenStartupStepsDownResolutionAt30FpsWhen30FpsHasPressureAndLowerQualityHasLocalWindow() {
         val req30 = StreamRequest("a", "First", DestinationProfile(quality = "1080p", fps = 30))
-        val req720 = StreamRequest("a", "First", DestinationProfile(quality = "720p", fps = 30))
-        val sel1080 = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device)
-        val sel720 = StreamingProfileSelector.selectAll(listOf(req720), StreamingMode.AUTO, device)
+        val conditions = StartupPreflightConditions(lowMemory = true)
+        val base = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device, conditions)
+        val lower = autoAt(listOf(req30), base, qualityLimits = mapOf("a" to "1080p"), conditions = conditions)
+        assertEquals("1440p", base.selections.single().selected!!.quality)
         val nowWall = 3_000_000L
         val records = listOf(
             AdaptiveWorkloadLearning.Record(
-                key(sel1080.selections)!!,
+                key(base.selections)!!,
                 AdaptiveWorkloadLearning.Observation.PRESSURE,
                 nowWall - 1_000L,
                 setOf(AdaptiveWorkloadLearning.groupDigest("shared"))
             ),
             AdaptiveWorkloadLearning.Record(
-                key(sel720.selections)!!,
+                key(lower.selections)!!,
                 AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
                 nowWall - 2_000L
             )
@@ -485,27 +561,28 @@ class AdaptiveWorkloadLearningTest {
             listOf(req30),
             StreamingMode.AUTO,
             device,
-            StartupPreflightConditions(),
+            conditions,
             records,
             nowWall,
             ::keyDefault
         )
-        assertEquals("720p", autoSelected.selections.single().selected!!.quality)
+        assertEquals("1080p", autoSelected.selections.single().selected!!.quality)
         assertEquals(30, autoSelected.selections.single().selected!!.fps)
         assertEquals("1080p", autoSelected.selections.single().requested.quality)
     }
 
     @Test fun live30FpsResolutionStepDownEmitsVerifiedReliefAndDrivesNextStartupWithoutFalseLocalWindow() {
         val req30 = StreamRequest("a", "First", DestinationProfile(quality = "1080p", fps = 30))
-        val sel1080 = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device)
-        val highKey = key(sel1080.selections)!!
+        val conditions = StartupPreflightConditions(lowMemory = true)
+        val baseline = StreamingProfileSelector.selectAll(listOf(req30), StreamingMode.AUTO, device, conditions)
+        val highKey = key(baseline.selections)!!
         val collector = AdaptiveWorkloadLearning.Collector(setOf("a"))
         val records = mutableListOf<AdaptiveWorkloadLearning.Record>()
         val nowWall = 4_000_000L
+        val px1440p30 = 2560L * 1440 * 30
         val px1080p30 = 1920L * 1080 * 30
-        val px720p30 = 1280L * 720 * 30
 
-        // 1. Pressure observed at 1080p30
+        // 1. Pressure observed at the policy-capped 1440p30 starting profile.
         val pressureObs = collector.observe(
             AdaptiveWorkloadLearning.Sample(
                 1_000L,
@@ -516,8 +593,8 @@ class AdaptiveWorkloadLearningTest {
                         appliedFps = 30,
                         sceneRevision = 1L,
                         evidence = RuntimeWorkloadEvidence.State.PRESSURED,
-                        requestedPixelsPerSecond = px1080p30,
-                        appliedPixelsPerSecond = px1080p30
+                        requestedPixelsPerSecond = px1440p30,
+                        appliedPixelsPerSecond = px1440p30
                     )
                 ),
                 true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
@@ -527,7 +604,7 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, pressureObs)
         records += AdaptiveWorkloadLearning.Record(highKey, pressureObs!!, nowWall + 1_000L, collector.pressuredGroups)
 
-        // 2. Live transactional step-down to 720p30 runs healthy for 30s -> emits VERIFIED_RELIEF, never LOCAL_WINDOW
+        // 2. Live transactional step-down to 1080p30 runs healthy for 30s -> emits VERIFIED_RELIEF, never LOCAL_WINDOW
         var reliefObs: AdaptiveWorkloadLearning.Observation? = null
         for (t in 2_000L..34_000L step 2_000L) {
             val obs = collector.observe(
@@ -540,8 +617,8 @@ class AdaptiveWorkloadLearningTest {
                             appliedFps = 30,
                             sceneRevision = 1L,
                             evidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
-                            requestedPixelsPerSecond = px1080p30,
-                            appliedPixelsPerSecond = px720p30
+                            requestedPixelsPerSecond = px1440p30,
+                            appliedPixelsPerSecond = px1080p30
                         )
                     ),
                     true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
@@ -553,18 +630,18 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF, reliefObs)
         records += AdaptiveWorkloadLearning.Record(highKey, reliefObs!!, nowWall + 34_000L, collector.pressuredGroups)
 
-        // 3. Next Smart Auto startup selects 720p30 based on PRESSURE + VERIFIED_RELIEF
+        // 3. Next Smart Auto startup selects 1080p30 based on PRESSURE + VERIFIED_RELIEF
         val decoded = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, nowWall + 35_000L), nowWall + 35_000L)
         val autoSelected = ExperienceDrivenStartup.select(
             listOf(req30),
             StreamingMode.AUTO,
             device,
-            StartupPreflightConditions(),
+            conditions,
             decoded,
             nowWall + 35_000L,
             ::keyDefault
         )
-        assertEquals("720p", autoSelected.selections.single().selected!!.quality)
+        assertEquals("1080p", autoSelected.selections.single().selected!!.quality)
         assertEquals(30, autoSelected.selections.single().selected!!.fps)
         assertEquals("1080p", autoSelected.selections.single().requested.quality)
     }

@@ -1683,8 +1683,8 @@ class MainActivity : ComponentActivity() {
                                 startupStage == "SCENES" && startupReviewPlan().sceneBlockReason != null -> {
                                     status = startupReviewPlan().sceneBlockReason.orEmpty()
                                 }
-                                StartupGuide.next(startupStage) != null -> {
-                                    val next = StartupGuide.next(startupStage)!!
+                                StartupGuide.next(startupStage, streamingMode) != null -> {
+                                    val next = StartupGuide.next(startupStage, streamingMode)!!
                                     showStartupStage(next, "Review each named platform. Controls save immediately; verify the selected plan before publishing.")
                                 }
                                 startupStage in listOf("ERROR", "STOPPED") -> {
@@ -1696,7 +1696,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onBackStartupGuide = {
-                            StartupGuide.previous(startupStage)?.let { showStartupStage(it, "Review saved settings for each selected platform.") }
+                            StartupGuide.previous(startupStage, streamingMode)?.let { showStartupStage(it, "Review saved settings for each selected platform.") }
                         },
                         onStopLive = { onStopLive() },
                         onReconnectCapture = { reconnectCapture() },
@@ -2841,29 +2841,17 @@ class MainActivity : ComponentActivity() {
         }
         val selectedById = report.selections.mapNotNull { s -> s.selected?.let { s.destinationId to it } }.toMap()
         liveSelectedProfiles = selectedById
-        val requested = requestedRaw.map { (req, url) ->
-            req.copy(profile = selectedById[req.destinationId] ?: req.profile) to url
-        }
-        val routed = DestinationRouting.route(
-            requested.map { it.first },
-            capabilityProbe = startupCapabilityProbe
-        )
+        val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
+            report, requestedRaw.map { it.first }, startupCapabilityProbe)
         if (!routed.isStartable) return LiveRouting(routed, empty)
-        val urlById = requested.associate { (req, url) -> req.destinationId to url }
-        val bound = routed.bound.map { item ->
-            DestinationPlanCodec.BoundOutput(
-                destinationId = item.destinationId,
-                profile = item.profile,
-                independent = item.route == DestinationRouting.Route.INDEPENDENT_PIPELINE,
-                url = urlById[item.destinationId].orEmpty()
-            )
-        }
+        val v2Plan = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.handoff(
+            routed,
+            urlsById = requestedRaw.associate { (req, url) -> req.destinationId to url },
+            labelsById = requestedRaw.map { it.first }.associate { it.destinationId to it.label }
+        )
         return LiveRouting(
             routed,
-            DestinationPlanCodec.build(
-                bound,
-                labels = requested.map { it.first }.associate { it.destinationId to it.label }
-            ),
+            v2Plan,
             requestedRaw.associate { (req, _) -> req.destinationId to req.profile }
         )
     }
@@ -3072,7 +3060,10 @@ class MainActivity : ComponentActivity() {
     /** Both review and handoff run the same whole-session experience selection. */
     private fun selectStartupProfiles(requests: List<StreamRequest>): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
         val now = System.currentTimeMillis()
-        val report = com.jubersaleem.mobilegamingstreamer.capture.ExperienceDrivenStartup.select(
+        // The same pure production resolver is used by review and the actual
+        // destination handoff. At preflight, runtime evidence is intentionally
+        // absent; only honest codec advertisement/init evidence can qualify here.
+        return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.select(
             requests, streamingMode, encoderEvidence, startupConditions(),
             com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now), now
         ) { selections ->
@@ -3081,20 +3072,6 @@ class MainActivity : ComponentActivity() {
                 com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.key(
                     this, profiles, currentStartupSessionSettings(), reviewed = false)
         }
-        // Phase 07: an honest four-layer qualification gate over the exact
-        // configurations that still carry a selection. A config the platform reports
-        // as UNSUPPORTED (a real recorded init failure or a complete negative advertisement)
-        // cannot be selected silently; everything else keeps its honest label.
-        //
-        // This gate intentionally receives NO runtime/sustained evidence maps: they
-        // are session-scoped evidence from the live engine's per-group recovery
-        // controllers, and no session exists yet at GO LIVE review/handoff time.
-        // The gate therefore presents advertisement/init-tier honesty here — never a
-        // fabricated production tier. Real frame-production evidence, when it exists,
-        // is consumed by the in-session recovery/adaptation paths.
-        return com.jubersaleem.mobilegamingstreamer.capture.CapabilityConfirmationPolicy.confirm(
-            report, encoderEvidence
-        )
     }
 
     /** No traffic is sent and no advertised link speed is treated as usable
@@ -3129,7 +3106,8 @@ class MainActivity : ComponentActivity() {
         val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
             DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
         } }
-        val routed = DestinationRouting.route(requested, capabilityProbe = startupCapabilityProbe)
+        val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
+            report, requested, startupCapabilityProbe)
         return StartupGuideReview(
             outputs = report.selections.map { selection ->
                 val route = routed.bound.firstOrNull { it.destinationId == selection.destinationId }?.route

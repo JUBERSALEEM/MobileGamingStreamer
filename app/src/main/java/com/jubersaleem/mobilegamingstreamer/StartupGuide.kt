@@ -5,12 +5,44 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 
 /** Setup navigation is separate from asynchronous service checkpoints. No credentials or endpoints. */
 object StartupGuide {
+    /** Full optional setup used by CUSTOM and the quality/performance modes. */
     val steps = listOf("DESTINATIONS", "METADATA", "ORIENTATION", "SCENES", "RESOLUTION", "FRAMERATE", "BITRATE", "PICTURE", "OUTPUT")
     val labels = listOf("Platforms", "Broadcast info", "Orientation", "Scene layouts", "Resolution", "Frame rate", "Video bitrate", "Picture & audio", "Verify plan")
+
+    /** Smart Auto keeps the required destination/orientation choices visible,
+     * while optional technical tuning stays out of the normal start path. */
+    fun stepsFor(mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): List<String> =
+        if (mode == com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.AUTO)
+            listOf("DESTINATIONS", "METADATA", "ORIENTATION", "SCENES", "OUTPUT")
+        else steps
+
     fun isSetup(stage: String) = stage in steps
-    fun next(stage: String): String? = steps.indexOf(stage).takeIf { it >= 0 && it < steps.lastIndex }?.let { steps[it + 1] }
-    fun previous(stage: String): String? = steps.indexOf(stage).takeIf { it > 0 }?.let { steps[it - 1] }
-    fun label(stage: String): String = steps.indexOf(stage).takeIf { it >= 0 }?.let { "Step ${it + 1} / ${steps.size} · ${labels[it]}" } ?: stage
+    fun next(stage: String): String? = next(stage, com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.CUSTOM)
+    fun previous(stage: String): String? = previous(stage, com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.CUSTOM)
+
+    /** When a user switches modes mid-guide, skip newly hidden steps without
+     * trapping navigation on the now-optional technical page. */
+    fun next(stage: String, mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): String? {
+        val index = steps.indexOf(stage)
+        if (index < 0) return null
+        return stepsFor(mode).firstOrNull { steps.indexOf(it) > index }
+    }
+
+    fun previous(stage: String, mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): String? {
+        val index = steps.indexOf(stage)
+        if (index < 0) return null
+        return stepsFor(mode).lastOrNull { steps.indexOf(it) < index }
+    }
+
+    fun label(stage: String): String = label(stage, com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.CUSTOM)
+    fun label(stage: String, mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): String {
+        val index = steps.indexOf(stage)
+        if (index < 0) return stage
+        val visible = stepsFor(mode)
+        val visibleIndex = visible.indexOf(stage)
+        return if (visibleIndex >= 0) "Step ${visibleIndex + 1} / ${visible.size} · ${labels[index]}"
+        else "Optional tuning · ${labels[index]}"
+    }
     fun profileLine(p: DestinationProfile): String {
         val (w,h) = p.dimensions()
         return "${p.orientation.name} · ${p.quality} ($w × $h) · ${p.fps} FPS · ${p.effectiveVideoBitrateKbps()} kbps" +

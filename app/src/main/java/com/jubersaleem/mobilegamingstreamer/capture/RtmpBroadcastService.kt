@@ -2951,27 +2951,38 @@ class RtmpBroadcastService : Service() {
                         "@" + planEntry.fps + " " + planEntry.orientation
                 )
             }
-            val quality = selectedEntry?.quality ?: planEntry?.quality
-                ?: intent.getStringExtra(EXTRA_QUALITY)
-                ?: "1080p"
-            val orientation = selectedEntry?.orientation ?: planEntry?.orientation
-                ?: intent.getStringExtra(EXTRA_ORIENTATION)
-                ?: "AUTO"
-            val fps = (selectedEntry?.fps ?: planEntry?.fps ?: intent.getIntExtra(EXTRA_FPS, 30)).coerceIn(30, 60)
-            // Portrait is a real vertical canvas, not a rotated landscape resolution.
-            val portrait = when (orientation) {
-                "PORTRAIT" -> true
-                "LANDSCAPE" -> false
-                else -> screenHeight > screenWidth
+            // v2 selected media is authoritative; v1/scalars remain legacy fallbacks.
+            // The same pure resolver is covered by the production integration suite.
+            val fallbackOrientation = when (intent.getStringExtra(EXTRA_ORIENTATION)) {
+                "PORTRAIT" -> com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
+                "LANDSCAPE" -> com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.LANDSCAPE
+                else -> if (screenHeight > screenWidth)
+                    com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
+                else com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.LANDSCAPE
             }
+            val fallbackProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+                orientation = fallbackOrientation,
+                quality = intent.getStringExtra(EXTRA_QUALITY) ?: "1080p",
+                fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(30, 60),
+                scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL
+            )
+            val startupConfig = EncoderStartupConfiguration.resolve(
+                selected = selectedEntry,
+                legacy = planEntry,
+                fallbackProfile = fallbackProfile,
+                fallbackBitrateBps = intent.getIntExtra(EXTRA_STREAM_BITRATE, 0),
+                iframeSeconds = intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0)
+            )
+            val quality = startupConfig.profile.quality
+            val fps = startupConfig.profile.fps.coerceIn(30, 60)
+            // Portrait is a real vertical canvas, not a rotated landscape resolution.
+            val portrait = startupConfig.profile.orientation ==
+                com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
             // Preflight already selected the explicit plan: do not downgrade it again.
             val candidates = VideoProfileSelector.build(quality, fps, portrait)
             val profileCandidates = if (selectedEntry != null || planEntry != null) candidates.take(1) else candidates
-            // M3/M4: manual workspace selections. A non-positive bitrate
-            // means "profile default"; the I-frame interval coerces to
-            // the supported 1–4s window (2s default).
-            val customBitrateBps = selectedEntry?.videoBitrateKbps?.times(1000) ?: intent.getIntExtra(EXTRA_STREAM_BITRATE, 0)
-            val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
+            val customBitrateBps = startupConfig.initialBitrateBps
+            val iframeSeconds = startupConfig.iframeSeconds
 
             // RtmpDisplay.prepareAudio() captures ONLY the microphone. It never configures
             // AudioPlaybackCapture, which is why BGMI gunshots/game effects were absent.
@@ -3141,6 +3152,7 @@ class RtmpBroadcastService : Service() {
                 // profile only (clamped into its safe range);
                 // fallbacks keep their table defaults so a step-down
                 // never carries an oversized bitrate with it.
+                val nextCandidateWillRun = index + 1 < profileCandidates.size
                 val attemptBitrate = if (index == 0 && customBitrateBps > 0) {
                     if (selectedEntry != null) customBitrateBps
                     else BitratePolicy.clampBitrate(candidate.quality, candidate.fps, customBitrateBps)
@@ -3153,7 +3165,8 @@ class RtmpBroadcastService : Service() {
                         iframeSeconds, 0
                     )
                 } catch (error: Exception) {
-                    Log.w(TAG, sanitizeDiagnosticText("Encoder rejected ${candidate.label}; trying next profile") + " (" + error.javaClass.simpleName + ")")
+                    val fallbackNote = if (nextCandidateWillRun) "trying next profile" else "no alternate profile was planned"
+                    Log.w(TAG, sanitizeDiagnosticText("Encoder rejected ${candidate.label}; $fallbackNote") + " (" + error.javaClass.simpleName + ")")
                     false
                 }
                 if (prepared) {
@@ -3161,7 +3174,8 @@ class RtmpBroadcastService : Service() {
                     selectedBitrate = attemptBitrate
                     break
                 }
-                Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; trying fallback")
+                val fallbackNote = if (nextCandidateWillRun) "trying fallback" else "no fallback rung will be tried"
+                Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; $fallbackNote")
             }
             val activeProfile = selectedProfile
                 ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Try 720p30 or select another lower profile explicitly; planned outputs were not silently lowered.")
@@ -3339,13 +3353,13 @@ class RtmpBroadcastService : Service() {
         // gets its own copy in its own PipelineInput, and each encoder is
         // configured from that copy, so no output's setting overwrites another's.
         val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
-        val inputs = independent.map { entry ->
+        val inputs = StartupOutputInputs.independent(plan, iframeSeconds).map { output ->
             DualOutputEngine.PipelineInput(
-                id = entry.destinationId,
-                label = entry.label,
-                profile = entry.toProfile(),
-                url = entry.url,
-                iframeSeconds = iframeSeconds
+                id = output.id,
+                label = output.label,
+                profile = output.profile,
+                url = output.url,
+                iframeSeconds = output.iframeSeconds
             )
         }
 

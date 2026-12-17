@@ -653,8 +653,13 @@ fun StreamWorkspacePage(
                         )
                     }
                     Text(
-                        text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
-                            "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
+                        text = if (streamingMode == StreamingMode.AUTO) {
+                            "The starting profile uses available encoder evidence, explicit bitrate budgets, and Android safety limits. Network reachability is not upload capacity, and a pre-check is not proof of successful preparation. " +
+                                "If the reviewed encoder configuration fails, startup reports the failure instead of silently lowering the selected profile."
+                        } else {
+                            "These are saved output settings. Encoder pre-checks are not proof of successful preparation, and network reachability is not upload capacity. " +
+                                "A reviewed encoder configuration failure is reported instead of silently lowering the selected profile."
+                        },
                         color = p.muted,
                         fontSize = 10.compactSp,
                         lineHeight = 14.compactLineSp

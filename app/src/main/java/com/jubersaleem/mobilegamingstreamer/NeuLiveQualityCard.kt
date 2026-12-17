@@ -49,7 +49,7 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                         Text(option.label, color = if (chosen) p.primaryInk else p.text,
                             fontSize = 13.compactSp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.25f))
                         Text(when (option) {
-                            StreamingMode.AUTO -> "Checks encoder support"
+                            StreamingMode.AUTO -> "Selects a starting profile"
                             StreamingMode.HIGH_QUALITY -> "Prioritizes detail"
                             StreamingMode.PERFORMANCE -> "Prioritizes stability"
                             StreamingMode.CUSTOM -> "$quality · $fps FPS"
@@ -57,8 +57,10 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                     }
                 }
             }
-            Text("Quality follows the selected mode, encoder support and network conditions. " +
-                "Each platform keeps its reviewed output profile.", color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
+            Text(if (mode == StreamingMode.AUTO)
+                "Smart Auto searches the available profile ladder against encoder evidence and explicit safety limits. Saved resolution and frame rate are preferences; unknown upload follows a conservative startup policy. This starting choice does not measure current sustained performance, upload capacity, or receiver playback. Each platform keeps its reviewed profile."
+                else "Quality follows the selected mode and encoder support. Network reachability is not upload capacity, and receiver playback is not verified here. Each platform keeps its reviewed profile.",
+                color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
             ClayButton("CUSTOMIZE ORIENTATION, RESOLUTION & FRAME RATE", onCustomize,
                 style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
         }

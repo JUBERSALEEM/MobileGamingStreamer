@@ -30,8 +30,9 @@ data class DestinationProfile(
     /** Video codec name; only H.264/AVC is supported by the engine. */
     val videoCodec: String = VideoCodecs.AVC,
     /**
-     * Encoder selection; empty = let the capability probe choose.
-     * A named encoder is honoured only if it is present on the device.
+     * Encoder selection; empty = let the engine choose from its compatible set.
+     * The independent pipeline can pin a named encoder; the shared RootEncoder
+     * route refuses named requests rather than silently substituting another codec.
      */
     val encoderName: String = "",
     /** Audio codec; the engine supports AAC only. */

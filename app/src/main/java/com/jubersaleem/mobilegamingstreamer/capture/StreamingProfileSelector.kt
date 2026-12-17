@@ -245,14 +245,29 @@ object CapabilityRules {
             SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
     }
 
+    /** Scope a request to its explicitly named hardware encoder. Init/runtime
+     * evidence in this legacy ledger has no codec identity, so it is not reused
+     * for a named encoder; a different codec's pass/failure cannot qualify it. */
+    fun scopedToEncoder(evidence: DeviceEncoderEvidence, encoderName: String): DeviceEncoderEvidence {
+        if (encoderName.isBlank()) return evidence
+        val matches = evidence.hardwareAvcEncoders.filter { it.name == encoderName }
+        return evidence.copy(
+            hardwareAvcEncoders = matches,
+            unclassifiedCodecs = if (matches.isNotEmpty()) false else evidence.unclassifiedCodecs,
+            softwareAvcEncoders = emptyList(),
+            initResults = emptyMap()
+        )
+    }
+
     /** Nullable routing adapter: false is reserved for complete negative evidence.
      * A positive is an advertisement only, not proof of simultaneous operation. */
     fun advertisedProfileAnswer(evidence: DeviceEncoderEvidence, profile: DestinationProfile): Boolean? {
         val (width, height) = profile.dimensions()
         val snappedFps = DestinationProfileRules.snapFps(profile.fps)
-        val hw = effective(evidence, width, height, snappedFps)
-        val state = if (hw == CapabilityState.UNSUPPORTED && evidence.softwareAvcEncoders.isNotEmpty() &&
-            snappedFps <= 30 && width * height <= 1280 * 720
+        val scoped = scopedToEncoder(evidence, profile.encoderName)
+        val hw = effective(scoped, width, height, snappedFps)
+        val state = if (profile.encoderName.isBlank() && hw == CapabilityState.UNSUPPORTED &&
+            evidence.softwareAvcEncoders.isNotEmpty() && snappedFps <= 30 && width * height <= 1280 * 720
         ) {
             softwareFallback(evidence, width, height, snappedFps)
         } else hw
@@ -304,6 +319,23 @@ data class StreamRequest(
     val profile: DestinationProfile
 )
 
+/** A bounded AUTO-only ceiling derived from an explicit policy decision
+ * (for example a proven encoder/group limit or verified local history). Saved
+ * resolution/FPS are preferences in AUTO, not implicit ceilings. */
+data class AutomaticSelectionLimits(
+    val maxQuality: String? = null,
+    val maxFps: Int? = null
+) {
+    init {
+        require(maxQuality == null || maxQuality in DestinationProfileRules.QUALITIES)
+        require(maxFps == null || maxFps == 30 || maxFps == 60)
+    }
+
+    fun permits(quality: String, fps: Int): Boolean =
+        (maxQuality == null || DestinationProfileRules.QUALITIES.indexOf(quality) <= DestinationProfileRules.QUALITIES.indexOf(maxQuality)) &&
+            (maxFps == null || fps <= maxFps)
+}
+
 /**
  * The outcome for one destination.
  *
@@ -323,13 +355,14 @@ data class StreamingSelection(
 ) {
     val blocked: Boolean get() = selected == null
 
-    /** True when resolution, frame rate or orientation differ from the request. */
+    /** True when resolution, frame rate, orientation or effective bitrate differ from the request. */
     val adjusted: Boolean
         get() {
             val chosen = selected ?: return false
             return chosen.quality != requested.quality ||
                 chosen.fps != requested.fps ||
-                chosen.orientation != requested.orientation
+                chosen.orientation != requested.orientation ||
+                chosen.effectiveVideoBitrateKbps() != requested.effectiveVideoBitrateKbps()
         }
 
     /** One line for the UI. Shows requested versus selected only when they differ. */
@@ -415,15 +448,16 @@ private val ALL_RUNGS: List<Rung> = DestinationProfileRules.QUALITIES.flatMap { 
 private fun atMost(rung: Rung, cap: Rung): Boolean = rung.pixels <= cap.pixels && rung.fps <= cap.fps
 
 /**
- * Candidates in the order each mode prefers. None is above the saved request.
- * - AUTO keeps the requested frame rate first, then steps resolution down.
- * - HIGH QUALITY keeps resolution first, then steps frame rate down.
+ * Candidates in the order each mode prefers.
+ * - AUTO evaluates the full supported ladder; the saved resolution/FPS are not
+ *   ceilings. Explicit bitrate ceilings and verified safety limits are applied
+ *   separately by [StreamingProfileSelector].
+ * - HIGH QUALITY keeps the saved resolution ceiling first, then steps frame rate down.
  * - PERFORMANCE is 30 fps, up to 1080p, for steady pacing.
  * - CUSTOM is the saved value only. It is never searched.
  */
 private fun candidatesFor(mode: StreamingMode, requested: Rung): List<Rung> = when (mode) {
     StreamingMode.AUTO -> ALL_RUNGS
-        .filter { atMost(it, requested) }
         .sortedWith(compareByDescending<Rung> { it.fps }.thenByDescending { it.pixels })
     StreamingMode.HIGH_QUALITY -> ALL_RUNGS
         .filter { atMost(it, requested) }
@@ -500,7 +534,8 @@ object StreamingProfileSelector {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions = StartupPreflightConditions(),
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
-        sustained: Map<String, Long> = emptyMap()
+        sustained: Map<String, Long> = emptyMap(),
+        automaticLimits: Map<String, AutomaticSelectionLimits> = emptyMap()
     ): StreamingSelectionReport {
         val perDestConditions = if (mode == StreamingMode.AUTO && requests.isNotEmpty() &&
             conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
@@ -511,7 +546,8 @@ object StreamingProfileSelector {
                 .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
-        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, perDestConditions, runtime, sustained) }
+        val individual = requests.map { req -> selectOne(req.destinationId, req.label, req.profile, mode, evidence,
+            perDestConditions, runtime, sustained, automaticLimits[req.destinationId] ?: AutomaticSelectionLimits()) }
         fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
             rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
                 if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
@@ -532,10 +568,13 @@ object StreamingProfileSelector {
             exceedsMultiEncoderSustainableBudget(activeGroups, evidence)
         ) {
             requests.map { req ->
-                val cappedReq = if (DestinationProfileRules.snapFps(req.profile.fps) > 30) req.profile.copy(fps = 30) else req.profile
-                val stepped = selectOne(req.destinationId, req.label, cappedReq, mode, evidence, perDestConditions)
                 val orig = afterInstanceResolve.first { it.destinationId == req.destinationId }
-                if (stepped.selected == null || orig.selected?.fps != 60) orig
+                val prior = orig.selected
+                if (prior == null || prior.fps != 60) return@map orig
+                val stepped = selectOne(req.destinationId, req.label, req.profile, mode, evidence,
+                    perDestConditions, automaticLimits = AutomaticSelectionLimits(
+                        maxQuality = prior.quality, maxFps = 30))
+                if (stepped.selected == null) orig
                 else orig.copy(
                     selected = stepped.selected,
                     selectedText = stepped.selectedText,
@@ -581,7 +620,8 @@ object StreamingProfileSelector {
         val ceiling = profiles.minOf { it.effectiveVideoBitrateKbps() }
         val commonRequest = profiles.first().copy(quality = quality, fps = fps, videoBitrateKbps = ceiling)
         val candidate = selectOne(rows.first().destinationId, rows.first().label, commonRequest,
-            StreamingMode.AUTO, evidence, conditions, runtime, sustained)
+            StreamingMode.AUTO, evidence, conditions, runtime, sustained,
+            AutomaticSelectionLimits(maxQuality = quality, maxFps = fps))
         val selected = candidate.selected ?: return null
         // A common rung must remain within every already-selected profile and
         // each user's explicit ceiling. Refuse rather than invent a legal rate.
@@ -630,7 +670,8 @@ object StreamingProfileSelector {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions = StartupPreflightConditions(),
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
-        sustained: Map<String, Long> = emptyMap()
+        sustained: Map<String, Long> = emptyMap(),
+        automaticLimits: AutomaticSelectionLimits = AutomaticSelectionLimits()
     ): StreamingSelection {
         // runtime/sustained are session-scoped evidence from the live engine's
         // per-group recovery controllers. The pre-GO LIVE review path passes empty
@@ -645,26 +686,31 @@ object StreamingProfileSelector {
         }
         val requestedText = describe(requestedRung, portrait, requestedKbps)
 
-        fun stateOf(rung: Rung): CapabilityState {
-            val (w, h) = rung.dimensions(portrait)
-            val hw = CapabilityRules.effective(evidence, w, h, rung.fps)
-            return if (hw == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
-                CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
-            } else hw
-        }
+        val requestEvidence = CapabilityRules.scopedToEncoder(evidence, requested.encoderName)
+        val requestRuntime = if (requested.encoderName.isBlank()) runtime else emptyMap()
+        val requestSustained = if (requested.encoderName.isBlank()) sustained else emptyMap()
 
         fun sustainableVerdictOf(rung: Rung): SustainableVerdict {
             val (w, h) = rung.dimensions(portrait)
             val key = DeviceCapabilityQualification.configKey(w, h, rung.fps)
-            val verdict = CapabilityRules.sustainableVerdict(evidence, w, h, rung.fps, runtime[key], sustained[key])
+            val verdict = CapabilityRules.sustainableVerdict(
+                requestEvidence, w, h, rung.fps, requestRuntime[key], requestSustained[key])
             // Software AVC fallback stays honest: an advertised hardware refusal is
-            // never silently upgraded to runtime-proven.
-            if (verdict.state == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO && evidence.softwareAvcEncoders.isNotEmpty()) {
+            // never silently upgraded to runtime-proven. A named codec is exact and
+            // may not silently fall back to a different software encoder.
+            if (verdict.state == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO &&
+                requested.encoderName.isBlank() && evidence.softwareAvcEncoders.isNotEmpty()) {
                 val fallback = CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
                 if (fallback == CapabilityState.SUPPORTED) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.ADVERTISED)
                 if (fallback == CapabilityState.UNKNOWN) return SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
             }
             return verdict
+        }
+
+        fun stateOf(rung: Rung): CapabilityState {
+            if (mode == StreamingMode.AUTO) return sustainableVerdictOf(rung).state
+            val (w, h) = rung.dimensions(portrait)
+            return CapabilityRules.effective(requestEvidence, w, h, rung.fps)
         }
 
         fun sustainableStateOf(rung: Rung): CapabilityState = sustainableVerdictOf(rung).state
@@ -707,7 +753,8 @@ object StreamingProfileSelector {
             else -> 0
         }
         val ladder = candidatesFor(mode, requestedRung).filter {
-            (limitReason == null || it.fps <= 30) &&
+            (mode != StreamingMode.AUTO || automaticLimits.permits(it.quality, it.fps)) &&
+                (limitReason == null || it.fps <= 30) &&
                 (!unknownUpload || (it.fps <= 30 && it.quality == "720p")) &&
                 (qualityCap == null || DestinationProfileRules.QUALITIES.indexOf(it.quality) <= DestinationProfileRules.QUALITIES.indexOf(qualityCap)) &&
                 (effectiveCeilingKbps <= 0 || BitratePolicy.rangeFor(it.quality, it.fps).minBps / 1000 <= effectiveCeilingKbps)
@@ -747,10 +794,10 @@ object StreamingProfileSelector {
         val (rung, state) = chosen
         val chosenSource = if (mode == StreamingMode.AUTO) sustainableVerdictOf(rung).source else null
         val chosenKey = DeviceCapabilityQualification.configKey(rung.dimensions(portrait).first, rung.dimensions(portrait).second, rung.fps)
-        val chosenRuntime = runtime[chosenKey]
+        val chosenRuntime = requestRuntime[chosenKey]
         val kbps = bitrateKbps(mode, rung, effectiveCeilingKbps)
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
-        val topState = states.firstOrNull()?.second ?: CapabilityState.UNKNOWN
+        val requestedState = stateOf(requestedRung)
         val perfPointSteppedDown = mode == StreamingMode.AUTO && rung != requestedRung &&
             stateOf(requestedRung) == CapabilityState.SUPPORTED &&
             sustainableStateOf(requestedRung) == CapabilityState.UNSUPPORTED
@@ -776,7 +823,7 @@ object StreamingProfileSelector {
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
                     "Using ${rung.nickname()}, ${evidenceLabel(chosenSource)}; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
-            } else reasonFor(mode, requestedRung, rung, state, topState, chosenSource, chosenRuntime)
+            } else reasonFor(mode, requestedRung, rung, state, requestedState, chosenSource, chosenRuntime)
         )
     }
 
@@ -865,7 +912,7 @@ object StreamingProfileSelector {
         requestedRung: Rung,
         chosen: Rung,
         state: CapabilityState,
-        topState: CapabilityState,
+        requestedState: CapabilityState,
         source: EvidenceSource? = null,
         chosenRuntime: RuntimeFrameEvidence? = null
     ): String {
@@ -893,13 +940,24 @@ object StreamingProfileSelector {
                     "It is tested when you go live."
             }
         }
+        val usesMoreThanPreference = chosen.pixels > requested.pixels || chosen.fps > requested.fps
+        if (mode == StreamingMode.AUTO && usesMoreThanPreference) {
+            val evidenceText = if (state == CapabilityState.SUPPORTED) evidenceLabel(source)
+                else "unverified"
+            return "Smart Auto selected $pick from the full profile ladder; saved $req is a preference, not a resolution or frame-rate ceiling. " +
+                "This choice is $evidenceText; sustained performance and upload capacity are not yet measured at start. Your saved profile is unchanged."
+        }
         val why = when {
             mode == StreamingMode.PERFORMANCE -> "Performance mode keeps 30 fps and up to 1080p for steady pacing."
-            topState == CapabilityState.UNSUPPORTED -> "$req is not advertised by this device's encoder."
-            else -> "$req is not verified on this device."
+            requestedState == CapabilityState.UNSUPPORTED -> "$req is not advertised by this device's selected encoder."
+            requestedState == CapabilityState.UNKNOWN || requestedState == CapabilityState.NOT_TESTED -> "$req is not verified on this device."
+            mode == StreamingMode.AUTO && source == EvidenceSource.RUNTIME_PROVEN -> "Recent local output evidence favors $pick over the saved $req; it is not a capacity guarantee."
+            mode == StreamingMode.AUTO && source == EvidenceSource.SUSTAINED -> "A prior sustained local window favors $pick over the saved $req; current conditions can differ."
+            mode == StreamingMode.AUTO && requestedState == CapabilityState.SUPPORTED -> "A verified profile limit constrained the Smart Auto search from $req."
+            else -> "$req was not selected by this mode's profile policy."
         }
         val verdict = if (state == CapabilityState.SUPPORTED) {
-            "Using $pick, the highest ${evidenceLabel(source)} setting."
+            "Using $pick, the best eligible ${evidenceLabel(source)} setting."
         } else {
             "Using $pick, which is not verified on this device."
         }

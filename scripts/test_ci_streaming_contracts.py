@@ -48,4 +48,17 @@ class CiStreamingContracts(TestCase):
         self.assertIn(':rtmp-transport:testDebugUnitTest', verify)
         self.assertIn('check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest', verify)
 
+    def test_emulator_skip_is_independent_of_release_build_gates(self):
+        android = (ROOT / '.github/workflows/android-build.yml').read_text()
+        skip_input = android.split('      skip_emulator:', 1)[1].split('      release_verification_only:', 1)[0]
+        self.assertIn('default: false', skip_input)
+        self.assertIn('type: boolean', skip_input)
+        release_header = android.split('  release-build:', 1)[1].split('    steps:', 1)[0]
+        self.assertIn('inputs.apk_only != true && inputs.verify_only != true && inputs.release_verification_only != true', release_header)
+        self.assertNotIn('skip_emulator', release_header)
+        emulator = android.split('  install-verify:', 1)[1].split('  scene-verification:', 1)[0]
+        self.assertIn('needs: release-build', emulator)
+        self.assertIn('github.event_name == \'workflow_dispatch\' && inputs.skip_emulator != true', emulator)
+        self.assertNotIn('continue-on-error', emulator)
+
 if __name__ == '__main__': main()

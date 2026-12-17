@@ -209,9 +209,15 @@ internal object ExperienceDrivenStartup {
             else leaderDigest in pressure.pressuredGroups
         }.flatMap { group -> group.map { it.id } }.toSet()
         if (affected.isEmpty()) return initial
-        val reducedRequests = requests.map { it.copy(profile = if (it.destinationId in affected && it.profile.fps == 60)
-            it.profile.copy(fps = 30) else it.profile) }
-        val reduced = StreamingProfileSelector.selectAll(reducedRequests, mode, evidence, conditions)
+        val limits = initial.selections.associate { selection ->
+            val current = checkNotNull(selection.selected)
+            selection.destinationId to AutomaticSelectionLimits(
+                maxQuality = current.quality,
+                maxFps = if (selection.destinationId in affected && current.fps == 60) 30 else current.fps
+            )
+        }
+        val reduced = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions,
+            automaticLimits = limits)
         if (!reduced.startable || reduced.selections.size != initial.selections.size) return initial
         // Never change resolution or any non-rate selection in this FPS learning step.
         if (initial.selections.zip(reduced.selections).any { (a, b) ->
@@ -261,19 +267,17 @@ internal object ExperienceDrivenStartup {
             else leaderDigest in pressure.pressuredGroups
         }.flatMap { group -> group.map { it.id } }.toSet()
         if (affected.isEmpty()) return base
-        val baseSelectedById = base.selections.associate { it.destinationId to it.selected }
-        val reducedRequests = requests.map { req ->
-            val currentSel = baseSelectedById[req.destinationId]
-            val nextQuality = if (req.destinationId in affected && currentSel != null && currentSel.fps == 30) {
-                lowerQuality(currentSel.quality)
-            } else null
-            if (nextQuality != null && currentSel != null) {
-                req.copy(profile = req.profile.copy(quality = nextQuality, fps = 30))
-            } else if (currentSel != null) {
-                req.copy(profile = req.profile.copy(quality = currentSel.quality, fps = currentSel.fps))
-            } else req
+        val limits = base.selections.associate { selection ->
+            val current = checkNotNull(selection.selected)
+            val nextQuality = if (selection.destinationId in affected && current.fps == 30)
+                lowerQuality(current.quality) else null
+            selection.destinationId to AutomaticSelectionLimits(
+                maxQuality = nextQuality ?: current.quality,
+                maxFps = current.fps
+            )
         }
-        val reduced = StreamingProfileSelector.selectAll(reducedRequests, mode, evidence, conditions)
+        val reduced = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions,
+            automaticLimits = limits)
         if (!reduced.startable || reduced.selections.size != base.selections.size) return base
         // Preserve orientation, audio, scene, and explicit non-resolution/rate settings.
         if (base.selections.zip(reduced.selections).any { (a, b) ->

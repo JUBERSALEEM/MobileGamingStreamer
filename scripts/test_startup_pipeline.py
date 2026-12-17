@@ -43,7 +43,10 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('resourceNote?.let { append("\\nSession resource estimate: ")', guide)
         handoff = A.split('private fun resolveDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
         self.assertIn('selectStartupProfiles(', handoff)
-        self.assertIn('selectedById[req.destinationId] ?: req.profile', handoff)
+        self.assertIn('StartupSelectionPipeline.route(', handoff)
+        self.assertIn('StartupSelectionPipeline.handoff(', handoff)
+        production = (P / 'capture/StartupOutputPipeline.kt').read_text()
+        self.assertIn('DestinationPlanCodec.build(routed.bound.map', production)
 
     def test_network_snapshot_is_read_without_publishing_and_reaches_review(self):
         reader = A.split('private fun startupNetworkNote()', 1)[1].split('private fun startupReviewPlan()', 1)[0]
@@ -115,10 +118,16 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('val report = selectStartupProfiles(requests)', A)
         self.assertIn('val report = selectStartupProfiles(requestedRaw.map', A)
         selector = A.split('private fun selectStartupProfiles(', 1)[1].split('private fun startupReviewPlan()', 1)[0]
-        self.assertIn('ExperienceDrivenStartup.select(', selector)
+        self.assertIn('StartupSelectionPipeline.select(', selector)
         self.assertIn('startupConditions()', selector)
         self.assertIn('AdaptiveWorkloadStore.records(this, now)', selector)
-        self.assertIn('DestinationRouting.route(requested, capabilityProbe = startupCapabilityProbe)', A)
+        production = (P / 'capture/StartupOutputPipeline.kt').read_text()
+        self.assertIn('ExperienceDrivenStartup.select(', production)
+        self.assertIn('CapabilityConfirmationPolicy.confirm(', production)
+        self.assertIn('DestinationRouting.route(requests.map', production)
+        self.assertIn('EncoderStartupConfiguration.resolve(', S)
+        self.assertIn('StartupOutputInputs.independent(plan, iframeSeconds)', S)
+        self.assertIn('stream.prepareVideo(', S)
         self.assertIn('review.consentDetail(broadcastMetadata', A)
         self.assertIn('startupEncoderReport = prefs.getString(StartupPipeline.ENCODER_REPORT', A)
         self.assertIn('recordPreparedEncoders(preparedLabels', S)

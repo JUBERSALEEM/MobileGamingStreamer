@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_emulator:
+        description: 'Skip emulator install/render verification when the runner emulator environment is unavailable; release build gates still run'
+        required: false
+        default: false
+        type: boolean
       release_verification_only:
         description: 'Build/lint the exact release variant as an artifact; never publish or attach to a release'
         required: false
@@ -497,7 +502,13 @@ jobs:
             echo "- native code: $(printf '%s\n' "$BADGING" | grep -m1 '^native-code:' || echo 'none declared')"
             echo "- artifact (direct APK): MobileGamingStreamer-Arena-$VARIANT.apk"
             echo "- artifact (support bundle): MobileGamingStreamer-Arena-$VARIANT-bundle"
-            echo "- installation validation: static APK checks passed; emulator install runs on manual dispatch (this event: ${{ github.event_name }})"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.skip_emulator }}" = "true" ]; then
+              echo "- emulator install/render validation: skipped by skip_emulator input; this does not skip release-build gates"
+            elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "- emulator install/render validation: scheduled as a required independent job"
+            else
+              echo "- emulator install/render validation: not run for this event"
+            fi
             echo "- limitations: no public release is published; physical-device install on the S25 Ultra remains pending explicit permission"
             if [ "$VARIANT" = "debug" ]; then
               echo "- note: the debug variant uses the .debug application id and installs as a separate app, not as an update"
@@ -507,11 +518,12 @@ jobs:
   install-verify:
     name: Install and launch verification (emulator)
     needs: release-build
-    if: inputs.apk_only != true && github.event_name == 'workflow_dispatch'
+    if: inputs.apk_only != true && github.event_name == 'workflow_dispatch' && inputs.skip_emulator != true
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # Emulator capture and pixel evidence are required for an overall green run.
-    # A successful APK build alone must not mask a failed instrumentation job.
+    # Emulator capture and pixel evidence remain required by default on manual
+    # dispatch. The explicit skip input gates only this independent job; it does
+    # not alter release-build or release-verification requirements.
     steps:
       - name: Check out verification script
         uses: actions/checkout@v4

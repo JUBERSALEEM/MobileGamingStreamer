@@ -50,7 +50,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
         "OUTPUT" -> state.goLiveBlockReason ?: BroadcastMetadata.validate(state.broadcastMetadata) ?: state.startupReview.blockReason ?: state.startupReview.pictureBlock(state.visualMode,state.visualCustom)
         else -> null // A later step must remain reachable to repair an incompatible profile.
     }
-    val title = if(setup) StartupGuide.label(stage) else when(stage) {
+    val title = if(setup) StartupGuide.label(stage, state.streamingMode) else when(stage) {
         "LIVE" -> "Service reports live · verify receivers"
         "PARTIAL" -> "Partly live · check every platform"
         "ERROR" -> "Startup needs attention"
@@ -66,10 +66,17 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                 Text(title,color=p.text,fontSize=19.compactSp,fontWeight=FontWeight.Bold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                     verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
-                    Text("Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
+                    Text(
+                        if (state.streamingMode == StreamingMode.AUTO)
+                            "Platforms → Broadcast info → Orientation → Scene layouts → Verify → Consent → Encoder → Connection"
+                        else
+                            "Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
                         color=p.muted,fontSize=11.compactSp,lineHeight=17.compactLineSp)
                     if(setup) {
-                        Text("Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",color=p.muted,fontSize=12.compactSp)
+                        Text(if(state.streamingMode == StreamingMode.AUTO)
+                            "Smart Auto searches the full profile ladder against available encoder evidence, then honors explicit bitrate budgets and verified safety limits. Current sustained gameplay performance, upload capacity, destination delivery, and receiver playback are not freshly measured at start. Saved resolution and frame rate are preferences; explicit bitrate limits still apply."
+                            else "Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",
+                            color=p.muted,fontSize=12.compactSp)
                         Text(state.startupDetail,color=p.text,fontSize=12.compactSp)
                         problem?.let { Text(it,color=p.danger,fontSize=12.compactSp) }
                         when(stage) {
@@ -115,10 +122,16 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                             else -> {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
-                                Text("Smart Auto uses available device reports to select a starting profile. It cannot yet predict sustained gameplay or network capacity. Review saved and selected values below; the encoder is prepared after consent.",color=p.muted,fontSize=12.compactSp)
+                                Text(if(state.streamingMode == StreamingMode.AUTO)
+                                    "Smart Auto uses the advertised codec ladder and explicit safety constraints to select a starting profile. Unknown upload is not treated as a measured network failure, but it still applies the conservative 720p30 startup policy. Review every change; the encoder is prepared only after consent."
+                                    else "This mode uses saved values as its stated preference or ceiling. Review saved and selected values below; the encoder is prepared after consent.",
+                                    color=p.muted,fontSize=12.compactSp)
                                 if(stage=="ORIENTATION") {
                                     StartupButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
                                         enabled=state.startupReview.outputs.size>1 && !state.youTubeDualVertical.enabled,style=ClayButtonStyle.Raised)
+                                    if(state.streamingMode == StreamingMode.AUTO) Text(
+                                        "Resolution, frame rate, and bitrate remain policy-driven selections. Switch to Custom to set exact values before reviewing the full setup.",
+                                        color=p.muted,fontSize=11.compactSp)
                                 }
                             }
                         }

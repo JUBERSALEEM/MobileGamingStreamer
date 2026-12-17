@@ -25,8 +25,12 @@ internal object CapabilityConfirmationPolicy {
         val (w, h) = chosen.dimensions()
         val fps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(chosen.fps)
         val key = DeviceCapabilityQualification.configKey(w, h, fps)
+        val scopedEvidence = CapabilityRules.scopedToEncoder(evidence, chosen.encoderName)
         val qualification = DeviceCapabilityQualification.qualificationFor(
-            evidence, w, h, fps, runtime[key], sustained[key], chosen.quality
+            scopedEvidence, w, h, fps,
+            runtime[key].takeIf { chosen.encoderName.isBlank() },
+            sustained[key].takeIf { chosen.encoderName.isBlank() },
+            chosen.quality
         )
         if (qualification.tier != QualificationTier.UNSUPPORTED) return selection
         return selection.copy(
