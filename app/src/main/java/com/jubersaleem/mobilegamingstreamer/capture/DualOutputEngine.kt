@@ -368,6 +368,7 @@ internal class DualOutputEngine(
         }
         sweepEncoderHealth(now, healthWindows)
         observeMediaGraphTransactions(now)
+        val gate = qualityStepGate
         for (pipeline in active) {
             // FPS step-down is a GROUP action: only the encoder leader runs it. An
             // isolated slow destination must never lower a shared encoder — the
@@ -378,6 +379,10 @@ internal class DualOutputEngine(
             // A pending Phase 07 recovery owns this group: do not start a second
             // step-down transaction over it; the recovery plan owns the group.
             if (recoveryControllers[leaderId]?.isPending() == true) continue
+            // An uncertain rollback blocks a competing step.
+            if (mediaGraphTransactions.hasUncertainRollback(leaderId)) continue
+            // One gate, one in flight — already owned by a live submission.
+            if (gate?.isInFlight() == true) continue
             if (asi.isProfileStepDownEligible(pipeline.id, now)) {
                 val currentProfile = synchronized(frameLock) { pipeline.profile }
                 val activeFps = pipeline.output.currentFps()
@@ -391,13 +396,32 @@ internal class DualOutputEngine(
                     // No device-verification at decision time; honestly unverified.
                     supported = { _, _ -> null }
                 )
-                if (candidate != null) {
-                    val candidateProfile = currentProfile.copy(
-                        quality = candidate.quality,
-                        fps = candidate.fps,
-                        videoBitrateKbps = candidate.videoBitrateKbps
+                if (candidate != null && gate != null) {
+                    val liveOutput = outputs[leaderId]
+                    // Fence the transaction to session/group/encoder generation/config key/tx ID.
+                    val fence = QualityStepGate.Fence(
+                        sessionId = asi.sessionId,
+                        groupId = leaderId,
+                        encoderGeneration = liveOutput?.currentEncoderGeneration() ?: -1L,
+                        configKey = liveOutput?.currentEncoderConfigKey()
                     )
-                    executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
+                    when (val outcome = gate.begin(null, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now, fence)) {
+                        is QualityStepGate.BeginOutcome.Started -> {
+                            val candidateProfile = currentProfile.copy(
+                                quality = candidate.quality,
+                                fps = candidate.fps,
+                                videoBitrateKbps = candidate.videoBitrateKbps
+                            )
+                            val record = executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
+                            // Gate advances exactly once per terminal record. A sync terminal
+                            // record advances immediately; a non-terminal record keeps the gate
+                            // in-flight — submission is never claimed as applied.
+                            gate.onSubmission(record, now, fence)
+                        }
+                        is QualityStepGate.BeginOutcome.Refused -> {
+                            Log.i(TAG, "[$leaderId] quality step-down refused: ${outcome.reason}")
+                        }
+                    }
                 }
             }
         }
@@ -1019,6 +1043,24 @@ internal class DualOutputEngine(
                 val eventAt = maxOf(nowMs, asi.snapshot().mediaTransactions[updated.groupId]?.updatedAtMs ?: nowMs)
                 asi.observeMediaTransaction(eventAt, updated.transactionId, updated.groupId, updated.state.name, updated.reason,
                     rollbackRequalified = rollback && updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)
+                // Session-fenced quality-step gate: a real terminal record advances the
+                // armed machine exactly once; foreign transactions are ignored inside the gate.
+                if (updated.isTerminal) {
+                    val gate = qualityStepGate
+                    if (gate != null && updated.transactionId == gate.pendingTxId()) {
+                        val liveOutput = outputs[updated.groupId]
+                        val liveFence = QualityStepGate.Fence(
+                            sessionId = asi.sessionId,
+                            groupId = updated.groupId,
+                            encoderGeneration = liveOutput?.currentEncoderGeneration() ?: -1L,
+                            configKey = liveOutput?.currentEncoderConfigKey()
+                        )
+                        val stepOutcome = gate.onTerminal(updated.transactionId, updated.state.name, nowMs, liveFence)
+                        if (stepOutcome != null) {
+                            Log.i(TAG, "[$groupId] quality step=${stepOutcome.outcome} tx=${stepOutcome.txId} reason=${stepOutcome.reason.take(180)}")
+                        }
+                    }
+                }
                 // Phase 07: a verified terminal transaction advances the known-good
                 // configuration for this group (commit and verified rollback alike).
                 if (updated.isTerminal && (updated.state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED
@@ -1044,6 +1086,9 @@ internal class DualOutputEngine(
     private val recoveryControllers = java.util.HashMap<String, EncoderRecoveryController>()
     private val recoveryCounters = java.util.HashMap<String, RecoveryCounters>()
     private var capabilityCache: ProductionCapabilityCache? = null
+    // One session-fenced gate per engine session (shared encoder step-downs). No second
+    // loop or controller: the gate carries the MediaGraphTransaction lifecycle only.
+    private var qualityStepGate: QualityStepGate? = null
     private val recoveryLoggedRefusals = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private fun producerEvidenceCache(): ProductionCapabilityCache {
         return capabilityCache ?: ProductionCapabilityCache { EncoderEvidenceReader.read() }.also { capabilityCache = it }
@@ -1070,6 +1115,8 @@ internal class DualOutputEngine(
         recoveryCounters.clear()
         recoveryLoggedRefusals.clear()
         capabilityCache = null
+        qualityStepGate?.cancelInFlight("session restarted", android.os.SystemClock.elapsedRealtime())
+        qualityStepGate = QualityStepGate(TransactionalQualityRecovery(asi.sessionId))
         val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
         for (group in encodeGroups) {
             val leader = group.first().id
@@ -1086,6 +1133,8 @@ internal class DualOutputEngine(
         recoveryCounters.clear()
         recoveryLoggedRefusals.clear()
         capabilityCache = null
+        qualityStepGate?.cancelInFlight("engine released", android.os.SystemClock.elapsedRealtime())
+        qualityStepGate = null
     }
 
     /** Human-readable refusal from the last failed start(), for the status line. */
