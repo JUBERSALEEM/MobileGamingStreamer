@@ -18,7 +18,8 @@ class RuntimeAdaptationCoordinatorTest {
         sessionStale: Boolean = false,
         overall: RuntimePerformanceEvidence.Severity? = null,
         multistreamHealthy: Boolean = true,
-        previewLimited: Boolean = false
+        previewLimited: Boolean = false,
+        streamingTarget: Int = 60
     ) = RuntimePerformanceEvidence.Snapshot(
         sessionId = 1L, atMs = nowMs, sessionStale = sessionStale,
         device = RuntimePerformanceEvidence.DeviceSnapshot(
@@ -33,7 +34,8 @@ class RuntimeAdaptationCoordinatorTest {
             availMemoryBytes = 2_000_000_000L, totalMemoryBytes = 4_000_000_000L,
             headroomFraction = 0.5f, batteryPercent = 80, powerSaveMode = false
         ),
-        streaming = RuntimePerformanceEvidence.StreamingReading(streamingSeverity, "ok", true),
+        streaming = RuntimePerformanceEvidence.StreamingReading(streamingSeverity, "ok", true,
+            targetFps = streamingTarget),
         network = RuntimePerformanceEvidence.NetworkSnapshot(RuntimePerformanceEvidence.Severity.OK, 800_000L, false),
         audio = RuntimePerformanceEvidence.AudioSnapshot(RuntimePerformanceEvidence.Severity.OK, AudioEncodedProgress.State.LOCAL_PROGRESS),
         preview = RuntimePerformanceEvidence.PreviewSnapshot(if (previewLimited) RuntimePerformanceEvidence.Severity.WARNING else RuntimePerformanceEvidence.Severity.OK, previewLimited, if (previewLimited) 30 else 60),
@@ -71,7 +73,23 @@ class RuntimeAdaptationCoordinatorTest {
         val c = coordinator()
         val d = c.evaluate(100_000L, snap(100_000L, streamingSeverity = RuntimePerformanceEvidence.Severity.CONSTRAINED))
         assertEquals(RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, d.action)
-        assertNotNull(d.fpsSuggested)
+        // Ladder-derived suggestion (60 -> 30), never the thermal cap or a blind 30.
+        assertEquals(30, d.fpsSuggested)
+    }
+
+    @Test fun encoderConstrainedAtFloorYieldsNoBlindFpsSuggestion() {
+        val c = coordinator()
+        val d = c.evaluate(100_000L, snap(100_000L, streamingSeverity = RuntimePerformanceEvidence.Severity.CONSTRAINED, streamingTarget = 30))
+        assertEquals(RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, d.action)
+        // Floor reached: no blind 30 FPS suggested — hold, don't invent a candidate.
+        assertNull(d.fpsSuggested)
+    }
+
+    @Test fun fpsSuggestedIsNotThermalCapDerived() {
+        val c = coordinator()
+        val d = c.evaluate(100_000L, snap(100_000L, streamingSeverity = RuntimePerformanceEvidence.Severity.CONSTRAINED))
+        // The suggestion derives from the streaming target ladder, never from thermal.encodedCapFps.
+        assertEquals(30, d.fpsSuggested)
     }
 
     @Test fun constrainedThermalYieldsOptionalWorkOff() {

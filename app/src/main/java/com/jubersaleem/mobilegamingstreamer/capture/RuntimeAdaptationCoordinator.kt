@@ -32,9 +32,10 @@ internal class RuntimeAdaptationCoordinator(
 ) {
     enum class Action { EMERGENCY, RESOLUTION_STEP_DOWN, FPS_STEP_DOWN, OPTIONAL_WORK_OFF, PREVIEW_LIMIT, HOLD, RECOVER }
 
-    private companion object {
-        const val DEFAULT_SUGGESTED_FPS = 30
-    }
+    /** Honest advisory FPS for FPS_STEP_DOWN — derived from the streaming target and
+     * the supported ladder, never from the thermal cap and never blindly forced to 30:
+     * at the 30 FPS floor (target <= 30) there is no lower FPS rung, so no suggestion. */
+    private fun advisoryFps(targetFps: Int): Int? = if (targetFps > 30) 30 else null
 
     data class Decision(
         val action: Action,
@@ -92,6 +93,13 @@ internal class RuntimeAdaptationCoordinator(
                 snapshot.transaction.state == "ROLLBACK_UNVERIFIED" ||
                 overall == RuntimePerformanceEvidence.Severity.CRITICAL)
 
+        // Battery: fresh low-battery or power-save mode forces OPTIONAL_WORK_OFF.
+        // Battery evidence never forces quality reduction alone — only optional work.
+        val batteryOptionalWorkReduction = !sessionStale && (
+            snapshot.device.powerSaveMode == true ||
+            (snapshot.device.batteryPercent != null &&
+                snapshot.device.batteryPercent in 0..15 && snapshot.device.batteryAtMs != null))
+
         // Encoder below healthy band (sustained pressure) → FPS step down.
         val encoderLimited = !sessionStale && snapshot.streaming.severity == RuntimePerformanceEvidence.Severity.CONSTRAINED ||
             (!sessionStale && snapshot.streaming.severity == RuntimePerformanceEvidence.Severity.WARNING &&
@@ -113,7 +121,7 @@ internal class RuntimeAdaptationCoordinator(
             emergency -> Action.EMERGENCY
             sessionStale -> Action.HOLD
             encoderLimited -> Action.FPS_STEP_DOWN
-            thermal.needsAdaptation || memory.active || cpuGpu.needsAdaptation -> Action.OPTIONAL_WORK_OFF
+            thermal.needsAdaptation || memory.active || cpuGpu.needsAdaptation || batteryOptionalWorkReduction -> Action.OPTIONAL_WORK_OFF
             snapshot.preview.limited -> Action.PREVIEW_LIMIT
             restoreEligible && lastAction != Action.HOLD && lastAction != Action.RECOVER
                 -> Action.RECOVER
@@ -137,14 +145,14 @@ internal class RuntimeAdaptationCoordinator(
             lastChangeMs = nowMs
         }
 
-        val reason = buildReason(effectiveAction, thermal, memory, cpuGpu, snapshot, restoreEligible)
+        val reason = buildReason(effectiveAction, thermal, memory, cpuGpu, snapshot, restoreEligible, batteryOptionalWorkReduction)
         return Decision(
             action = effectiveAction,
             reason = reason,
             previewCapFps = if (memory.active) minOf(thermal.previewCapFps, 30) else thermal.previewCapFps,
             encodedCapFps = thermal.encodedCapFps,
             optionalWorkOff = thermal.backgroundOff || memory.previewLimited || memory.overlayLimited || memory.effectsLimited || cpuGpu.backgroundOff,
-            fpsSuggested = if (effectiveAction == Action.FPS_STEP_DOWN) (thermal.encodedCapFps ?: DEFAULT_SUGGESTED_FPS) else null,
+            fpsSuggested = if (effectiveAction == Action.FPS_STEP_DOWN) advisoryFps(snapshot.streaming.targetFps) else null,
             resolutionSuggested = null,
             restoreEligible = restoreEligible,
             evidence = snapshot,
@@ -158,11 +166,12 @@ internal class RuntimeAdaptationCoordinator(
                             memory: MemoryPressurePolicy.Decision,
                             cpuGpu: CpuGpuPressurePolicy.Decision,
                             snapshot: RuntimePerformanceEvidence.Snapshot,
-                            restoreEligible: Boolean): String = when (action) {
+                            restoreEligible: Boolean,
+                            batteryOptionalWorkReduction: Boolean): String = when (action) {
         Action.EMERGENCY -> "EMERGENCY: critical thermal/memory/CPU pressure — optional work stopped; stream stays stable"
         Action.RESOLUTION_STEP_DOWN -> "resolution/bitrate step down required by sustained device pressure"
         Action.FPS_STEP_DOWN -> "sustained encoder pressure (${snapshot.streaming.detail}) — recommend FPS step down"
-        Action.OPTIONAL_WORK_OFF -> "thermal/memory/CPU pressure (${memory.message}; ${thermal.message}; ${cpuGpu.message}) — optional work limited"
+        Action.OPTIONAL_WORK_OFF -> if (batteryOptionalWorkReduction && !thermal.needsAdaptation && !memory.active && !cpuGpu.needsAdaptation) "low battery / power-save mode — optional work limited" else "thermal/memory/CPU pressure (${memory.message}; ${thermal.message}; ${cpuGpu.message}) — optional work limited"
         Action.PREVIEW_LIMIT -> "preview limited (${snapshot.preview.previewFps} FPS cap) — preview/background work reduced"
         Action.HOLD -> if (snapshot.sessionStale) "evidence stale or session-fenced — hold steady, never claim recovery"
             else "sustained healthy evidence — hold"

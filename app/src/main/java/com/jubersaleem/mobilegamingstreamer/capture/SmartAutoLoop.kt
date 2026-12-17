@@ -54,13 +54,21 @@ internal class SmartAutoLoop(
      * the interval (cheap, no recompute) or a fresh one when the cadence
      * elapsed / input depth deepened / force requested.
      *
-     * @return null when retired or when evaluation is impossible (e.g. non-monotonic time).
+     * @return null when retired or when evaluation is impossible. Backwards
+     *         timestamps are refused WITHOUT invoking the evaluator and WITHOUT
+     *         mutating the cached decision — an invalid request never refreshes
+     *         the cadence clock or overwrites a valid prior decision.
      *         Callers must treat null as "no authoritative advisory" and keep
      *         their existing behavior — never claim recovery from nothing.
      */
     @Synchronized
     fun evaluate(nowMs: Long, inputs: RuntimeAdaptationBridge.Inputs, force: Boolean = false): RuntimeAdaptationCoordinator.Decision? {
         if (retired || nowMs < 0) return null
+        if (lastRealMs != Long.MIN_VALUE && nowMs < lastRealMs) {
+            // Backwards-moving clock after a valid evaluation: refuse; the
+            // evaluator must not run on untrusted evidence and the cache stands.
+            return null
+        }
         val depth = depthOf(inputs)
         val cached = lastDecision
         // Reuse the cached decision when it satisfies the caller's depth:

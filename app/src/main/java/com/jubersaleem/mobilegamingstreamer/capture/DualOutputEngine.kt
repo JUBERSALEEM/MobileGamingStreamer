@@ -217,7 +217,9 @@ internal class DualOutputEngine(
             ?: inputs.first { it.id == groupId }.profile
     /** Retained per-group health windows (fresh, generation-checked) from the last sweep —
      * bounded (one per group leader) and read-only on the heartbeat thread. */
-    private val currentHealthWindows = java.util.concurrent.ConcurrentHashMap<String, HealthWindow>()
+    private val currentHealthWindows = java.util.concurrent.ConcurrentHashMap<String, GroupHealthWindow>()
+    /** Per-group backpressure flag captured at sweep time (leader pipeline mailbox pressure). */
+    private val currentGroupBackpressured = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     @Volatile private var lastAudioState: AudioEncodedProgress.State? = null
     @Volatile private var lastAudioStateAtMs: Long = -1L
     private fun currentAudioState(): Pair<AudioEncodedProgress.State?, Long?> =
@@ -242,7 +244,7 @@ internal class DualOutputEngine(
         val previewAttached = NativeScenePreviewRegistry.isAttached()
         val workloadDetails = mutableMapOf<String, String>()
         val observedBackpressure = mutableMapOf<String, Long>()
-        val healthWindows = HashMap<String, HealthWindow>()
+        val healthWindows = HashMap<String, GroupHealthWindow>()
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             observedBackpressure[pipeline.id] = count
@@ -274,7 +276,8 @@ internal class DualOutputEngine(
             // samples real production evidence; no per-frame codec queries anywhere.
             val groupLeader = groupFor(pipeline.id).first().id
             if (groupLeader == pipeline.id && window != null) {
-                currentHealthWindows[groupLeader] = HealthWindow(
+                currentHealthWindows[groupLeader] = GroupHealthWindow(
+                    groupId = groupLeader,
                     configKey = DeviceCapabilityQualification.configKey(currentW, currentH, currentFps),
                     targetFps = currentFps,
                     codecGeneration = sampleGeneration,
@@ -282,9 +285,11 @@ internal class DualOutputEngine(
                     frames = window.frames,
                     measuredAtMs = window.endMs
                 )
+                currentGroupBackpressured[groupLeader] = count > 0
                 healthWindows[groupLeader] = currentHealthWindows[groupLeader]!!
             } else if (groupLeader == pipeline.id) {
                 currentHealthWindows.remove(groupLeader)
+                currentGroupBackpressured.remove(groupLeader)
             }
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: currentFps,
@@ -364,20 +369,33 @@ internal class DualOutputEngine(
         sweepEncoderHealth(now, healthWindows)
         observeMediaGraphTransactions(now)
         for (pipeline in active) {
-            // A pending Phase 07 recovery recovery owns this group: do not start a
-            // second step-down transaction over it; the recovery plan owns the group.
+            // FPS step-down is a GROUP action: only the encoder leader runs it. An
+            // isolated slow destination must never lower a shared encoder — the
+            // leader's own ASI eligibility (sustained degradation of the shared
+            // codec owner) drives it, never a non-leader member's evidence.
             val leaderId = groupFor(pipeline.id).first().id
+            if (pipeline.id != leaderId) continue
+            // A pending Phase 07 recovery owns this group: do not start a second
+            // step-down transaction over it; the recovery plan owns the group.
             if (recoveryControllers[leaderId]?.isPending() == true) continue
             if (asi.isProfileStepDownEligible(pipeline.id, now)) {
                 val currentProfile = synchronized(frameLock) { pipeline.profile }
-                val nextQuality = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.nextLowerQuality(currentProfile.quality)
-                if (nextQuality != null) {
-                    val defaultKbps = BitratePolicy.defaultBitrate(nextQuality, 30) / 1000
-                    val nextKbps = minOf(currentProfile.effectiveVideoBitrateKbps(), defaultKbps)
+                val activeFps = pipeline.output.currentFps()
+                // Ladder-derived candidate from the active profile. No blind 30, no
+                // thermal-cap substitution: the honest lower rungs (same resolution
+                // FPS step-down, else next-lower quality at 30 fps) or null.
+                val candidate = FpsStepDownCandidateDerivation.derive(
+                    activeQuality = currentProfile.quality,
+                    activeFps = activeFps,
+                    explicitBitrateKbps = currentProfile.effectiveVideoBitrateKbps(),
+                    // No device-verification at decision time; honestly unverified.
+                    supported = { _, _ -> null }
+                )
+                if (candidate != null) {
                     val candidateProfile = currentProfile.copy(
-                        quality = nextQuality,
-                        fps = 30,
-                        videoBitrateKbps = nextKbps
+                        quality = candidate.quality,
+                        fps = candidate.fps,
+                        videoBitrateKbps = candidate.videoBitrateKbps
                     )
                     executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
                 }
@@ -395,7 +413,7 @@ internal class DualOutputEngine(
      * owned by the submitted replacement until it returns a terminal record, and the
      * bounded attempt is recorded on exactly one terminal record per submitted plan.
      */
-    private fun sweepEncoderHealth(nowMs: Long, windows: Map<String, HealthWindow>) {
+    private fun sweepEncoderHealth(nowMs: Long, windows: Map<String, GroupHealthWindow>) {
         if (windows.isEmpty() || released.get() || !running.get()) return
         val cache = producerEvidenceCache()
         val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
@@ -446,7 +464,9 @@ internal class DualOutputEngine(
                 val stale = controller.isPendingGenerationStale(liveGen)
                 controller.clearPending()
                 val engaged = when (record.state) {
-                    MediaGraphTransaction.State.ABORTED_PREPARE_FAILED,
+                    // A plan that engaged the switch (rollback path, verified commit/rollback)
+                    // consumes the bounded attempt. A never-prepared candidate
+                    // (ABORTED_PREPARE_FAILED) never consumed budget.
                     MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
                     MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
                     MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
@@ -495,7 +515,9 @@ internal class DualOutputEngine(
             // attempt. Records that never prepared, or that were rejected by
             // validation or superseded before any switch, never spent budget.
             val engaged = when (record.state) {
-                MediaGraphTransaction.State.ABORTED_PREPARE_FAILED,
+                // A plan that engaged the switch never consumes a bounded attempt
+                // when it never prepared: validation/preparation rejection is honest
+                // evidence, not churn that must be held against the budget.
                 MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
                 MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
                 MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
@@ -1042,15 +1064,6 @@ internal class DualOutputEngine(
             return snapshot
         }
     }
-
-    private class HealthWindow(
-        val configKey: String,
-        val targetFps: Int,
-        val codecGeneration: Long,
-        val windowMs: Long,
-        val frames: Long,
-        val measuredAtMs: Long
-    )
 
     private fun initializeRecoveryState() {
         recoveryControllers.clear()
@@ -1709,6 +1722,9 @@ internal class DualOutputEngine(
         var totalMeasuredPx = 0L
         var freshHealthy = 0
         var unmeasured = 0
+        var degraded = 0
+        var stale = 0
+        var failed = 0
         var groupCount = 0
         var destinationCount = 0
         var allFresh = true
@@ -1717,31 +1733,79 @@ internal class DualOutputEngine(
             val leader = group.first().id
             val members = synchronized(frameLock) { group.map { it.id } }
             val open = members.filter { state.byId(it)?.state?.isTerminal == false }
-            if (open.isEmpty()) continue
+            val anyFailed = members.any { state.byId(it)?.state == PipelineState.FAILED }
+            val allStopped = open.isEmpty() && members.all { state.byId(it)?.state == PipelineState.STOPPED }
+            if (allStopped) continue
             groupCount++
             destinationCount += open.size
+            // A group whose members have all failed is honestly FAILED — counted as such,
+            // never hidden behind the remaining window or the healthy siblings.
+            if (open.isEmpty() && anyFailed) {
+                failed++
+                allFresh = false
+                continue
+            }
             val (w, h) = group.first().profile.dimensions()
             val snapped = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(group.first().profile.fps)
             configuredPx += w.toLong() * h * snapped
+            val liveLeaderOutput = outputs[leader]
+            val liveConfigKey = liveLeaderOutput?.currentEncoderConfigKey()
+            val liveGeneration = liveLeaderOutput?.currentEncoderGeneration()
+            val backpressured = currentGroupBackpressured[leader] == true
+            var classification = MultistreamHealth.classify(
+                currentHealthWindows[leader],
+                nowMs,
+                liveConfigKey,
+                liveGeneration,
+                backpressured,
+                memberFailed = false
+            )
+            // A failed sibling means this group is never FULLY healthy — cap the
+            // honest classification at OBSERVING (never HEALTHY) so healthy siblings
+            // are not inflated by degraded ones.
+            if (anyFailed && classification == GroupHealth.HEALTHY) classification = GroupHealth.OBSERVING
             val window = currentHealthWindows[leader]
-            if (window != null && window.frames > 0L && window.windowMs > 0L) {
-                freshHealthy++
-                totalMeasuredPx += w.toLong() * h * (window.frames * 1000L / window.windowMs).coerceIn(1L, 120L)
-                if (window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
-            } else {
-                unmeasured++
-                allFresh = false
+            when (classification) {
+                GroupHealth.HEALTHY -> {
+                    freshHealthy++
+                    totalMeasuredPx += w.toLong() * h * (window!!.frames * 1000L / window.windowMs).coerceIn(1L, 120L)
+                    if (window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                }
+                GroupHealth.OBSERVING, GroupHealth.CONSTRAINED, GroupHealth.CRITICAL -> {
+                    degraded++
+                    if (window != null && window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                    allFresh = false
+                }
+                GroupHealth.STALE -> {
+                    stale++
+                    if (window != null && window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                    allFresh = false
+                }
+                GroupHealth.FAILED -> {
+                    failed++
+                    allFresh = false
+                }
+                GroupHealth.UNKNOWN -> {
+                    unmeasured++
+                    allFresh = false
+                }
             }
         }
         ins.groupCount = groupCount
         ins.destinationCount = destinationCount
         ins.freshHealthyCount = freshHealthy
         ins.unmeasuredCount = unmeasured
+        ins.degradedCount = degraded
+        ins.staleCount = stale
+        ins.failedCount = failed
         ins.configuredPixelsPerSecond = configuredPx
         ins.freshMeasuredPixelsPerSecond = if (allFresh && freshHealthy == groupCount && groupCount > 0) totalMeasuredPx else null
         ins.multistreamHasEvidence = groupCount > 0
         ins.multistreamMeasuredAtMs = if (latestWindowEndMs >= 0L) latestWindowEndMs else null
-        ins.reservationHeld = retirementCoordinator.reservedSlots()
+        // Resource-retirement capacity — informational only; NOT active destination
+        // reservations. Phase 08 destination reservations are owned by the service's
+        // JoinReservationRegistry (see RuntimeAdaptationBridge.Inputs.reservationHeld).
+        ins.retirementReservedSlots = retirementCoordinator.reservedSlots()
 
         val active = mediaGraphTransactions.snapshot().values.filter {
             it.state != MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED &&

@@ -28,7 +28,12 @@ class RuntimePerformanceEvidenceTest {
         msMeasuredAtMs: Long? = null,
         streamingMeasured: Int? = 58,
         streamingWindowMs: Long = 2_000L,
-        backpressured: Boolean = false
+        backpressured: Boolean = false,
+        msDegradedCount: Int = 0,
+        msStaleCount: Int = 0,
+        msFailedCount: Int = 0,
+        msReservationHeld: Int = 0,
+        msRetirementSlots: Int = 0
     ) = RuntimePerformanceEvidence.EvidenceInput(
         sessionId = sessionId,
         atMs = now,
@@ -48,7 +53,9 @@ class RuntimePerformanceEvidenceTest {
         preview = RuntimePerformanceEvidence.Preview(limited = previewLimited, previewFps = 30, atMs = now),
         multistream = RuntimePerformanceEvidence.Multistream(
             groupCount = 2, destinationCount = 2, freshHealthyCount = msHealthy,
-            unmeasuredCount = msUnmeasured, reservationHeld = 0,
+            unmeasuredCount = msUnmeasured, degradedCount = msDegradedCount,
+            staleCount = msStaleCount, failedCount = msFailedCount,
+            reservationHeld = msReservationHeld, retirementReservedSlots = msRetirementSlots,
             configuredPixelsPerSecond = 124_416_000L, hasEvidence = msHasEvidence,
             measuredAtMs = msMeasuredAtMs
         ),
@@ -222,5 +229,85 @@ class RuntimePerformanceEvidenceTest {
                 thermalStatus = 0, thermalStatusAtMs = 200_000L, // future timestamp
                 cpuPercent = 10.0, cpuAtMs = 100_000L)))
         assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.device.thermalSeverity)
+    }
+}
+
+// ---- Multistream identity + honest severity composition (Phase 09 part 1) ----
+
+/** Extension between existing class and new tests is not possible in the same file; add via a second class below. */
+class MultistreamEvidenceCompositionTest {
+
+    private fun input(
+        msHealthy: Int = 1,
+        msUnmeasured: Int = 0,
+        msDegraded: Int = 0,
+        msStale: Int = 0,
+        msFailed: Int = 0,
+        msReservationHeld: Int = 0,
+        msRetirementSlots: Int = 0,
+        msHasEvidence: Boolean = true,
+        msMeasuredAtMs: Long? = 100_000L
+    ) = RuntimePerformanceEvidence.EvidenceInput(
+        sessionId = 7L,
+        atMs = 100_000L,
+        device = RuntimePerformanceEvidence.Device(thermalStatus = 0, thermalStatusAtMs = 100_000L),
+        streaming = RuntimePerformanceEvidence.Streaming(targetFps = 60, measuredFps = 58, measuredAtMs = 100_000L, windowMs = 2_000L),
+        multistream = RuntimePerformanceEvidence.Multistream(
+            groupCount = 2, destinationCount = 2, freshHealthyCount = msHealthy,
+            unmeasuredCount = msUnmeasured, degradedCount = msDegraded, staleCount = msStale,
+            failedCount = msFailed, reservationHeld = msReservationHeld,
+            retirementReservedSlots = msRetirementSlots,
+            configuredPixelsPerSecond = 124_416_000L, hasEvidence = msHasEvidence,
+            measuredAtMs = msMeasuredAtMs
+        ),
+        transaction = RuntimePerformanceEvidence.Transaction(inFlight = false, updatedAtMs = 100_000L)
+    )
+
+    private fun evidence() = RuntimePerformanceEvidence(7L, 15_000L)
+
+    @Test fun failedGroupCarriesConstrainedSeverityNotReady() {
+        val snap = evidence().snapshot(100_000L, input(msFailed = 1, msHealthy = 1))
+        assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("failed groups") })
+    }
+
+    @Test fun degradedGroupIsWarningNeverHealthy() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 1, msDegraded = 1))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.multistream.severity)
+    }
+
+    @Test fun staleGroupIsWarningNotFresh() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 1, msStale = 1))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("stale groups") })
+    }
+
+    @Test fun reservationHeldIsNamedWarningNotReady() {
+        val snap = evidence().snapshot(100_000L, input(msReservationHeld = 1))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.multistream.severity)
+        assertTrue(snap.reasons.any { it.contains("reservations held") })
+    }
+
+    @Test fun retirementReservedSlotsDoNotAffectSeverityOrReservationIdentity() {
+        val snap = evidence().snapshot(100_000L, input(msRetirementSlots = 2, msHealthy = 2))
+        assertFalse(snap.multistream.severity == RuntimePerformanceEvidence.Severity.CRITICAL)
+        assertEquals(2, snap.multistream.retirementReservedSlots)
+    }
+
+    @Test fun everyGroupUnmeasuredStillHonestWithEvidence() {
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 0, msUnmeasured = 2))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, snap.multistream.severity)
+        assertTrue(snap.reasons.isNotEmpty())
+    }
+
+    @Test fun freshHealthyWindowDoesNotInventDegradedSiblings() {
+        // one healthy, one unmeasured (stale) sibling — NOT fully healthy
+        val snap = evidence().snapshot(100_000L, input(msHealthy = 1, msStale = 1))
+        assertNotEquals(RuntimePerformanceEvidence.Severity.OK, snap.multistream.severity)
+    }
+
+    @Test fun futureMeasuredAtMsIsNotFresh() {
+        val snap = evidence().snapshot(100_000L, input(msMeasuredAtMs = 100_000L + 10_000L))
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.multistream.severity)
     }
 }

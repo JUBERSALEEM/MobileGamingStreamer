@@ -48,7 +48,11 @@ internal class RuntimeAdaptationBridge(
         var destinationCount: Int = 0
         var freshHealthyCount: Int = 0
         var unmeasuredCount: Int = 0
+        var degradedCount: Int = 0
+        var staleCount: Int = 0
+        var failedCount: Int = 0
         var reservationHeld: Int = 0
+        var retirementReservedSlots: Int = 0
         var configuredPixelsPerSecond: Long = 0
         var freshMeasuredPixelsPerSecond: Long? = null
         var multistreamHasEvidence: Boolean = false
@@ -115,7 +119,11 @@ internal class RuntimeAdaptationBridge(
                 destinationCount = inputs.destinationCount,
                 freshHealthyCount = inputs.freshHealthyCount,
                 unmeasuredCount = inputs.unmeasuredCount,
+                degradedCount = inputs.degradedCount,
+                staleCount = inputs.staleCount,
+                failedCount = inputs.failedCount,
                 reservationHeld = inputs.reservationHeld,
+                retirementReservedSlots = inputs.retirementReservedSlots,
                 configuredPixelsPerSecond = inputs.configuredPixelsPerSecond,
                 freshMeasuredPixelsPerSecond = inputs.freshMeasuredPixelsPerSecond,
                 hasEvidence = inputs.multistreamHasEvidence,

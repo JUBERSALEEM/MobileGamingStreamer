@@ -138,6 +138,13 @@ class OutputPipeline(
         val drainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
     )
 
+    /**
+     * The exact config key the encoder is currently working at — the live "WxH@fps"
+     * this pipeline represents. Used to fence health windows to the live configuration.
+     */
+    internal fun currentEncoderConfigKey(): String =
+        com.jubersaleem.mobilegamingstreamer.capture.DeviceCapabilityQualification.configKey(currentWidth(), currentHeight(), currentFps())
+
     internal fun currentEncoderGeneration(): Long =
         encoderParent?.currentEncoderGeneration() ?: encoderGeneration
 

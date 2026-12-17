@@ -107,13 +107,18 @@ internal class RuntimePerformanceEvidence(
         val atMs: Long? = null
     )
 
-    /** Multistream aggregate readings (as-of). */
+    /** Multistream aggregate readings (as-of). Every count is honest per-group evidence. */
     data class Multistream(
         val groupCount: Int = 0,
         val destinationCount: Int = 0,
         val freshHealthyCount: Int = 0,
         val unmeasuredCount: Int = 0,
+        val degradedCount: Int = 0,
+        val staleCount: Int = 0,
+        val failedCount: Int = 0,
         val reservationHeld: Int = 0,
+        /** Resource-retirement capacity held by the engine (NOT destination reservations). */
+        val retirementReservedSlots: Int = 0,
         val configuredPixelsPerSecond: Long = 0,
         val freshMeasuredPixelsPerSecond: Long? = null,
         val hasEvidence: Boolean = false,
@@ -187,7 +192,14 @@ internal class RuntimePerformanceEvidence(
         val reservationHeld: Int,
         val hasEvidence: Boolean = false,
         /** True when the aggregate readings were fresh at the reference time. */
-        val fresh: Boolean = false
+        val fresh: Boolean = false,
+        val freshHealthyCount: Int = 0,
+        val degradedCount: Int = 0,
+        val staleCount: Int = 0,
+        val failedCount: Int = 0,
+        val unmeasuredCount: Int = 0,
+        /** Resource-retirement capacity held by the engine (NOT destination reservations). Informational only. */
+        val retirementReservedSlots: Int = 0
     )
 
     data class TransactionSnapshot(val severity: Severity, val inFlight: Boolean,
@@ -396,14 +408,22 @@ internal class RuntimePerformanceEvidence(
         // ---- Multistream ----
         val ms = input.multistream
         val msFresh = fresh(nowMs, ms.measuredAtMs)
+        val msGroupCounts = ms.freshHealthyCount + ms.degradedCount + ms.staleCount +
+            ms.unmeasuredCount + ms.failedCount
         val msIdentityOk = ms.groupCount >= 0 && ms.destinationCount >= 0 && ms.freshHealthyCount >= 0 &&
-            ms.unmeasuredCount >= 0 && ms.destinationCount >= ms.freshHealthyCount && ms.destinationCount >= ms.unmeasuredCount &&
-            ms.reservationHeld >= 0 && ms.reservationHeld <= ms.destinationCount &&
+            ms.unmeasuredCount >= 0 && ms.degradedCount >= 0 && ms.staleCount >= 0 && ms.failedCount >= 0 &&
+            msGroupCounts <= ms.groupCount &&
+            ms.destinationCount >= ms.freshHealthyCount &&
+            ms.destinationCount >= ms.unmeasuredCount &&
+            ms.reservationHeld >= 0 &&
             ms.configuredPixelsPerSecond >= 0 &&
             (ms.freshMeasuredPixelsPerSecond == null || ms.freshMeasuredPixelsPerSecond >= 0) &&
             (ms.freshMeasuredPixelsPerSecond == null || ms.configuredPixelsPerSecond <= 0L || ms.freshMeasuredPixelsPerSecond <= ms.configuredPixelsPerSecond * 2L)
         val msSeverity = when {
             !ms.hasEvidence || !msFresh || !msIdentityOk -> Severity.UNKNOWN
+            ms.failedCount > 0 -> Severity.CONSTRAINED
+            ms.staleCount > 0 -> Severity.WARNING
+            ms.degradedCount > 0 -> Severity.WARNING
             ms.reservationHeld > 0 -> Severity.WARNING
             ms.unmeasuredCount > 0 -> Severity.WARNING
             ms.destinationCount > 0 && ms.freshHealthyCount < ms.destinationCount / 2 -> Severity.WARNING
@@ -411,6 +431,11 @@ internal class RuntimePerformanceEvidence(
         }
         if (ms.hasEvidence && !msFresh) reasons += "multistream evidence stale"
         if (ms.hasEvidence && !msIdentityOk) reasons += "multistream identity invalid or contradictory"
+        if (ms.failedCount > 0) reasons += "multistream failed groups: ${ms.failedCount}"
+        if (ms.degradedCount > 0) reasons += "multistream degraded groups: ${ms.degradedCount}"
+        if (ms.staleCount > 0) reasons += "multistream stale groups: ${ms.staleCount}"
+        if (ms.unmeasuredCount > 0) reasons += "multistream unmeasured groups: ${ms.unmeasuredCount}"
+        if (ms.reservationHeld > 0) reasons += "destination reservations held (pending joins): ${ms.reservationHeld}"
 
         // ---- Transaction ----
         val tx = input.transaction
@@ -428,10 +453,16 @@ internal class RuntimePerformanceEvidence(
         if (tx.state == "ROLLBACK_UNVERIFIED" && txFresh) reasons += "transaction rollback unverified"
 
         // ---- Overall severity ----
-        val overall = overallSeverity(thermalSeverity, cpuSeverity, memorySeverity, streamingSeverity, networkSeverity, audioSeverity, previewSeverity, msSeverity, txSeverity)
+        var overall = overallSeverity(thermalSeverity, cpuSeverity, memorySeverity, streamingSeverity, networkSeverity, audioSeverity, previewSeverity, msSeverity, txSeverity)
+        // Fresh low-battery (or fresh power-save) is a WARNING — it reduces optional
+        // work, never forces quality reduction. Stale or missing battery is never healthy.
+        if (batterySeverity == Severity.WARNING) {
+            overall = if (rank(overall) < rank(Severity.WARNING)) Severity.WARNING else overall
+            reasons += "battery below 15%"
+        }
+        if (powerSave == true) reasons += "power-save mode active"
+        if (overall == Severity.CRITICAL) reasons.add(0, "critical pressure")
         val overallWithBattery = overall
-        if (overallWithBattery == Severity.CRITICAL) reasons.add(0, "critical pressure")
-        if (batterySeverity == Severity.WARNING) reasons += "battery below 15%"
 
         val headroomFraction = when {
             avail != null && total != null && total > 0L -> (avail.toDouble() / total.toDouble()).toFloat()
@@ -454,7 +485,9 @@ internal class RuntimePerformanceEvidence(
             audio = AudioSnapshot(audioSeverity, audioState),
             preview = PreviewSnapshot(previewSeverity, input.preview.limited, input.preview.previewFps),
             multistream = MultistreamSnapshot(msSeverity, ms.configuredPixelsPerSecond,
-                ms.freshMeasuredPixelsPerSecond?.takeIf { msFresh && msIdentityOk }, ms.groupCount, ms.destinationCount, ms.reservationHeld, ms.hasEvidence, msFresh && msIdentityOk),
+                ms.freshMeasuredPixelsPerSecond?.takeIf { msFresh && msIdentityOk }, ms.groupCount, ms.destinationCount, ms.reservationHeld, ms.hasEvidence, msFresh && msIdentityOk,
+                ms.freshHealthyCount, ms.degradedCount, ms.staleCount, ms.failedCount, ms.unmeasuredCount,
+                ms.retirementReservedSlots),
             transaction = TransactionSnapshot(txSeverity, tx.inFlight, tx.groupId, tx.state),
             overallSeverity = if (sessionStale) Severity.UNKNOWN else overallWithBattery,
             reasons = if (sessionStale) listOf("evidence fenced to a different session") else reasons

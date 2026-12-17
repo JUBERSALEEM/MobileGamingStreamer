@@ -100,6 +100,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val clearDurationMs: Long = 0L,
         val detail: String = ""
     )
+    /** Honest shared-transport network evidence, read-only; never fabricated. */
+    data class NetworkEvidence(
+        val valid: Boolean,
+        val healthy: Boolean,
+        val pressure: Boolean,
+        val atMs: Long
+    )
     data class VitalsObservation(
         val atMs: Long,
         val availMemoryBytes: Long? = null,
@@ -1764,6 +1771,19 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun smartAuto(nowMs: Long, inputs: RuntimeAdaptationBridge.Inputs, force: Boolean = false): RuntimeAdaptationCoordinator.Decision? =
         smartAutoLoop.evaluate(nowMs, inputs, force)
 
+    /** Honest read of the shared network evidence owned by the ABR path — no second
+     * controller, no fabricated capacity. Freshness and staleness are left to the caller. */
+    @Synchronized fun currentNetworkEvidence(): NetworkEvidence? {
+        val input = networkInput ?: return null
+        val at = networkAtMs ?: return null
+        val pressure = networkRisk == Risk.CAUTION || input.pressure
+        return NetworkEvidence(
+            valid = input.valid,
+            healthy = networkRisk == Risk.CLEAR,
+            pressure = pressure,
+            atMs = at
+        )
+    }
     /** Latest bounded vitals observation (memory/battery/power-save/CPU), fenced to this session. */
     @Synchronized fun vitalsSnapshot(): VitalsObservation? = vitalsObservation
 

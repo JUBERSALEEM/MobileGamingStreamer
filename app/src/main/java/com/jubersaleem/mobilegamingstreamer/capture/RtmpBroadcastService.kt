@@ -54,6 +54,7 @@ import com.pedro.encoder.input.sources.audio.AudioSource
 import com.pedro.encoder.input.sources.audio.InternalAudioSource
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.jubersaleem.mobilegamingstreamer.capture.VideoSourceFallbackPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.FpsStepDownCandidateDerivation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
@@ -280,6 +281,8 @@ class RtmpBroadcastService : Service() {
     private var sharedPrevSampledAtMs = 0L
     /** Phase 08: per-session join reservation registry (identity-fenced). */
     private var joinRegistry: com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry? = null
+    /** Session-fenced quality-step gate; reset at each session start. */
+    private var qualityStepGate: com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate? = null
     private var activeProfileFps = 30
     // T04: the forced-render cadence currently applied to the GL interface.
     // Tracked so the heartbeat can align it with the governor-admitted encoded
@@ -467,6 +470,19 @@ class RtmpBroadcastService : Service() {
         ins.previewFps = ThermalWorkloadMonitor.previewFps
         ins.previewAtMs = now
 
+        // Phase 08 active destination reservations (pending joins, generation-fenced) —
+        // owned by the service's JoinReservationRegistry, never inherited, never
+        // double-counted as committed destinations.
+        ins.reservationHeld = joinRegistry?.heldCount ?: 0
+        // Network evidence — honest, owned by the existing per-destination ABR +
+        // SharedNetworkHealth path (no second controller). Measured throughput is left
+        // UNKNOWN (never fabricated capacity); pressure comes from the shared network
+        // evaluation's risk, which the ABR already computes for the shared encoder.
+        val sharedNetwork = ThermalWorkloadMonitor.asi.currentNetworkEvidence()
+        if (sharedNetwork != null && now - sharedNetwork.atMs <= 15_000L) {
+            ins.networkPressure = sharedNetwork.pressure
+            ins.networkAtMs = sharedNetwork.atMs
+        }
         val activeEngine = activeDualEngine
         if (activeEngine != null) {
             activeEngine.smartAutoInputs(now, ins)
@@ -597,14 +613,41 @@ class RtmpBroadcastService : Service() {
                     ThermalWorkloadMonitor.asi.isProfileStepDownEligible("shared", nowHeartbeat) &&
                     smartDecision?.evidence?.sessionStale != true
                 ) {
-                    val nextQuality = DestinationProfileRules.nextLowerQuality(activeProfileQuality)
-                    if (nextQuality != null) {
-                        val candidateProfile = sharedCaptureProfile.copy(
-                            quality = nextQuality,
-                            fps = (appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps).coerceAtMost(30),
-                            videoBitrateKbps = 0
-                        )
-                        executeVideoProfileTransaction("shared", candidateProfile, nowHeartbeat)
+                    val activeFps = appliedForceRenderFps.takeIf { it > 0 } ?: activeProfileFps
+                    val candidate = FpsStepDownCandidateDerivation.derive(
+                        activeQuality = activeProfileQuality,
+                        activeFps = activeFps,
+                        explicitBitrateKbps = sharedCaptureProfile.videoBitrateKbps,
+                        // No device-verification at decision time; honestly unverified. Never claimed verified.
+                        supported = { _, _ -> null }
+                    )
+                    val snapshot = smartDecision?.evidence
+                    val gate = qualityStepGate
+                    if (candidate != null && snapshot != null && gate != null) {
+                        when (val outcome = gate.begin(snapshot, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, nowHeartbeat)) {
+                            is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.Started -> {
+                                val candidateProfile = sharedCaptureProfile.copy(
+                                    quality = candidate.quality,
+                                    fps = candidate.fps,
+                                    videoBitrateKbps = candidate.videoBitrateKbps
+                                )
+                                val record = executeVideoProfileTransaction("shared", candidateProfile, nowHeartbeat)
+                                if (record != null) {
+                                    // A synchronously rejected/expired record never applied —
+                                    // advance the gate to terminal and reset, never claim commit.
+                                    if (record.state.isTerminal) {
+                                        gate.onTerminal(record.transactionId, record.state.name, nowHeartbeat)
+                                    } else {
+                                        gate.markApplied(record.transactionId, nowHeartbeat)
+                                    }
+                                } else {
+                                    gate.reset()
+                                }
+                            }
+                            is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.Outcome.Refused -> {
+                                Log.i(TAG, "quality step-down refused: ${outcome.reason}")
+                            }
+                        }
                     }
                 }
                 if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
@@ -2521,6 +2564,8 @@ class RtmpBroadcastService : Service() {
         joinRegistry?.releaseAll()
         joinRegistry = com.jubersaleem.mobilegamingstreamer.capture.JoinReservationRegistry(
             sessionToken, com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinations.MAX_DESTINATIONS)
+        qualityStepGate = com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate(
+            com.jubersaleem.mobilegamingstreamer.capture.TransactionalQualityRecovery(sessionToken))
         requestedBitrateBps = 0
         appliedBitrateBps = 0
         abrLastProof = ""
@@ -4818,6 +4863,10 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(secondaryReconnectRunnable)
         stopExtraSlots()
+        // Quality-step gate: teardown releases the in-flight machine; the next
+        // session owns a fresh one (a stale/previous identity never leaks).
+        qualityStepGate?.reset()
+        qualityStepGate = null
         // Phase 3: the dual engine owns its own encoders, EGL surfaces,
         // transports AND the session's VirtualDisplay, so it must be
         // released here or every one of those leaks for the next session.
