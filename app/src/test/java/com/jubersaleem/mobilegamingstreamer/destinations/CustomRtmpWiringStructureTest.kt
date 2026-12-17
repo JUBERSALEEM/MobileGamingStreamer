@@ -50,6 +50,23 @@ class CustomRtmpWiringStructureTest {
     }
 
     @Test
+    fun destinationMarksUseSavedEndpointHostInsteadOfCustomNameInitials() {
+        val activity = src("MainActivity.kt")
+        val start = activity.indexOf("private fun buildOutputLayoutDestinations()")
+        assertTrue("destination list builder missing", start > 0)
+        val body = activity.substring(start, activity.indexOf("private fun loadStreamingMode", start))
+        assertTrue(body.contains(
+            "mark = RtmpProviderResolver.forDestination(custom.id, custom.serverUrl).badge"
+        ))
+        assertFalse(body.contains("custom.displayName().take(2).uppercase()"))
+
+        val settings = src("AetherSettingsPage.kt")
+        assertTrue(settings.contains("RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)"))
+        assertTrue(settings.contains("RtmpProviderResolver.forDestination(record.id, record.serverUrl)"))
+        assertFalse(settings.contains("name.contains(\"twitch\", true)"))
+    }
+
+    @Test
     fun typedManualKeyCountsWithoutRememberKey() {
         val activity = src("MainActivity.kt")
         assertTrue(

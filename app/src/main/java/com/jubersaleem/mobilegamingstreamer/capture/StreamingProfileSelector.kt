@@ -355,14 +355,18 @@ data class StreamingSelection(
 ) {
     val blocked: Boolean get() = selected == null
 
-    /** True when resolution, frame rate, orientation or effective bitrate differ from the request. */
+    /** True when the selected output differs from the request's effective selector target. */
     val adjusted: Boolean
         get() {
             val chosen = selected ?: return false
+            val requestedBitrateKbps = requested.videoBitrateKbps.takeIf { it > 0 }
+                ?: BitratePolicy.defaultBitrate(requested.quality, requested.fps) / 1_000
+            val selectedBitrateKbps = chosen.videoBitrateKbps.takeIf { it > 0 }
+                ?: BitratePolicy.defaultBitrate(chosen.quality, chosen.fps) / 1_000
             return chosen.quality != requested.quality ||
                 chosen.fps != requested.fps ||
                 chosen.orientation != requested.orientation ||
-                chosen.effectiveVideoBitrateKbps() != requested.effectiveVideoBitrateKbps()
+                selectedBitrateKbps != requestedBitrateKbps
         }
 
     /** One line for the UI. Shows requested versus selected only when they differ. */
@@ -384,12 +388,14 @@ data class SessionResourceEstimate(val destinations: Int, val videoEncoderGroups
         "Upload capacity, destination reachability and sustained device performance are not measured."
 }
 
-/** The whole session: every destination plus the concurrency verdict. */
+/** The whole session: every destination plus video concurrency and shared-media checks. */
 data class StreamingSelectionReport(
     val selections: List<StreamingSelection>,
     /** Null when a single encoder runs. */
     val concurrency: CapabilityState?,
-    val concurrencyReason: String?
+    val concurrencyReason: String?,
+    /** A session-wide media constraint such as incompatible shared audio settings. */
+    val configurationRefusal: Pair<String, String>? = null
 ) {
     /** Derived from the actual selected set, so learning/reselection cannot leave
      * a stale resource summary behind. Incomplete selection has no total. */
@@ -412,12 +418,14 @@ data class StreamingSelectionReport(
     val startable: Boolean
         get() = selections.isNotEmpty() &&
             selections.none { it.blocked } &&
+            configurationRefusal == null &&
             concurrency != CapabilityState.UNSUPPORTED
 
     /** The first reason the session cannot start, as (label, reason). Null when startable. */
     fun refusal(): Pair<String, String>? {
         if (selections.isEmpty()) return "Session" to "Select at least one destination."
         selections.firstOrNull { it.blocked }?.let { return it.label to it.reason }
+        configurationRefusal?.let { return it }
         if (concurrency == CapabilityState.UNSUPPORTED) {
             return selections.first().label to
                 (concurrencyReason ?: "Simultaneous outputs are not supported on this device.")
@@ -599,7 +607,12 @@ object StreamingProfileSelector {
                     "together is unverified."
             CapabilityState.SUPPORTED, null -> null
         }
-        return StreamingSelectionReport(selections, concurrency, reason)
+        val configurationRefusal = if (selections.isNotEmpty() && selections.none { it.blocked }) {
+            MediaExecutionConfig.problem(selections.map {
+                MediaExecutionConfig.Output(it.label, checkNotNull(it.selected))
+            }, independent = true)?.let { "Output configuration" to it }
+        } else null
+        return StreamingSelectionReport(selections, concurrency, reason, configurationRefusal)
     }
 
     /** Resolve a proven instance-count conflict without changing destination,
@@ -798,9 +811,28 @@ object StreamingProfileSelector {
         val kbps = bitrateKbps(mode, rung, effectiveCeilingKbps)
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
         val requestedState = stateOf(requestedRung)
+        val (requestedWidth, requestedHeight) = requestedRung.dimensions(portrait)
+        val requestedAdvertised = CapabilityRules.advertised(
+            requestEvidence, requestedWidth, requestedHeight, requestedRung.fps)
+        val requestedInitFailed = CapabilityRules.initState(
+            requestEvidence, requestedWidth, requestedHeight, requestedRung.fps) == CapabilityState.UNSUPPORTED
+        val requestedPerformancePointDenied = !requestedInitFailed && requestEvidence.hardwareAvcEncoders.any { encoder ->
+            val sizeSupported = try {
+                encoder.sizeRate.supports(requestedWidth, requestedHeight, requestedRung.fps)
+            } catch (_: RuntimeException) {
+                null
+            }
+            val performancePoint = try {
+                encoder.performancePoint?.supports(requestedWidth, requestedHeight, requestedRung.fps)
+            } catch (_: RuntimeException) {
+                null
+            }
+            sizeSupported == true && performancePoint == false
+        }
         val perfPointSteppedDown = mode == StreamingMode.AUTO && rung != requestedRung &&
-            stateOf(requestedRung) == CapabilityState.SUPPORTED &&
+            requestedAdvertised == CapabilityState.SUPPORTED && requestedPerformancePointDenied &&
             sustainableStateOf(requestedRung) == CapabilityState.UNSUPPORTED
+        val usesMoreThanPreference = rung.pixels > requestedRung.pixels || rung.fps > requestedRung.fps
         return StreamingSelection(
             destinationId = destinationId,
             label = label,
@@ -817,9 +849,19 @@ object StreamingProfileSelector {
                 "$limitReason; Auto starts at no more than 30 fps. " +
                     "Selected ${rung.nickname()} (${evidenceLabel(chosenSource)}); " +
                     "your saved ${requestedRung.nickname()} is unchanged. Sustainable performance and network capacity are not yet measured."
+            } else if (mode == StreamingMode.AUTO && usesMoreThanPreference) {
+                val uploadNote = uploadSafeKbps?.let {
+                    " A separate $it kbps per-destination video safety budget applies; it is an estimate or policy target, not a delivery guarantee."
+                }.orEmpty()
+                "Smart Auto selected ${rung.nickname()} from the full profile ladder; saved ${requestedRung.nickname()} is a preference, not a resolution or frame-rate ceiling. " +
+                    "This choice is ${evidenceLabel(chosenSource)}; sustained performance and upload capacity are not yet measured at start.$uploadNote Your saved profile is unchanged."
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
                 "Smart Auto applied a 75% upload safety margin after reserving audio ($uploadSafeKbps kbps video ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
                     "Capacity is an estimate, not a guarantee of sustained delivery. Your saved ${requestedRung.nickname()} is unchanged."
+            } else if (mode == StreamingMode.AUTO && rung != requestedRung && requestedInitFailed) {
+                "A recorded encoder initialization failed for the exact requested ${requestedRung.nickname()} configuration. " +
+                    "Smart Auto is using ${rung.nickname()} (${evidenceLabel(chosenSource)}); the saved profile is unchanged. " +
+                    "Sustained performance and upload capacity are not yet measured."
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
                     "Using ${rung.nickname()}, ${evidenceLabel(chosenSource)}; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
@@ -940,7 +982,7 @@ object StreamingProfileSelector {
                     "It is tested when you go live."
             }
         }
-        val usesMoreThanPreference = chosen.pixels > requested.pixels || chosen.fps > requested.fps
+        val usesMoreThanPreference = chosen.pixels > requestedRung.pixels || chosen.fps > requestedRung.fps
         if (mode == StreamingMode.AUTO && usesMoreThanPreference) {
             val evidenceText = if (state == CapabilityState.SUPPORTED) evidenceLabel(source)
                 else "unverified"

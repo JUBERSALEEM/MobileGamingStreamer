@@ -75,6 +75,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionPolicy
@@ -3335,7 +3336,7 @@ class MainActivity : ComponentActivity() {
                 OutputLayoutDestination(
                     id = CustomDestinationPolicy.YOUTUBE_ID,
                     name = "YouTube",
-                    initial = "YT",
+                    mark = RtmpProviderResolver.forDestination(CustomDestinationPolicy.YOUTUBE_ID, null).badge,
                     detail = if (linked) "Connected" else "Not connected — connect in Accounts",
                     chip = when {
                         !linked -> "OFF"
@@ -3366,7 +3367,7 @@ class MainActivity : ComponentActivity() {
                 OutputLayoutDestination(
                     id = custom.id,
                     name = custom.displayName(),
-                    initial = custom.displayName().take(2).uppercase(),
+                    mark = RtmpProviderResolver.forDestination(custom.id, custom.serverUrl).badge,
                     detail = when {
                         !validUrl -> "Invalid server URL"
                         !hasKey -> "Stream key missing"

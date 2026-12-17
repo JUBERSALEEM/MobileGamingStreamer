@@ -316,8 +316,8 @@ class AdaptiveWorkloadLearningTest {
         val evidence = DeviceEncoderEvidence(true, listOf(
             AvcEncoderFacts(other, SizeRateQuery { _, _, _ -> true }, 4)
         ), unclassifiedCodecs = false, initResults = mapOf(
-            "1920x1080@60" to false,
-            "1920x1080@30" to true
+            "1920x1080@60" to CapabilityState.UNSUPPORTED,
+            "1920x1080@30" to CapabilityState.SUPPORTED
         ))
         val named = request.profile.copy(encoderName = selected, quality = "1080p", fps = 60)
         val answer = StreamingProfileSelector.selectAll(listOf(request.copy(profile = named)),

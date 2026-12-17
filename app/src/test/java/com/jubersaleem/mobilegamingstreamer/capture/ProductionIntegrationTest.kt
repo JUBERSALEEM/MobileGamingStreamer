@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import org.junit.Assert.*
 import org.junit.Test

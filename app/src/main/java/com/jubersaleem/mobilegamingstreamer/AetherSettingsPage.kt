@@ -53,6 +53,8 @@ import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Dot
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Plate
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Toggle
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 
 private val YT_RED = Color(0xFFFF0033)
 private val TWITCH_PURPLE = Color(0xFF9146FF)
@@ -75,18 +77,15 @@ private fun paletteDot(palette: StudioPalette): Color = when (palette) {
     StudioPalette.IRIS -> Color(0xFFD9C2FF)
 }
 
-/** Platform accent + monogram for a destination row (real rows only). */
-private fun platformLook(id: String, name: String): Pair<Color, String> = when {
-    id == CustomDestinationPolicy.YOUTUBE_ID -> YT_RED to "YT"
-    else -> when {
-        name.contains("twitch", true) -> TWITCH_PURPLE to "TW"
-        name.contains("tiktok", true) -> TIKTOK_CYAN to "TT"
-        name.contains("kick", true) -> KICK_GREEN to "K"
-        name.contains("facebook", true) || name.contains("meta", true) -> FB_BLUE to "f"
-        name.contains("instagram", true) -> IG_PINK to "IG"
-        name.contains("youtube", true) -> YT_RED to "YT"
-        else -> CUSTOM_SKY to name.trim().take(2).uppercase().ifBlank { "R" }
-    }
+/** Platform accent + monogram derived from the endpoint host, not its editable label. */
+private fun platformLook(identity: RtmpProviderIdentity): Pair<Color, String> = when (identity) {
+    RtmpProviderIdentity.YOUTUBE -> YT_RED to identity.badge
+    RtmpProviderIdentity.TWITCH -> TWITCH_PURPLE to identity.badge
+    RtmpProviderIdentity.TIKTOK -> TIKTOK_CYAN to identity.badge
+    RtmpProviderIdentity.KICK -> KICK_GREEN to identity.badge
+    RtmpProviderIdentity.FACEBOOK -> FB_BLUE to identity.badge
+    RtmpProviderIdentity.INSTAGRAM -> IG_PINK to identity.badge
+    RtmpProviderIdentity.GENERIC_RTMP -> CUSTOM_SKY to identity.badge
 }
 
 private sealed interface AetherSheet {
@@ -301,7 +300,9 @@ fun AetherSettingsPage(
                     destinations.forEach { dest ->
                         val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                         val record = customRecords.firstOrNull { it.id == dest.id }
-                        val (badgeTint, badge) = platformLook(dest.id, dest.name)
+                        val (badgeTint, badge) = platformLook(
+                            RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)
+                        )
                         val meta = NeuSettingsPresenter.present(
                             isYouTube = isYouTube,
                             linked = dest.selectable,
@@ -807,7 +808,9 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
-                val (tint, badge) = platformLook(preset.id, preset.label)
+                val (tint, _) = platformLook(
+                    RtmpProviderResolver.forPreset(preset.id, preset.serverUrl)
+                )
                 Box(
                     Modifier
                         .size(8.dp)
@@ -973,7 +976,9 @@ private fun EditRtmpSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                val (tint, badge) = platformLook(record.id, record.displayName())
+                val (tint, badge) = platformLook(
+                    RtmpProviderResolver.forDestination(record.id, record.serverUrl)
+                )
                 NeuPlatformMark(badge, tint)
                 Column {
                     Text(

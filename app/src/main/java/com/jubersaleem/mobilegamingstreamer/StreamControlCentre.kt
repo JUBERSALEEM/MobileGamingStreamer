@@ -204,7 +204,7 @@ fun StreamControlCentrePage(
                         relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
                         .padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
                         verticalAlignment = Alignment.CenterVertically) {
-                        NeuPlatformMark(dest.initial, p.primaryInk)
+                        NeuPlatformMark(dest.mark, p.primaryInk)
                         DestinationRow(dest,
                             onToggle = { on -> onToggleDestination(dest.id, on) },
                             onOpen = {
@@ -408,7 +408,8 @@ internal fun RtmpDestinationDialog(
 data class OutputLayoutDestination(
     val id: String,
     val name: String,
-    val initial: String,
+    /** Stable host-derived badge (`RT` for unrecognized custom RTMP endpoints). */
+    val mark: String,
     val detail: String,
     val chip: String,
     val chipTone: ClayTone,

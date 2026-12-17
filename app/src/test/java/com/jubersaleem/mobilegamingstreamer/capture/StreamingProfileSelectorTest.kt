@@ -556,13 +556,24 @@ class StreamingProfileSelectorTest {
         val dev = device(encoder(budget(px2k, 60), max = 1))
         val a = profile("1080p", 30)
         val b = profile("720p", 30)
-        for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"),
-            b.copy(audioBitrateKbps = a.audioBitrateKbps + 32))) {
+        for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"))) {
             val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", different)), StreamingMode.AUTO, dev)
             assertFalse(report.startable)
             assertEquals(CapabilityState.UNSUPPORTED, report.concurrency)
             assertEquals(different, report.selections[1].requested)
         }
+        val audioMismatch = b.copy(audioBitrateKbps = a.audioBitrateKbps + 32)
+        val audioReport = StreamingProfileSelector.selectAll(
+            listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", audioMismatch)),
+            StreamingMode.AUTO,
+            dev
+        )
+        assertFalse(audioReport.startable)
+        assertNull(audioReport.concurrency)
+        assertEquals("Output configuration", audioReport.refusal()?.first)
+        assertEquals("Output configuration", audioReport.configurationRefusal?.first)
+        assertTrue(audioReport.configurationRefusal?.second?.contains("audio settings differ") == true)
+        assertEquals(audioMismatch, audioReport.selections[1].requested)
         val custom = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", b)), StreamingMode.CUSTOM, dev)
         assertFalse(custom.startable)
         assertEquals(a, custom.selections[0].requested)
@@ -834,6 +845,55 @@ class StreamingProfileSelectorTest {
         val customSel = StreamingProfileSelector.selectOne("a", "A", original, StreamingMode.CUSTOM, theoretical60Sustainable30)
         assertEquals("1080p", customSel.selected!!.quality)
         assertEquals(60, customSel.selected.fps)
+    }
+
+    @Test
+    fun smartAutoDoesNotMislabelSizeRateRejectionAsPerformancePointLimit() {
+        val original = DestinationProfile(quality = "1440p", fps = 60)
+        val sizeRateLimited = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 30),
+                    maxInstances = 4,
+                    performancePoint = budget(px1080, 30)
+                )
+            )
+        )
+
+        val selected = StreamingProfileSelector.selectOne(
+            "a", "A", original, StreamingMode.AUTO, sizeRateLimited)
+
+        assertEquals("1080p", selected.selected?.quality)
+        assertEquals(30, selected.selected?.fps)
+        assertTrue(selected.reason.contains("2K60 is not advertised"))
+        assertFalse(selected.reason.contains("performance points"))
+    }
+
+    @Test
+    fun smartAutoDoesNotMislabelFailedInitializationAsPerformancePointLimit() {
+        val original = DestinationProfile(quality = "1080p", fps = 60)
+        val failedInit = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = budget(px1080, 30)
+                )
+            ),
+            initResults = mapOf("1920x1080@60" to CapabilityState.UNSUPPORTED)
+        )
+
+        val selected = StreamingProfileSelector.selectOne(
+            "a", "A", original, StreamingMode.AUTO, failedInit)
+
+        assertEquals("1080p", selected.selected?.quality)
+        assertEquals(30, selected.selected?.fps)
+        assertTrue(selected.reason.contains("initialization failed"))
+        assertFalse(selected.reason.contains("performance points"))
     }
 
     @Test
