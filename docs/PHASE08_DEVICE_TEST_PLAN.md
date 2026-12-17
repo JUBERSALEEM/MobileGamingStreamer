@@ -23,10 +23,10 @@ remains null/UNKNOWN unless a caller supplies real evidence; the pre-start path
 projects aggregate configured work but does not fabricate a measured budget.
 Live secondary/extra joins use the identity-fenced `JoinReservationRegistry`
 across validation and commit, with release on success/failure/cancel/rollback/
-removal/shutdown. The selected JVM harness is 974 tests / 123 classes; hosted
-Hosted Android build status for the tested `0.5.80` candidate is in the linked ledger;
-the bounded-emulator-script retry is a separate, not-yet-run change. All device and
-receiver behavior below remains **NOT VERIFIED**.
+removal/shutdown. The selected JVM harness is 974 tests / 123 classes; hosted Android build status
+for the tested `0.5.80` candidate is in the linked ledger. The latest bounded ADB
+reconnect/diagnostic changes are a separate, not-yet-run verification change. All
+device and receiver behavior below remains **NOT VERIFIED**.
 
 | Device class | Target device (reference) | Role |
 |---|---|---|
@@ -42,7 +42,7 @@ receiver behavior below remains **NOT VERIFIED**.
    extra per-destination `updateTexImage` happens. Do not force a profile or
    destination count; record any refusal/step-down. **NOT VERIFIED** — device counters.
 2. Confirm no CPU frame copy, `ImageReader`, or per-output `Bitmap` exists in
-   the shared path. The exact candidate compiled in hosted run #900; this
+   the shared path. The exact candidate compiled in hosted run #901; this
    runtime-path behavior remains **NOT VERIFIED** on a device.
 3. Only if Smart Auto and the device admit the requested configuration, assess
    whether two destinations at the selected high-resolution/FPS profile affect

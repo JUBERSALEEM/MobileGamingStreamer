@@ -17,8 +17,9 @@ Result categories are reported separately throughout:
 - **CI** — historical `Development CI` result for each row; current candidate
   `Android CI and APK Release` evidence is in the addendum below.
 - **Emulator** — historical `Android Emulator Smoke Tests` result in the rows;
-  the API 34 emulator install/launch outcome for candidate run #900 is recorded
-  in the addendum. It timed out; an emulator is not a physical device.
+  the API 34 emulator install/launch outcomes for candidate runs #900 and #901
+  are recorded in the addendum. Neither verified app runtime; an emulator is not
+  a physical device.
 - **Device** — physical Samsung Galaxy S25 Ultra evidence. None exists.
 - **Receiver-side** — what an ingest server or YouTube actually received.
   None exists.
@@ -79,23 +80,26 @@ It does not convert emulator evidence into physical-device or receiver evidence.
 | Field | Evidence |
 |---|---|
 | Work branch | `arena/5d8f3871-mobilegamingstreamer` |
-| Candidate source SHA tested | `05a451c2ecd44d136e2c502277ff5e9be1b129c2` |
+| Candidate source SHA tested | `85f611b877519b4635c739b277e596a351f1ac1d` |
 | App version | `0.5.80` / versionCode `91` (no version bump) |
 | Corrective commit | `05a451c` — aligns the light Clay lower-tone test with `.20f` card / `.12f` control mixes, retaining `.14f` action mix |
 | Previous failed run | #899 / `50063790094`; one stale `DarkClayDefaultTest` expected value failed after 3,866 cases were reported |
-| Current hosted workflow | #900 / `50065349941` — [run page](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50065349941) |
-| Build job | `release-build` / `154346521626`: **success**; unit-test step and executed-test gates, Android lint, `assembleRelease`, signer verification and package attestation all passed |
-| Overall workflow / emulator | Run #900 concluded **cancelled** when API 34 emulator job `154356990010` exceeded its 40-minute limit. Release-build job succeeded. Emulator notices show package identity/install OK and launch intent sent; screenshot capture failed and process-alive/script-complete evidence is absent. Dedicated `verify-release-artifact`, `apk-only`, and `scene-verification` jobs were skipped by the selected inputs; the release-build job's compositor-probe APK build/upload and rendered-fixture attestation passed. |
-| APK / package | `MobileGamingStreamer-0.5.80-release.apk`; `com.jubersaleem.mobilegamingstreamer`; versionCode `91`; minSdk `29`; targetSdk `36` |
-| APK SHA-256 | `9b7e2d371e01dbe2d39025771f2d7d67d2b39cf0d57fde4f9adcee7ed0523ef7` |
+| Prior verification runs | #900 / `50065349941` built successfully but its API 34 emulator job timed out at 40 minutes; #901 supersedes its build evidence for this SHA |
+| Current hosted workflow | #901 / `50090552021` — [run page](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50090552021) |
+| Build job | `release-build` / `154435293236`: **success**; unit-test step and executed-test gates, Android lint, `assembleRelease`, signer verification and package attestation all passed |
+| Overall workflow / emulator | Run #901 concluded **failure** because emulator job `154449043424` failed. Install/identity notices and launch intent passed; screenshot ADB returned `error: closed`, package PID checks failed, and the bounded logcat call timed out with exit 124. No screenshot, process-alive, or script-complete evidence exists. The job ran 2m32s and did not hit the 40-minute limit. `verify-release-artifact`, `apk-only`, and `scene-verification` were skipped; compositor-probe APK upload/rendered-fixture attestation in `release-build` passed. |
+| APK / package | `MobileGamingStreamer-0.5.80-release.apk`; `com.jubersaleem.mobilegamingstreamer`; versionCode `91`; minSdk `29`; targetSdk `36`; standalone size `68,044,291` bytes per emulator annotation |
+| APK SHA-256 | `cf827a9ee9a23788c90950e47d260e97bdbe67e3fa3d2fa33e696859bd5b469e` (workflow packaging attestation) |
 | Signer certificate SHA-256 | `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b` (matches pinned development signing key; not a Play production key) |
 | Packaging checks | `apksigner`, `zipalign`, package metadata, native-page inspection, and byte-equality attestation passed. Warning: busiest DEX uses 65,524 of 65,536 method references; five DEX files contain 275,133 methods / 44,853 classes. |
-| Direct APK artifact | `MobileGamingStreamer-Arena-release.apk`, artifact ID `17122987098` (22,713,324 bytes for the stored artifact archive; not the APK's standalone size; 30-day retention) |
-| Support bundle | `MobileGamingStreamer-Arena-release-bundle`, artifact ID `17123556513` (21,857,310 bytes) |
-| Publication | The workflow reported `No existing release v0.5.80; nothing attached`. This verification did not create a release or tag. The optional workspace APK-copy step warned that delivery was unavailable; use the direct Actions artifact. |
-| Test count | The complete configured Android unit-test step and executed-test gates passed. The exact current-run case count was not captured in the API evidence available here; do not copy the prior run's count as the current pass count. |
+| Direct APK artifact | `MobileGamingStreamer-Arena-release.apk`, artifact ID `17136155214` (22,713,328 bytes for the stored archive; not standalone APK size; 30-day retention) |
+| Support bundle | `MobileGamingStreamer-Arena-release-bundle`, artifact ID `17136125336` (21,857,140 bytes) |
+| Publication | The workflow reported `No existing release v0.5.80; nothing attached`. This verification did not create a release or tag. The optional workspace APK-copy step warned that delivery was unavailable; a direct artifact download attempt from this sandbox failed with GitHub API EOF. |
+| Test count | The complete configured Android unit-test step and executed-test gates passed. The exact run #901 case count was not captured in available API evidence; do not copy an earlier run's count as the current pass count. |
 | Physical S25 Ultra / BGMI / Smart Auto / receiver | **NOT VERIFIED / NOT EXECUTED.** No stream, physical install, sustained soak, or receiver recording is established. Follow `docs/S25_ULTRA_HANDOVER_CHECKLIST.md`; Smart Auto's actual choice is authoritative, and target settings must not be forced. |
 
-The artifact is evidence for exactly the tested source SHA, not for any later source change. Run #900
-proves Android build/package and its configured tests; its emulator job timed out, and it does not
-prove app launch, streaming behavior, receiver quality, thermal endurance, or S25 Ultra acceptance.
+The run #901 artifact is evidence for exactly tested SHA `85f611b`, not for later changes. It proves
+Android build/package and its configured tests; the emulator job failed without process/screenshot
+confirmation. Newer bounded ADB reconnect/diagnostic workflow changes are pending a fresh hosted run.
+Neither this candidate build nor the emulator attempt proves streaming behavior, receiver quality,
+thermal endurance, or S25 Ultra acceptance.

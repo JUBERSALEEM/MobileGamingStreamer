@@ -554,11 +554,19 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          adb_limited() {
+            seconds="$1"
+            shift
+            timeout --signal=TERM --kill-after=5s "${seconds}s" adb "$@"
+          }
           sdkmanager --install "system-images;android-34;default;x86_64"
           echo "no" | avdmanager create avd -n verify-avd -k "system-images;android-34;default;x86_64" -d pixel_6 --force
+          : > emulator-log.txt
           emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emulator-log.txt 2>&1 &
           EMU_PID=$!
-          adb start-server
+          cleanup_emulator() { kill "$EMU_PID" 2>/dev/null || true; }
+          trap cleanup_emulator EXIT
+          adb_limited 15 start-server || echo "::warning::adb start-server did not complete immediately"
           dump_log() { tail -8 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done; }
           SEEN_DEVICE=""
           for i in $(seq 1 90); do
@@ -567,7 +575,7 @@ jobs:
               dump_log
               exit 1
             fi
-            if adb devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
+            if adb_limited 8 devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
             sleep 2
           done
           if [ -z "$SEEN_DEVICE" ]; then
@@ -583,7 +591,7 @@ jobs:
               dump_log
               exit 1
             fi
-            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            BOOT_COMPLETED="$(adb_limited 15 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$BOOT_COMPLETED" = "1" ]; then BOOTED=yes; break; fi
             sleep 3
           done
@@ -594,11 +602,11 @@ jobs:
             kill $EMU_PID 2>/dev/null || true
             exit 1
           fi
-          sh scripts/emulator_install_verify.sh
-          RC=$?
-          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh; RC=$?; fi
-          kill $EMU_PID 2>/dev/null || true
-          exit $RC
+          RC=0
+          sh scripts/emulator_install_verify.sh || RC=$?
+          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh || RC=$?; fi
+          kill "$EMU_PID" 2>/dev/null || true
+          exit "$RC"
 
       - name: Annotate compositor evidence separately from install notices
         if: always()
@@ -610,8 +618,17 @@ jobs:
         with:
           name: emulator-screenshots-${{ inputs.variant || 'release' }}
           path: emulator-shots/*.png
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 30
+
+      - name: Upload emulator boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-diagnostics-${{ inputs.variant || 'release' }}
+          path: emulator-log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload real compositor pixel evidence
         if: always()

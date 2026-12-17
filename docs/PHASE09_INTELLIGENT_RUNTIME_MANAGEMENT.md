@@ -1,12 +1,13 @@
 # Phase 09 — Intelligent Runtime Management (unified evidence, adaptation, arbitration, transactional recovery)
 
 **Phase 09 status:** JVM-implemented + JVM-verified (974 tests / 123 classes / 0 failures). The current
-candidate's hosted Android release build also passed at source SHA
-`05a451c2ecd44d136e2c502277ff5e9be1b129c2` in run #900: Android unit-test step, test-execution
+candidate's hosted Android release build passed at source SHA
+`85f611b877519b4635c739b277e596a351f1ac1d` in run #901: Android unit-test step, test-execution
 gates, lint, `assembleRelease`, signing, and packaging attestation passed. The separate API 34
-emulator job timed out at its 40-minute limit; install/identity notices passed, but process-alive and
-screenshot evidence did not. Overall run #900 concluded cancelled. No physical-device, BGMI,
-receiver, thermal-endurance, or actual Smart Auto selection evidence exists.
+emulator job failed after install/identity and launch-intent notices; screenshot ADB returned
+`error: closed`, PID checks failed, and logcat timed out. Overall run #901 failed. Newer bounded ADB
+reconnect/diagnostic changes await a fresh hosted run. No physical-device, BGMI, receiver,
+thermal-endurance, or actual Smart Auto selection evidence exists.
 
 This document records the split, not a proof:
 
@@ -137,7 +138,7 @@ The mission targeted the following gaps; the current state is:
 | 06 Network/battery re-audit | Unchanged paths: per-destination ABR + SharedNetworkHealth (no second controller); fresh low battery/power-save → OPTIONAL_WORK_OFF only; stale/missing battery never healthy; stale CPU/memory/thermal/encoder/network/audio/multistream never qualify; session transitions invalidate prior adaptation and gate state |
 | 07 Production integration tests | `QualityStepGateLifecycleTest` (16 tests, 122 classes) + the 15 Phase 09 production-integration tests cover classic/dual gate lifecycle, tx terminal delivery, fencing, lifecycle, resolution-unsupported |
 | 08 Performance / safety | One gate per session; no per-frame work; no unbounded history; no new loops; direct GPU texture path and Phase 02/08 ordering/reservations preserved |
-| 09 Verification + docs | JVM harness: 974 passed, 0 failed, 123 classes (18 new sync-terminal-evidence tests); hosted Android release build/test/lint/package passed at SHA `05a451c`; receiver/physical-device verification remains NOT VERIFIED |
+| 09 Verification + docs | JVM harness: 974 passed, 0 failed, 123 classes (18 new sync-terminal-evidence tests); hosted Android release build/test/lint/package passed at SHA `85f611b` in #901; emulator, receiver, and physical-device verification remain NOT VERIFIED |
 | 10 Commit/push discipline | No history rewrites; tested candidate artifact/evidence are recorded in Phase 10; no release/tag publication or physical-device claim |
 
 ## Honest status split (evidence — what is claimed, and what is NOT)
@@ -145,7 +146,7 @@ The mission targeted the following gaps; the current state is:
 | Claim | Status |
 |---|---|
 | Unified runtime evidence / SmartAutoLoop / bridge / policies | IMPLEMENTED, JVM-verified |
-| FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified; Android source graph compiled in hosted release build #900; NOT device-tested |
+| FPS-step-down actuation (candidate derivation + live classic/dual paths in source) | IMPLEMENTED + JVM-verified; Android source graph compiled in hosted release build #901; NOT device-tested |
 | Quality-step gate + transactional recovery (WARN + rollback + verification discipline; async terminal lifecycle; bounded outcome ledger; fencing) | IMPLEMENTED + JVM-verified, source-wired, NOT on device |
 | Network evidence (honest, read-only from existing ABR; no second controller) | IMPLEMENTED + JVM-verified, NOT on device |
 | Battery / power-save → optional-work reduction (bounded, never quality reduction alone) | IMPLEMENTED + JVM-verified, NOT on device |
@@ -154,7 +155,7 @@ The mission targeted the following gaps; the current state is:
 | Sustained degradation → actuator; session retirement/handover cache clearing | IMPLEMENTED + JVM-verified, NOT on device |
 | Downstream verification before commit; rollback honesty | JVM-verified at machine level; source-wired, NOT on device |
 | GPU-direct GPU texture-to-encoder delivery, audio invariants | PRESERVED (no bypass); JVM-verified tests only; NOT on device |
-| Android build/APK | VERIFIED for candidate SHA `05a451c` by hosted run #900; exact APK and signer hashes are in `docs/PHASE10_ANDROID_INTEGRATION.md` |
+| Android build/APK | VERIFIED for candidate SHA `85f611b` by hosted run #901; APK and signer hashes are in `docs/PHASE10_ANDROID_INTEGRATION.md`; emulator runtime remains NOT VERIFIED |
 | Receiver playback, physical-device thermal/battery/display/throughput | NOT VERIFIED; no S25 Ultra session or receiver recording exists |
 
 
@@ -206,8 +207,9 @@ What the correction does:
 
 - Local Android build reproduction — NOT available in this sandbox (no Gradle distribution or Android
   SDK; required Maven repositories are outside the local allowlist). The exact candidate was built in
-  hosted run #900 and the APK is available as a GitHub Actions artifact; local artifact download was
-  unavailable here. This build evidence does not establish live streaming or device performance.
+  hosted run #901 and the APK is available as a GitHub Actions artifact; artifact retrieval from this
+  sandbox's GitHub API failed with EOF. This build evidence does not establish live streaming or
+  device performance.
 - Device/thermal/battery/GPU/codec throughput — NOT measured on any physical device. The battery and
   Android sensor paths are unverified.
 - Live Smart Auto wiring — **wired in source and compiled in the hosted release build; not device-verified**:

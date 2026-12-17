@@ -28,21 +28,41 @@ adb_limited() {
   shift
   "$ADB_TIMEOUT_BIN" --signal=TERM --kill-after=5s "${seconds}s" adb "$@"
 }
+recover_adb() {
+  # AVD transport can briefly close while the guest is booting or resuming.
+  # Reconnect only offline transports, then wait a bounded interval for adb.
+  adb_limited 8 reconnect offline >/dev/null 2>&1 || true
+  adb_limited 8 start-server >/dev/null 2>&1 || true
+  adb_limited 15 wait-for-device >/dev/null 2>&1 || true
+}
 capture_screenshot() {
   phase="$1"
   path="$2"
-  capture_rc=0
-  adb_limited 30 exec-out screencap -p >"$path" 2>"$path.stderr" || capture_rc=$?
-  bytes="$(stat -c%s "$path" 2>/dev/null || echo 0)"
-  if [ "$capture_rc" -eq 0 ] && [ "$bytes" -gt 0 ]; then
-    echo "::notice::VERIFY phase=$phase result=OK bytes=$bytes"
-  else
-    detail="$(tr '\n' '|' <"$path.stderr" 2>/dev/null | cut -c1-300)"
-    [ -n "$detail" ] || detail="empty-screenshot-or-adb-timeout"
-    echo "::warning::VERIFY phase=$phase result=UNAVAILABLE adb_exit=$capture_rc detail=$detail"
-    rm -f "$path"
-  fi
-  rm -f "$path.stderr"
+  capture_rc=1
+  bytes=0
+  attempt=1
+  while [ "$attempt" -le 3 ]; do
+    : >"$path"
+    : >"$path.stderr"
+    capture_rc=0
+    adb_limited 30 exec-out screencap -p >"$path" 2>"$path.stderr" || capture_rc=$?
+    bytes="$(stat -c%s "$path" 2>/dev/null || echo 0)"
+    if [ "$capture_rc" -eq 0 ] && [ "$bytes" -gt 0 ]; then
+      echo "::notice::VERIFY phase=$phase result=OK bytes=$bytes attempt=$attempt"
+      rm -f "$path.stderr"
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      recover_adb
+      sleep 2
+    fi
+    attempt=$((attempt + 1))
+  done
+  detail="$(tr '\n' '|' <"$path.stderr" 2>/dev/null | cut -c1-300)"
+  [ -n "$detail" ] || detail="empty-screenshot-or-adb-timeout"
+  echo "::warning::VERIFY phase=$phase result=UNAVAILABLE adb_exit=$capture_rc attempts=3 detail=$detail"
+  rm -f "$path" "$path.stderr"
+  return 0
 }
 
 echo "::notice::VERIFY phase=script-start result=OK shell=$0 adb-timeout=enabled"
@@ -110,22 +130,46 @@ for attempt in 1 2 3 4 5; do
   PID_RC=$?
   PID="$(printf '%s' "$PID_OUT" | tr -d '\r')"
   if [ "$PID_RC" -eq 0 ] && [ -n "$PID" ]; then break; fi
-  sleep 2
+  PID=""
+  if [ "$attempt" -lt 5 ]; then
+    echo "::warning::VERIFY phase=process-alive result=RETRY attempt=$attempt adb_exit=$PID_RC"
+    recover_adb
+    sleep 2
+  fi
 done
 if [ -z "$PID" ]; then
-  LOGTAIL_OUT="$(adb_limited 20 logcat -d 2>/dev/null)"
+  DEVICE_OUT="$(adb_limited 8 devices -l 2>&1)"
+  DEVICE_RC=$?
+  DEVICE_STATE="$(printf '%s' "$DEVICE_OUT" | tr '\n' '|' | cut -c1-500)"
+  [ -n "$DEVICE_STATE" ] || DEVICE_STATE="unavailable"
+  BOOT_OUT="$(adb_limited 10 shell getprop sys.boot_completed 2>&1)"
+  BOOT_RC=$?
+  BOOT_STATE="$(printf '%s' "$BOOT_OUT" | tr -d '\r\n' | cut -c1-80)"
+  [ -n "$BOOT_STATE" ] || BOOT_STATE="unavailable"
+  ACTIVITY_OUT="$(adb_limited 12 shell dumpsys activity activities 2>&1)"
+  ACTIVITY_RC=$?
+  ACTIVITY_STATE="$(printf '%s\n' "$ACTIVITY_OUT" | grep -E "ResumedActivity|mResumedActivity|topResumedActivity|$PACKAGE" | tail -n 8 | tr '\n' '|' | cut -c1-1000)"
+  [ -n "$ACTIVITY_STATE" ] || ACTIVITY_STATE="no-matching-activity-lines"
+  LOGTAIL_OUT="$(adb_limited 20 logcat -d -t 200 2>&1)"
   LOGTAIL_RC=$?
   LOGTAIL="$(printf '%s\n' "$LOGTAIL_OUT" | grep -i -E 'fatal|exception|AndroidRuntime' | tail -n 12 | tr '\n' '|' | cut -c1-1500)"
   [ -n "$LOGTAIL" ] || LOGTAIL="no-fatal-lines"
-  echo "::error::VERIFY phase=process-alive result=FAILED package=$PACKAGE pidof_exit=$PID_RC logcat_exit=$LOGTAIL_RC logcat=$LOGTAIL"
+  echo "::error::VERIFY phase=process-alive result=FAILED package=$PACKAGE pidof_exit=$PID_RC devices_exit=$DEVICE_RC devices=$DEVICE_STATE boot_exit=$BOOT_RC boot_completed=$BOOT_STATE activities_exit=$ACTIVITY_RC activity=$ACTIVITY_STATE logcat_exit=$LOGTAIL_RC logcat=$LOGTAIL"
   exit 1
 fi
 echo "::notice::VERIFY phase=process-alive result=OK package=$PACKAGE pid=$PID"
 sleep 5
 capture_screenshot screenshot-running emulator-shots/running.png
-PID2_OUT="$(adb_limited 15 shell pidof "$PACKAGE" 2>/dev/null)"
-PID2_RC=$?
-PID2="$(printf '%s' "$PID2_OUT" | tr -d '\r')"
+PID2=""
+PID2_RC=1
+for attempt in 1 2 3; do
+  PID2_OUT="$(adb_limited 15 shell pidof "$PACKAGE" 2>/dev/null)"
+  PID2_RC=$?
+  PID2="$(printf '%s' "$PID2_OUT" | tr -d '\r')"
+  if [ "$PID2_RC" -eq 0 ] && [ -n "$PID2" ]; then break; fi
+  PID2=""
+  if [ "$attempt" -lt 3 ]; then recover_adb; sleep 2; fi
+done
 if [ "$PID2_RC" -eq 0 ] && [ -n "$PID2" ]; then
   echo "::notice::VERIFY phase=still-alive-after-10s result=OK pid=$PID2"
 else
