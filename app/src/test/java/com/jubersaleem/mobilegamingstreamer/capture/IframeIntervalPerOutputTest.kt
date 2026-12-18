@@ -103,17 +103,22 @@ class IframeIntervalPerOutputTest {
     }
 
     @Test
-    fun theServiceReadsTheWorkspaceSettingForTheDualPathToo() {
+    fun theServiceUsesTheWorkspaceIntervalForSharedAndIndependentPaths() {
         val service = src("capture/RtmpBroadcastService.kt")
-        val reader = "EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))"
-        val occurrences = Regex(Regex.escape(reader)).findAll(service).count()
+        val startup = src("capture/StartupOutputPipeline.kt")
         assertTrue(
-            "the workspace setting must be read on the single path and the dual path",
-            occurrences >= 2
+            "the shared path must resolve the workspace interval before encoder setup",
+            service.contains("iframeSeconds = intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0)") &&
+                service.contains("val iframeSeconds = startupConfig.iframeSeconds") &&
+                startup.contains("iframeSeconds = EncoderConfig.iframeOrDefault(iframeSeconds)")
         )
         assertTrue(
-            "the dual path must give every PipelineInput the workspace value",
-            service.contains("iframeSeconds = iframeSeconds")
+            "the independent path must read the same workspace interval and pass it through its typed inputs",
+            service.contains("val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))") &&
+                service.contains("StartupOutputInputs.independent(plan, iframeSeconds)") &&
+                service.contains("iframeSeconds = output.iframeSeconds") &&
+                startup.contains("val interval = EncoderConfig.iframeOrDefault(iframeSeconds)") &&
+                startup.contains("IndependentOutputInput(entry.destinationId, entry.label, entry.toProfile(), entry.url, interval)")
         )
     }
 }

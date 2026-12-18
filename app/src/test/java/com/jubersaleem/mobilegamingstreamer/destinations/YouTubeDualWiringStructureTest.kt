@@ -34,7 +34,7 @@ class YouTubeDualWiringStructureTest {
     fun preflightRunsBeforeRoutingAndRefusesByName() {
         val activity = src("MainActivity.kt")
         val preflight = activity.indexOf("YouTubeDualStreamPolicy.preflight(planned)")
-        val route = activity.indexOf("DestinationRouting.route(", startIndex = preflight)
+        val route = activity.indexOf("StartupSelectionPipeline.route(", startIndex = preflight)
         assertTrue("preflight call missing", preflight > 0)
         assertTrue("preflight must come before routing", route > preflight)
         assertTrue(activity.contains("DestinationRouting.Refusal.IngestConflict(reason)"))

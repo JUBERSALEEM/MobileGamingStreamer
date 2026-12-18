@@ -36,9 +36,12 @@ class ArenaIndependentDestinationsStructureTest {
             activity.contains("val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)")
         )
         assertTrue(
-            "GO LIVE routes before it plans, with the real capability probe",
-            activity.contains("capabilityProbe = startupCapabilityProbe") &&
-                activity.contains("private val startupCapabilityProbe by lazy { liveCapabilityProbe() }")
+            "GO LIVE routes through the production selector with advertised capability evidence",
+            activity.contains("StartupSelectionPipeline.route(") &&
+                activity.contains("report, requestedRaw.map { it.first }, liveCapabilityProbe()") &&
+                activity.contains("private fun liveCapabilityProbe(): (DestinationProfile, Int) -> Boolean?") &&
+                activity.contains("CapabilityRules.advertisedProfileAnswer(") &&
+                activity.contains("encoderEvidence, profile, iframeSeconds")
         )
         // The encoder intent must come from the PLAN, not the old
         // global pickers. Leaving the globals here would silently
@@ -114,8 +117,11 @@ class ArenaIndependentDestinationsStructureTest {
             service.contains("LiveOutputPlanCodec.decode(")
         )
         assertTrue(
-            "the plan must drive the encoder input",
-            service.contains("planEntry?.quality")
+            "the decoded plan must drive the shared encoder configuration",
+            service.contains("EncoderStartupConfiguration.resolve(") &&
+                service.contains("selected = selectedEntry") &&
+                service.contains("legacy = planEntry") &&
+                service.contains("val quality = startupConfig.profile.quality")
         )
         assertFalse(
             "a human-readable summary is not a plan",

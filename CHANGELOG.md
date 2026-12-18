@@ -3,6 +3,7 @@
 - Improve selected and disabled control states, preserve semantic action colors, and clamp primary gradient endpoints to maintain readable labels.
 - Add regression coverage for gradient direction, primary-label contrast, and dynamic theme surface rendering.
 - Fix Kotlin compilation blockers found by CI: explicit gradient-stop expansion, destination-label fallback, and provider-typed screenshot fixtures.
+- Refresh source-contract tests for the shared startup resolver, selected output plan, capability evidence, and per-output I-frame handoff.
 - Android release APK build and physical-device validation are pending; this entry is for a pre-release test build only.
 
 ## 0.5.80-dev
