@@ -2,6 +2,7 @@
 - Refresh shared Clay, Glass, and Neumorphism theme surfaces with balanced, direction-aware gradients and palette-aware page backdrops.
 - Improve selected and disabled control states, preserve semantic action colors, and clamp primary gradient endpoints to maintain readable labels.
 - Add regression coverage for gradient direction, primary-label contrast, and dynamic theme surface rendering.
+- Fix Kotlin compilation blockers found by the first CI pass: explicit gradient-stop expansion and destination-label fallback.
 - Android release APK build and physical-device validation are pending; this entry is for a pre-release test build only.
 
 ## 0.5.80-dev

@@ -1247,7 +1247,7 @@ class MainActivity : ComponentActivity() {
                 }
                 putExtra(
                     RtmpBroadcastService.EXTRA_PRIMARY_LABEL,
-                    planEntries.firstOrNull()?.label?.ifBlank { it.destinationId }
+                    planEntries.firstOrNull()?.let { entry -> entry.label.ifBlank { entry.destinationId } }
                         ?: if (direct != null) "YouTube" else "Manual RTMP"
                 )
                 putExtra(RtmpBroadcastService.EXTRA_ABR_ENABLED, abrEnabled)

@@ -97,9 +97,9 @@ enum class MgsGradient(val label: String) {
     fun balancedBrush(first: Color, second: Color): Brush {
         val stops = balancedColorStops(first, second)
         return when (this) {
-            HORIZONTAL, REVERSE_HORIZONTAL -> Brush.horizontalGradient(stops)
-            VERTICAL, REVERSE_VERTICAL -> Brush.verticalGradient(stops)
-            DIAGONAL -> Brush.linearGradient(stops)
+            HORIZONTAL, REVERSE_HORIZONTAL -> Brush.horizontalGradient(*stops)
+            VERTICAL, REVERSE_VERTICAL -> Brush.verticalGradient(*stops)
+            DIAGONAL -> Brush.linearGradient(*stops)
         }
     }
 
