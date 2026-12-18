@@ -101,7 +101,11 @@ data class DeviceEncoderEvidence(
     val unclassifiedCodecs: Boolean = false,
     /** Surface-capable software H.264 encoders advertised by the platform as a fallback tier. */
     val softwareAvcEncoders: List<AvcEncoderFacts> = emptyList(),
-    /** Optional real encoder-init verdicts keyed by "${width}x${height}@${fps}". */
+    /**
+     * Optional real encoder-init verdicts. Legacy pure callers may use
+     * "${width}x${height}@${fps}"; production records add the exact codec and
+     * MediaFormat context as "${width}x${height}@${fps}|...".
+     */
     val initResults: Map<String, CapabilityState> = emptyMap()
 ) {
     /** Best advertised instance count, or null when a possible encoder is unreadable. */
@@ -152,13 +156,66 @@ object CapabilityRules {
         return if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
     }
 
-    /** Real encoder initialization verdict for [width]x[height]@[fps] if tested. */
-    fun initState(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState =
-        evidence.initResults["${width}x${height}@${fps}"] ?: CapabilityState.NOT_TESTED
+    /**
+     * Real encoder initialization verdict for [width]x[height]@[fps] if tested.
+     * When bitrate and I-frame interval are supplied, only an exact MediaFormat
+     * context is eligible. A generic profile accepts a positive from any listed
+     * hardware encoder, but returns UNSUPPORTED only when every encoder in the
+     * readable inventory has a matching negative result.
+     */
+    fun initState(
+        evidence: DeviceEncoderEvidence,
+        width: Int,
+        height: Int,
+        fps: Int,
+        encoderName: String? = null,
+        bitrateBps: Int? = null,
+        iframeSeconds: Int? = null
+    ): CapabilityState {
+        val baseKey = "${width}x${height}@$fps"
+        if (bitrateBps == null || iframeSeconds == null) {
+            // A legacy size/rate-only result has no codec identity. Never let it
+            // qualify an explicitly named encoder.
+            if (!encoderName.isNullOrBlank()) return CapabilityState.NOT_TESTED
+            return evidence.initResults[baseKey] ?: CapabilityState.NOT_TESTED
+        }
+        fun resultFor(name: String): CapabilityState? {
+            val key = EncoderInitConfigurationContext.evidenceKey(
+                width, height, fps, name, bitrateBps, EncoderConfig.iframeOrDefault(iframeSeconds)
+            ) ?: return null
+            return evidence.initResults[key]
+        }
+        if (!encoderName.isNullOrBlank()) {
+            return resultFor(encoderName) ?: CapabilityState.NOT_TESTED
+        }
+        val inventory = evidence.hardwareAvcEncoders
+        if (inventory.isEmpty()) return evidence.initResults[baseKey] ?: CapabilityState.NOT_TESTED
+        val states = inventory.mapNotNull { encoder -> resultFor(encoder.name) }
+        if (states.any { it == CapabilityState.SUPPORTED }) return CapabilityState.SUPPORTED
+        if (evidence.codecListReadable && !evidence.unclassifiedCodecs &&
+            states.size == inventory.size && states.all { it == CapabilityState.UNSUPPORTED }) {
+            return CapabilityState.UNSUPPORTED
+        }
+        if (states.any { it == CapabilityState.UNKNOWN }) return CapabilityState.UNKNOWN
+        // Preserve compatibility for pure selector tests and pre-format callers.
+        // The production ledger never emits a broad key for its format-aware rows.
+        return evidence.initResults[baseKey] ?: CapabilityState.NOT_TESTED
+    }
 
-    /** Effective capability combining advertisement and any recorded real encoder init result. */
+    /** Effective capability combining advertisement and a recorded init verdict. */
     fun effective(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState =
         effective(advertised(evidence, width, height, fps), initState(evidence, width, height, fps))
+
+    fun effective(
+        evidence: DeviceEncoderEvidence,
+        width: Int,
+        height: Int,
+        fps: Int,
+        encoderName: String?,
+        bitrateBps: Int,
+        iframeSeconds: Int
+    ): CapabilityState = effective(advertised(evidence, width, height, fps),
+        initState(evidence, width, height, fps, encoderName, bitrateBps, iframeSeconds))
 
     /**
      * The ladder-facing state of [sustainableVerdict]. Retained for compatibility;
@@ -198,7 +255,8 @@ object CapabilityRules {
         height: Int,
         fps: Int,
         runtime: RuntimeFrameEvidence? = null,
-        sustainedMs: Long? = null
+        sustainedMs: Long? = null,
+        initResultOverride: CapabilityState? = null
     ): SustainableVerdict {
         // Real frame-production evidence outranks any advertisement. The ledger only
         // returns generation-fresh, exact-config windows; this check refuses anything
@@ -214,7 +272,7 @@ object CapabilityRules {
             (runtime == null || runtimeHealthy)
         if (sustainedHealthy) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.SUSTAINED)
         if (runtimeHealthy) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.RUNTIME_PROVEN)
-        val init = initState(evidence, width, height, fps)
+        val init = initResultOverride ?: initState(evidence, width, height, fps)
         if (init == CapabilityState.UNSUPPORTED) return SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
         // A real successful init is a stronger claim than an advertisement: the
         // verdict must not be conflated as merely advertised.
@@ -245,27 +303,31 @@ object CapabilityRules {
             SustainableVerdict(CapabilityState.UNSUPPORTED, EvidenceSource.UNSUPPORTED)
     }
 
-    /** Scope a request to its explicitly named hardware encoder. Init/runtime
-     * evidence in this legacy ledger has no codec identity, so it is not reused
-     * for a named encoder; a different codec's pass/failure cannot qualify it. */
+    /** Scope a request to its explicitly named hardware encoder. Exact init
+     * rows remain available by codec name; legacy size/rate-only init evidence,
+     * runtime evidence and software fallback cannot qualify a different codec. */
     fun scopedToEncoder(evidence: DeviceEncoderEvidence, encoderName: String): DeviceEncoderEvidence {
         if (encoderName.isBlank()) return evidence
         val matches = evidence.hardwareAvcEncoders.filter { it.name == encoderName }
         return evidence.copy(
             hardwareAvcEncoders = matches,
             unclassifiedCodecs = if (matches.isNotEmpty()) false else evidence.unclassifiedCodecs,
-            softwareAvcEncoders = emptyList(),
-            initResults = emptyMap()
+            softwareAvcEncoders = emptyList()
         )
     }
 
     /** Nullable routing adapter: false is reserved for complete negative evidence.
      * A positive is an advertisement only, not proof of simultaneous operation. */
-    fun advertisedProfileAnswer(evidence: DeviceEncoderEvidence, profile: DestinationProfile): Boolean? {
+    fun advertisedProfileAnswer(
+        evidence: DeviceEncoderEvidence,
+        profile: DestinationProfile,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
+    ): Boolean? {
         val (width, height) = profile.dimensions()
         val snappedFps = DestinationProfileRules.snapFps(profile.fps)
         val scoped = scopedToEncoder(evidence, profile.encoderName)
-        val hw = effective(scoped, width, height, snappedFps)
+        val hw = effective(scoped, width, height, snappedFps, profile.encoderName,
+            profile.effectiveVideoBitrateKbps() * 1_000, EncoderConfig.iframeOrDefault(iframeSeconds))
         val state = if (profile.encoderName.isBlank() && hw == CapabilityState.UNSUPPORTED &&
             evidence.softwareAvcEncoders.isNotEmpty() && snappedFps <= 30 && width * height <= 1280 * 720
         ) {
@@ -395,14 +457,16 @@ data class StreamingSelectionReport(
     val concurrency: CapabilityState?,
     val concurrencyReason: String?,
     /** A session-wide media constraint such as incompatible shared audio settings. */
-    val configurationRefusal: Pair<String, String>? = null
+    val configurationRefusal: Pair<String, String>? = null,
+    /** The reviewed keyframe cadence, used by the same grouping rules as the service. */
+    val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
 ) {
     /** Derived from the actual selected set, so learning/reselection cannot leave
      * a stale resource summary behind. Incomplete selection has no total. */
     val resourceEstimate: SessionResourceEstimate? get() {
         if (selections.isEmpty() || selections.any { it.selected == null } ||
             selections.map { it.destinationId }.distinct().size != selections.size) return null
-        val members = selections.map { EncoderGroupPlan.Member(it.destinationId, checkNotNull(it.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS) }
+        val members = selections.map { EncoderGroupPlan.Member(it.destinationId, checkNotNull(it.selected), iframeSeconds) }
         val groups = EncoderGroupPlan.groups(members)
         val pixels = groups.sumOf { group ->
             val profile = group.first().profile
@@ -543,8 +607,10 @@ object StreamingProfileSelector {
         conditions: StartupPreflightConditions = StartupPreflightConditions(),
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
         sustained: Map<String, Long> = emptyMap(),
-        automaticLimits: Map<String, AutomaticSelectionLimits> = emptyMap()
+        automaticLimits: Map<String, AutomaticSelectionLimits> = emptyMap(),
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): StreamingSelectionReport {
+        val iframeInterval = EncoderConfig.iframeOrDefault(iframeSeconds)
         val perDestConditions = if (mode == StreamingMode.AUTO && requests.isNotEmpty() &&
             conditions.estimatedUploadBps != null && conditions.estimatedUploadBps > 0
         ) {
@@ -555,12 +621,10 @@ object StreamingProfileSelector {
             conditions.copy(perDestinationVideoBudgetKbps = videoKbps)
         } else conditions
         val individual = requests.map { req -> selectOne(req.destinationId, req.label, req.profile, mode, evidence,
-            perDestConditions, runtime, sustained, automaticLimits[req.destinationId] ?: AutomaticSelectionLimits()) }
-        fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
-            rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
-                if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
-                unique
-            }
+            perDestConditions, runtime, sustained, automaticLimits[req.destinationId] ?: AutomaticSelectionLimits(), iframeInterval) }
+        fun groups(rows: List<StreamingSelection>): List<DestinationProfile> = rows.mapNotNull { selection ->
+            selection.selected?.let { EncoderGroupPlan.Member(selection.destinationId, it, iframeInterval) }
+        }.groupBy(EncoderGroupPlan::key).values.map { group -> group.first().profile }
         val initialGroups = groups(individual)
         // A single advertised codec instance cannot supply several distinct
         // encoder groups. AUTO may instead try one common lower profile, but
@@ -568,7 +632,7 @@ object StreamingProfileSelector {
         // already match. The same result is used for review and real routing.
         val afterInstanceResolve = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
             CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
-            commonAutomaticProfile(individual, evidence, perDestConditions, runtime, sustained) ?: individual
+            commonAutomaticProfile(individual, evidence, perDestConditions, runtime, sustained, iframeInterval) ?: individual
         else individual
         val activeGroups = groups(afterInstanceResolve)
         val selections = if (mode == StreamingMode.AUTO && activeGroups.size > 1 && afterInstanceResolve.none { it.blocked } &&
@@ -581,7 +645,7 @@ object StreamingProfileSelector {
                 if (prior == null || prior.fps != 60) return@map orig
                 val stepped = selectOne(req.destinationId, req.label, req.profile, mode, evidence,
                     perDestConditions, runtime, sustained, AutomaticSelectionLimits(
-                        maxQuality = prior.quality, maxFps = 30))
+                        maxQuality = prior.quality, maxFps = 30), iframeInterval)
                 if (stepped.selected == null) orig
                 else orig.copy(
                     selected = stepped.selected,
@@ -612,7 +676,7 @@ object StreamingProfileSelector {
                 MediaExecutionConfig.Output(it.label, checkNotNull(it.selected))
             }, independent = true)?.let { "Output configuration" to it }
         } else null
-        return StreamingSelectionReport(selections, concurrency, reason, configurationRefusal)
+        return StreamingSelectionReport(selections, concurrency, reason, configurationRefusal, iframeInterval)
     }
 
     /** Resolve a proven instance-count conflict without changing destination,
@@ -621,7 +685,7 @@ object StreamingProfileSelector {
      * or network-capacity qualification. CUSTOM never enters this path. */
     private fun commonAutomaticProfile(rows: List<StreamingSelection>, evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions, runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
-        sustained: Map<String, Long> = emptyMap()): List<StreamingSelection>? {
+        sustained: Map<String, Long> = emptyMap(), iframeSeconds: Int): List<StreamingSelection>? {
         if (rows.size < 2) return null
         val profiles = rows.map { it.selected ?: return null }
         // RootEncoder's shared path does not honour a named encoder.
@@ -634,7 +698,7 @@ object StreamingProfileSelector {
         val commonRequest = profiles.first().copy(quality = quality, fps = fps, videoBitrateKbps = ceiling)
         val candidate = selectOne(rows.first().destinationId, rows.first().label, commonRequest,
             StreamingMode.AUTO, evidence, conditions, runtime, sustained,
-            AutomaticSelectionLimits(maxQuality = quality, maxFps = fps))
+            AutomaticSelectionLimits(maxQuality = quality, maxFps = fps), iframeSeconds)
         val selected = candidate.selected ?: return null
         // A common rung must remain within every already-selected profile and
         // each user's explicit ceiling. Refuse rather than invent a legal rate.
@@ -684,7 +748,8 @@ object StreamingProfileSelector {
         conditions: StartupPreflightConditions = StartupPreflightConditions(),
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
         sustained: Map<String, Long> = emptyMap(),
-        automaticLimits: AutomaticSelectionLimits = AutomaticSelectionLimits()
+        automaticLimits: AutomaticSelectionLimits = AutomaticSelectionLimits(),
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): StreamingSelection {
         // runtime/sustained are session-scoped evidence from the live engine's
         // per-group recovery controllers. The pre-GO LIVE review path passes empty
@@ -703,31 +768,6 @@ object StreamingProfileSelector {
         val requestRuntime = if (requested.encoderName.isBlank()) runtime else emptyMap()
         val requestSustained = if (requested.encoderName.isBlank()) sustained else emptyMap()
 
-        fun sustainableVerdictOf(rung: Rung): SustainableVerdict {
-            val (w, h) = rung.dimensions(portrait)
-            val key = DeviceCapabilityQualification.configKey(w, h, rung.fps)
-            val verdict = CapabilityRules.sustainableVerdict(
-                requestEvidence, w, h, rung.fps, requestRuntime[key], requestSustained[key])
-            // Software AVC fallback stays honest: an advertised hardware refusal is
-            // never silently upgraded to runtime-proven. A named codec is exact and
-            // may not silently fall back to a different software encoder.
-            if (verdict.state == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO &&
-                requested.encoderName.isBlank() && evidence.softwareAvcEncoders.isNotEmpty()) {
-                val fallback = CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
-                if (fallback == CapabilityState.SUPPORTED) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.ADVERTISED)
-                if (fallback == CapabilityState.UNKNOWN) return SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
-            }
-            return verdict
-        }
-
-        fun stateOf(rung: Rung): CapabilityState {
-            if (mode == StreamingMode.AUTO) return sustainableVerdictOf(rung).state
-            val (w, h) = rung.dimensions(portrait)
-            return CapabilityRules.effective(requestEvidence, w, h, rung.fps)
-        }
-
-        fun sustainableStateOf(rung: Rung): CapabilityState = sustainableVerdictOf(rung).state
-
         fun blocked(reason: String): StreamingSelection = StreamingSelection(
             destinationId = destinationId,
             label = label,
@@ -744,7 +784,15 @@ object StreamingProfileSelector {
         if (requested.fps != 30 && requested.fps != 60) return blocked("Frame rate must be 30 or 60 for $label (saved ${requested.fps}). Your saved value was not changed.")
 
         if (mode == StreamingMode.CUSTOM) {
-            return selectCustom(destinationId, label, requested, requestedRung, portrait, requestedText, ::stateOf)
+            val customInitBitrateBps = requestedKbps * 1_000
+            return selectCustom(destinationId, label, requested, requestedRung, portrait, requestedText) { rung ->
+                val (w, h) = rung.dimensions(portrait)
+                CapabilityRules.effective(
+                    CapabilityRules.advertised(requestEvidence, w, h, rung.fps),
+                    CapabilityRules.initState(requestEvidence, w, h, rung.fps,
+                        requested.encoderName, customInitBitrateBps, EncoderConfig.iframeOrDefault(iframeSeconds))
+                )
+            }
         }
 
         val unknownUpload = mode == StreamingMode.AUTO && conditions.conservativeWhenUploadUnknown &&
@@ -765,6 +813,38 @@ object StreamingProfileSelector {
             uploadSafeKbps != null -> uploadSafeKbps
             else -> 0
         }
+        val iframeInterval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        fun exactInitStateFor(rung: Rung): CapabilityState {
+            val (w, h) = rung.dimensions(portrait)
+            val targetBitrateBps = bitrateKbps(mode, rung, effectiveCeilingKbps) * 1_000
+            return CapabilityRules.initState(requestEvidence, w, h, rung.fps,
+                requested.encoderName, targetBitrateBps, iframeInterval)
+        }
+        fun sustainableVerdictOf(rung: Rung): SustainableVerdict {
+            val (w, h) = rung.dimensions(portrait)
+            val key = DeviceCapabilityQualification.configKey(w, h, rung.fps)
+            val verdict = CapabilityRules.sustainableVerdict(
+                requestEvidence, w, h, rung.fps, requestRuntime[key], requestSustained[key],
+                initResultOverride = exactInitStateFor(rung))
+            // Software AVC fallback stays honest: an advertised hardware refusal is
+            // never silently upgraded to runtime-proven. A named codec is exact and
+            // may not silently fall back to a different software encoder.
+            if (verdict.state == CapabilityState.UNSUPPORTED && mode == StreamingMode.AUTO &&
+                requested.encoderName.isBlank() && evidence.softwareAvcEncoders.isNotEmpty()) {
+                val fallback = CapabilityRules.softwareFallback(evidence, w, h, rung.fps)
+                if (fallback == CapabilityState.SUPPORTED) return SustainableVerdict(CapabilityState.SUPPORTED, EvidenceSource.ADVERTISED)
+                if (fallback == CapabilityState.UNKNOWN) return SustainableVerdict(CapabilityState.UNKNOWN, EvidenceSource.UNKNOWN)
+            }
+            return verdict
+        }
+        fun stateOf(rung: Rung): CapabilityState {
+            if (mode == StreamingMode.AUTO) return sustainableVerdictOf(rung).state
+            val (w, h) = rung.dimensions(portrait)
+            return CapabilityRules.effective(CapabilityRules.advertised(requestEvidence, w, h, rung.fps),
+                exactInitStateFor(rung))
+        }
+        fun sustainableStateOf(rung: Rung): CapabilityState = sustainableVerdictOf(rung).state
+
         val ladder = candidatesFor(mode, requestedRung).filter {
             (mode != StreamingMode.AUTO || automaticLimits.permits(it.quality, it.fps)) &&
                 (limitReason == null || it.fps <= 30) &&
@@ -814,8 +894,7 @@ object StreamingProfileSelector {
         val (requestedWidth, requestedHeight) = requestedRung.dimensions(portrait)
         val requestedAdvertised = CapabilityRules.advertised(
             requestEvidence, requestedWidth, requestedHeight, requestedRung.fps)
-        val requestedInitFailed = CapabilityRules.initState(
-            requestEvidence, requestedWidth, requestedHeight, requestedRung.fps) == CapabilityState.UNSUPPORTED
+        val requestedInitFailed = exactInitStateFor(requestedRung) == CapabilityState.UNSUPPORTED
         val requestedPerformancePointDenied = !requestedInitFailed && requestEvidence.hardwareAvcEncoders.any { encoder ->
             val sizeSupported = try {
                 encoder.sizeRate.supports(requestedWidth, requestedHeight, requestedRung.fps)

@@ -19,18 +19,23 @@ internal object CapabilityConfirmationPolicy {
         selection: StreamingSelection,
         evidence: DeviceEncoderEvidence,
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
-        sustained: Map<String, Long> = emptyMap()
+        sustained: Map<String, Long> = emptyMap(),
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): StreamingSelection {
         val chosen = selection.selected ?: return selection
         val (w, h) = chosen.dimensions()
         val fps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(chosen.fps)
         val key = DeviceCapabilityQualification.configKey(w, h, fps)
         val scopedEvidence = CapabilityRules.scopedToEncoder(evidence, chosen.encoderName)
+        val initResult = CapabilityRules.initState(scopedEvidence, w, h, fps,
+            chosen.encoderName, chosen.effectiveVideoBitrateKbps() * 1_000,
+            EncoderConfig.iframeOrDefault(iframeSeconds))
         val qualification = DeviceCapabilityQualification.qualificationFor(
             scopedEvidence, w, h, fps,
             runtime[key].takeIf { chosen.encoderName.isBlank() },
             sustained[key].takeIf { chosen.encoderName.isBlank() },
-            chosen.quality
+            chosen.quality,
+            initResultOverride = initResult
         )
         if (qualification.tier != QualificationTier.UNSUPPORTED) return selection
         return selection.copy(
@@ -47,8 +52,9 @@ internal object CapabilityConfirmationPolicy {
         report: StreamingSelectionReport,
         evidence: DeviceEncoderEvidence,
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
-        sustained: Map<String, Long> = emptyMap()
+        sustained: Map<String, Long> = emptyMap(),
+        iframeSeconds: Int = report.iframeSeconds
     ): StreamingSelectionReport = report.copy(
-        selections = report.selections.map { confirmSelection(it, evidence, runtime, sustained) }
+        selections = report.selections.map { confirmSelection(it, evidence, runtime, sustained, iframeSeconds) }
     )
 }

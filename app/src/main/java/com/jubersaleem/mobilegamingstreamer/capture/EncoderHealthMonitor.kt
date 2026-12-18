@@ -147,7 +147,9 @@ class EncoderHealthMonitor(
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
         sustainedWindows: Map<String, Long> = emptyMap(),
         excludedKeys: Set<String> = emptySet(),
-        nowMs: Long
+        nowMs: Long,
+        encoderName: String? = null,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): RecoveryDecision {
         if (current.status != HealthStatus.STALL && current.status != HealthStatus.FATAL) {
             return RecoveryDecision(null, "No recovery warranted: encoder is ${current.status}.", attemptsUsed, remaining())
@@ -165,7 +167,8 @@ class EncoderHealthMonitor(
         )
         val excluded = excludedKeys + failedKey + DeviceCapabilityQualification.failedConfigs(evidence)
         val alternative = DeviceCapabilityQualification.recoveryAlternative(
-            failedQuality, failedFps, portrait, evidence, runtime, sustainedWindows, excluded
+            failedQuality, failedFps, portrait, evidence, runtime, sustainedWindows, excluded,
+            encoderName, iframeSeconds
         )
         if (alternative == null) {
             return RecoveryDecision(null, "No known-safe alternative exists at or below $failedKey; refusing rather than inventing a fit.", attemptsUsed, remaining())

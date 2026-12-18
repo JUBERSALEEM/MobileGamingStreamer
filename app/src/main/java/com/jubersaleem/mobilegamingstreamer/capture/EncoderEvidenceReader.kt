@@ -16,7 +16,11 @@ object EncoderEvidenceReader {
         val infos: Array<MediaCodecInfo> = try {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         } catch (_: Exception) {
-            return DeviceEncoderEvidence(codecListReadable = false, hardwareAvcEncoders = emptyList())
+            return DeviceEncoderEvidence(
+                codecListReadable = false,
+                hardwareAvcEncoders = emptyList(),
+                initResults = EncoderCapabilityProbe.initResultsSnapshot()
+            )
         }
         val encoders = mutableListOf<AvcEncoderFacts>()
         val softwareEncoders = mutableListOf<AvcEncoderFacts>()
@@ -55,7 +59,9 @@ object EncoderEvidenceReader {
             codecListReadable = true,
             hardwareAvcEncoders = encoders,
             unclassifiedCodecs = unclassified,
-            initResults = EncoderCapabilityProbe.initResultsSnapshot(),
+            initResults = EncoderCapabilityProbe.initResultsSnapshot(
+                EncoderCapabilityProbe.deviceContextFingerprint(infos, codecListReadable = true)
+            ),
             softwareAvcEncoders = softwareEncoders
         )
     }

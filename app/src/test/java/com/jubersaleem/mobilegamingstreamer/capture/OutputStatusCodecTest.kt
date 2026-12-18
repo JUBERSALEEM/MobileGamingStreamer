@@ -48,15 +48,19 @@ class OutputStatusCodecTest {
 
     @Test
     fun aggregateLimitsRowsAndKeepsAVisibleOmissionRecord() {
-        val primary = OutputAggregate.OutputStatus("Primary", OutputAggregate.OutputState.LIVE)
+        val primary = OutputAggregate.OutputStatus("Primary", OutputAggregate.OutputState.LIVE,
+            providerIdentity = RtmpProviderIdentity.KICK)
         val extras = (1..15).map { index ->
-            OutputAggregate.OutputStatus("Output $index", OutputAggregate.OutputState.CONNECTING)
+            OutputAggregate.OutputStatus("Output $index", OutputAggregate.OutputState.CONNECTING,
+                providerIdentity = if (index == 1) RtmpProviderIdentity.TWITCH else RtmpProviderIdentity.GENERIC_RTMP)
         }
 
         val aggregate = OutputAggregate.combineAll(primary, extras)
         val decoded = OutputStatusCodec.decode(aggregate.outputsCodec)!!
 
         assertEquals(OutputStatusCodec.MAX_ROWS, decoded.size)
+        assertEquals(RtmpProviderIdentity.KICK, decoded.first().providerIdentity)
+        assertEquals(RtmpProviderIdentity.TWITCH, decoded[1].providerIdentity)
         assertEquals("Additional outputs", decoded.last().label)
         assertTrue(decoded.last().detail.contains("omitted"))
         assertTrue(aggregate.outputsLine.length <= OutputStatusCodec.MAX_DISPLAY_LINE_CHARS)

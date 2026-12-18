@@ -170,6 +170,23 @@ class DeviceCapabilityQualificationTest {
     }
 
     @Test
+    fun recoveryAlternativesHonorExactCodecBitrateAndKeyframeInitFailures() {
+        val encoder = supporting()
+        val exact720p30 = checkNotNull(EncoderInitConfigurationContext.evidenceKey(
+            1280, 720, 30, encoder.name, 3_500_000, 3))
+        val evidence = device(encoder, initResults = mapOf(
+            exact720p30 to CapabilityState.UNSUPPORTED
+        ))
+
+        assertNull(DeviceCapabilityQualification.recoveryAlternative(
+            "1080p", 30, false, evidence, encoderName = encoder.name, iframeSeconds = 3))
+        val differentInterval = DeviceCapabilityQualification.recoveryAlternative(
+            "1080p", 30, false, evidence, encoderName = encoder.name, iframeSeconds = 2)
+        assertNotNull(differentInterval)
+        assertEquals("720p", differentInterval!!.quality)
+    }
+
+    @Test
     fun recoveryAlternativeNullWhenOnlyFailedFloorRemains() {
         val evidence = device(supporting())
         val alt = DeviceCapabilityQualification.recoveryAlternative("720p", 30, false, evidence)

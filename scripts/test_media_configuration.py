@@ -19,8 +19,16 @@ out.mkdir(parents=True, exist_ok=True)
 classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
 tests = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer'
-capture = ['BitratePolicy', 'StreamingProfileSelector', 'StartupNetworkEvidence', 'EncoderConfig', 'EncoderGroupPlan', 'DualOutputPlan', 'DestinationRouting', 'MediaExecutionConfig', 'VisualQuality']
-files = [base / 'capture' / (name + '.kt') for name in capture] + [base / 'destinations/DestinationProfile.kt', base / 'destinations/DestinationPlanCodec.kt', base / 'StartupGuide.kt', base / 'BroadcastMetadata.kt']
+capture = ['BitratePolicy', 'StreamingProfileSelector', 'StartupNetworkEvidence', 'EncoderConfig', 'EncoderInitResultLedger', 'DeviceCapabilityQualification', 'EncoderGroupPlan', 'DualOutputPlan', 'DestinationRouting', 'MediaExecutionConfig', 'VisualQuality']
+files = [base / 'capture' / (name + '.kt') for name in capture] + [
+    base / 'destinations/DestinationProfile.kt',
+    base / 'destinations/CustomDestinations.kt',
+    base / 'destinations/DestinationPlanCodec.kt',
+    base / 'StreamDestination.kt',
+    base / 'StreamUrlValidator.kt',
+    base / 'StartupGuide.kt',
+    base / 'BroadcastMetadata.kt'
+]
 imports = '\n'.join('import org.junit.Assert.' + x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertArrayEquals','fail'])
 for name in ['destinations/DestinationPlanCodecTest.kt', 'capture/MediaConfigurationIntegrationTest.kt', 'capture/StreamingProfileSelectorTest.kt', 'capture/BitratePolicyTest.kt', 'StartupGuideTest.kt']:
     source = tests / name

@@ -62,7 +62,8 @@ class CustomRtmpWiringStructureTest {
 
         val settings = src("AetherSettingsPage.kt")
         assertTrue(settings.contains("RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)"))
-        assertTrue(settings.contains("RtmpProviderResolver.forDestination(record.id, record.serverUrl)"))
+        assertTrue(settings.contains("RtmpProviderResolver.forDestination(record.id, url)"))
+        assertTrue(settings.contains("ProviderMark(RtmpProviderResolver.fromServerUrl(url), size = 46.dp)"))
         assertTrue(settings.contains("ProviderMark(providerIdentity"))
         assertFalse(settings.contains("name.contains(\"twitch\", true)"))
 
@@ -70,6 +71,57 @@ class CustomRtmpWiringStructureTest {
         assertTrue(streamPage.contains("ProviderMark(dest.providerIdentity"))
         val marks = src("ProviderMarks.kt")
         assertTrue(marks.contains("painterResource(ProviderMarkAssets.drawable(identity))"))
+    }
+
+    @Test
+    fun startupSelectionAndRoutingCarryOneKeyframeIntervalIntoTheService() {
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS"))
+        assertTrue(activity.contains("report.iframeSeconds"))
+        assertTrue(activity.contains("RtmpBroadcastService.EXTRA_IFRAME_SECONDS,\n                    liveRouting.iframeSeconds"))
+        assertTrue(activity.contains("private fun liveCapabilityProbe(): (DestinationProfile, Int) -> Boolean?"))
+        assertFalse(activity.contains("startupCapabilityProbe"))
+
+        val pipeline = src("capture/StartupOutputPipeline.kt")
+        assertTrue(pipeline.contains("capabilityProbe(profile, report.iframeSeconds)"))
+        assertTrue(pipeline.contains("}, capabilityProbe, report.iframeSeconds)"))
+    }
+
+    @Test
+    fun encodedProviderIdentityFeedsLiveAndRestoredOutputMarks() {
+        val overlayRows = src("overlay/ArcDestinationListView.kt")
+        assertTrue(overlayRows.contains("codec?.let(OutputStatusCodec::decode)"))
+        assertTrue(overlayRows.contains("ProviderMarkAssets.drawable(status.providerIdentity)"))
+        assertTrue(overlayRows.contains("ProviderMarkAssets.background(status.providerIdentity)"))
+
+        val overlay = src("overlay/FloatingControlService.kt")
+        assertTrue(overlay.contains("OutputStatusCodec.displayLine("))
+        assertTrue(overlay.contains("KEY_OUTPUTS_CODEC"))
+
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("OutputStatusCodec.displayLine("))
+        assertTrue(activity.contains("KEY_OUTPUTS_CODEC"))
+    }
+
+    @Test
+    fun dynamicFailureAndStatusTextAreSanitizedBeforeLogsAndPersistence() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("val safeReason = sanitizeDiagnosticText(reason)"))
+        assertTrue(service.contains("val safeMessage = sanitizeDiagnosticText(message)"))
+        assertTrue(service.contains("val flat = sanitizeDiagnosticText(message).replace('\\n', ' ').trim()"))
+        assertTrue(service.contains("sanitizeDiagnosticText(\"quality step-down refused: \${outcome.reason}\")"))
+        assertTrue(service.contains("directPhaseDetail = sanitizeDiagnosticText(detail)"))
+        assertTrue(service.contains("val safeAbrProof = sanitizeDiagnosticText(abrLastProof)"))
+        assertTrue(service.contains("val safeDirectDetail = sanitizeDiagnosticText(directPhaseDetail)"))
+        assertTrue(service.contains(".putString(KEY_ABR_PROOF, safeAbrProof)"))
+        assertTrue(service.contains(".putString(KEY_DIRECT_DETAIL, safeDirectDetail)"))
+        assertTrue(service.contains("val expanded = sanitizeDiagnosticText(safeMessage +"))
+        assertTrue(service.contains("val destinations = sanitizeDiagnosticText(buildString"))
+
+        val engine = src("capture/DualOutputEngine.kt")
+        assertTrue(engine.contains("sanitizeDiagnosticText(\"[\$groupId] codec handoff failed:"))
+        assertTrue(engine.contains("sanitizeDiagnosticText(\"[\$id] output faulted: \$message"))
+        assertTrue(engine.contains("sanitizeDiagnosticText(\"[\$leaderId] recovery not attempted: \$reason\")"))
     }
 
     @Test

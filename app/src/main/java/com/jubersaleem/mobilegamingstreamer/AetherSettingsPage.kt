@@ -864,13 +864,7 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            Box(
-                Modifier.size(46.dp).neuRaised(CircleShape, blur = 7.dp, distance = 3.dp)
-                    .clip(CircleShape).background(SettingsThemeTokens.sheetBrush),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = SettingsThemeTokens.skyEyebrow)
-            }
+            ProviderMark(RtmpProviderResolver.fromServerUrl(url), size = 46.dp)
             Column {
                 Text(
                     "Add RTMP Destination",
@@ -941,9 +935,9 @@ private fun EditRtmpSheetContent(
     onSave: (String, String, String, String?) -> Unit,
     onRemove: (String, String) -> Unit
 ) {
-    var name by remember { mutableStateOf(record.displayName()) }
-    var url by remember { mutableStateOf(record.serverUrl) }
-    var key by remember { mutableStateOf("") }
+    var name by remember(record.id, record.displayName()) { mutableStateOf(record.displayName()) }
+    var url by remember(record.id, record.serverUrl) { mutableStateOf(record.serverUrl) }
+    var key by remember(record.id) { mutableStateOf("") }
     val incidentPalette = LocalMgsPalette.current
     var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
@@ -954,7 +948,7 @@ private fun EditRtmpSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                val identity = RtmpProviderResolver.forDestination(record.id, record.serverUrl)
+                val identity = RtmpProviderResolver.forDestination(record.id, url)
                 ProviderMark(identity, size = 46.dp)
                 Column {
                     Text(

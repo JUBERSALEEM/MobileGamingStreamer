@@ -380,8 +380,10 @@ class ProductionIntegrationTest {
             conditions = StartupPreflightConditions(estimatedUploadBps = 100_000_000),
             records = emptyList(),
             nowWallMs = 10_000L,
+            iframeSeconds = 3,
             keyFor = { null }
         )
+        assertEquals(3, report.iframeSeconds)
         val selected = report.selections.single().selected!!
         assertEquals("1440p", selected.quality) // AUTO searches beyond saved resolution.
         assertEquals(60, selected.fps)           // and saved frame rate.
@@ -391,7 +393,7 @@ class ProductionIntegrationTest {
 
         val routed = StartupSelectionPipeline.route(report, listOf(
             DestinationRouting.Requested("yt", "YouTube", saved, endpointConfigured = true)
-        )) { CapabilityRules.advertisedProfileAnswer(evidence, it) }
+        )) { CapabilityRules.advertisedProfileAnswer(evidence, it, report.iframeSeconds) }
         assertTrue(routed.isStartable)
         assertTrue(routed.bound.all { it.route == DestinationRouting.Route.SHARED_ENCODER })
         val handoff = StartupSelectionPipeline.handoff(routed,
@@ -486,5 +488,64 @@ class ProductionIntegrationTest {
             DestinationPlanCodec.decode(DestinationPlanCodec.encode(handoff))!!, iframeSeconds = 2)
         assertEquals(namedCodec, inputs.single { it.id == "named" }.profile.encoderName)
         assertEquals("", inputs.single { it.id == "auto" }.profile.encoderName)
+    }
+
+    @Test fun routingCapabilityProbeUsesTheSelectionReportKeyframeInterval() {
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts("hardware-avc", SizeRateQuery { _, _, _ -> true }, 4)
+        ))
+        val landscape = DestinationProfile(quality = "720p", fps = 30)
+        val portrait = landscape.copy(orientation =
+            com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT)
+        val report = StartupSelectionPipeline.select(
+            requests = listOf(StreamRequest("landscape", "Landscape", landscape),
+                StreamRequest("portrait", "Portrait", portrait)),
+            mode = StreamingMode.HIGH_QUALITY,
+            evidence = evidence,
+            conditions = StartupPreflightConditions(),
+            records = emptyList(),
+            nowWallMs = 30_000L,
+            iframeSeconds = 4,
+            keyFor = { null }
+        )
+        val probedIntervals = mutableListOf<Int>()
+        val routed = StartupSelectionPipeline.route(report, listOf(
+            DestinationRouting.Requested("landscape", "Landscape", landscape, endpointConfigured = true),
+            DestinationRouting.Requested("portrait", "Portrait", portrait, endpointConfigured = true)
+        )) { profile, iframeSeconds ->
+            probedIntervals += iframeSeconds
+            CapabilityRules.advertisedProfileAnswer(evidence, profile, iframeSeconds)
+        }
+
+        assertTrue(routed.isStartable)
+        assertEquals(listOf(4, 4), probedIntervals)
+        assertTrue(routed.bound.all { it.route == DestinationRouting.Route.INDEPENDENT_PIPELINE })
+    }
+
+    @Test fun startupSelectionUsesTheSessionKeyframeSettingForExactInitEvidence() {
+        val profile = DestinationProfile(quality = "1080p", fps = 30, videoBitrateKbps = 6_000)
+        val encoder = AvcEncoderFacts("hardware-avc", SizeRateQuery { _, _, _ -> true }, 4)
+        val threeSecondKey = checkNotNull(EncoderInitConfigurationContext.evidenceKey(
+            1920, 1080, 30, encoder.name, 6_000_000, 3))
+        val evidence = DeviceEncoderEvidence(true, listOf(encoder), initResults = mapOf(
+            threeSecondKey to CapabilityState.UNSUPPORTED
+        ))
+        fun select(iframeSeconds: Int) = StartupSelectionPipeline.select(
+            requests = listOf(StreamRequest("yt", "YouTube", profile)),
+            mode = StreamingMode.HIGH_QUALITY,
+            evidence = evidence,
+            conditions = StartupPreflightConditions(),
+            records = emptyList(),
+            nowWallMs = 20_000L,
+            iframeSeconds = iframeSeconds,
+            keyFor = { null }
+        )
+
+        val twoSecond = select(2)
+        val threeSecond = select(3)
+        assertEquals("1080p", twoSecond.selections.single().selected!!.quality)
+        assertEquals("720p", threeSecond.selections.single().selected!!.quality)
+        assertEquals(2, twoSecond.iframeSeconds)
+        assertEquals(3, threeSecond.iframeSeconds)
     }
 }

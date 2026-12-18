@@ -203,7 +203,10 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("hasVerifiedVideoFormat(expectedEncoderGen", tx)
         self.assertIn("activeGeneration != encoderGeneration", PIPELINE)
         self.assertIn("actualFormat = null", PIPELINE)
-        self.assertIn("EncoderCapabilityProbe.recordInitResult(", PIPELINE)
+        self.assertIn("EncoderInitConfigurationContext.forEncoder(", PIPELINE)
+        self.assertIn("hardware.name, bitrateBps, iframeSeconds", PIPELINE)
+        self.assertIn("EncoderCapabilityProbe.beginInitAttempt(", PIPELINE)
+        self.assertIn("MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds", PIPELINE)
 
 
 if __name__ == "__main__":

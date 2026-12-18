@@ -178,12 +178,19 @@ internal object ExperienceDrivenStartup {
 
     fun select(requests: List<StreamRequest>, mode: StreamingMode, evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions, records: List<AdaptiveWorkloadLearning.Record>, nowWallMs: Long,
-        keyFor: (List<StreamingSelection>) -> String?): StreamingSelectionReport {
-        val initial = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions)
+        keyFor: (List<StreamingSelection>) -> String?): StreamingSelectionReport =
+        select(requests, mode, evidence, conditions, records, nowWallMs, EncoderConfig.DEFAULT_IFRAME_SECONDS, keyFor)
+
+    fun select(requests: List<StreamRequest>, mode: StreamingMode, evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions, records: List<AdaptiveWorkloadLearning.Record>, nowWallMs: Long,
+        iframeSeconds: Int, keyFor: (List<StreamingSelection>) -> String?): StreamingSelectionReport {
+        val iframeInterval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        val initial = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions,
+            iframeSeconds = iframeInterval)
         if (mode != StreamingMode.AUTO || !initial.startable) return initial
         val fresh = AdaptiveWorkloadLearning.valid(records, nowWallMs)
-        val afterFpsStep = tryStepDownFps(requests, initial, mode, evidence, conditions, fresh, keyFor)
-        return tryStepDownResolutionAt30Fps(requests, initial, afterFpsStep, mode, evidence, conditions, fresh, keyFor)
+        val afterFpsStep = tryStepDownFps(requests, initial, mode, evidence, conditions, fresh, keyFor, iframeInterval)
+        return tryStepDownResolutionAt30Fps(requests, initial, afterFpsStep, mode, evidence, conditions, fresh, keyFor, iframeInterval)
     }
 
     private fun tryStepDownFps(
@@ -193,14 +200,15 @@ internal object ExperienceDrivenStartup {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions,
         fresh: List<AdaptiveWorkloadLearning.Record>,
-        keyFor: (List<StreamingSelection>) -> String?
+        keyFor: (List<StreamingSelection>) -> String?,
+        iframeSeconds: Int
     ): StreamingSelectionReport {
         if (initial.selections.none { it.selected?.fps == 60 }) return initial
         val currentKey = keyFor(initial.selections) ?: return initial
         val pressure = fresh.firstOrNull { it.key == currentKey && it.observation != AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF }
         if (pressure?.observation != AdaptiveWorkloadLearning.Observation.PRESSURE || pressure.pressuredGroups.isEmpty()) return initial
         val groups = EncoderGroupPlan.groups(initial.selections.map { selection ->
-            EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
+            EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), iframeSeconds)
         })
         val affected = groups.filter { group ->
             val leaderDigest = AdaptiveWorkloadLearning.groupDigest(group.first().id)
@@ -217,7 +225,7 @@ internal object ExperienceDrivenStartup {
             )
         }
         val reduced = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions,
-            automaticLimits = limits)
+            automaticLimits = limits, iframeSeconds = iframeSeconds)
         if (!reduced.startable || reduced.selections.size != initial.selections.size) return initial
         // Never change resolution or any non-rate selection in this FPS learning step.
         if (initial.selections.zip(reduced.selections).any { (a, b) ->
@@ -251,14 +259,15 @@ internal object ExperienceDrivenStartup {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions,
         fresh: List<AdaptiveWorkloadLearning.Record>,
-        keyFor: (List<StreamingSelection>) -> String?
+        keyFor: (List<StreamingSelection>) -> String?,
+        iframeSeconds: Int
     ): StreamingSelectionReport {
         if (base.selections.none { it.selected?.fps == 30 && lowerQuality(it.selected.quality) != null }) return base
         val currentKey = keyFor(base.selections) ?: return base
         val pressure = fresh.firstOrNull { it.key == currentKey && it.observation != AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF }
         if (pressure?.observation != AdaptiveWorkloadLearning.Observation.PRESSURE || pressure.pressuredGroups.isEmpty()) return base
         val groups = EncoderGroupPlan.groups(base.selections.map { selection ->
-            EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
+            EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), iframeSeconds)
         })
         val affected = groups.filter { group ->
             val leaderDigest = AdaptiveWorkloadLearning.groupDigest(group.first().id)
@@ -277,7 +286,7 @@ internal object ExperienceDrivenStartup {
             )
         }
         val reduced = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions,
-            automaticLimits = limits)
+            automaticLimits = limits, iframeSeconds = iframeSeconds)
         if (!reduced.startable || reduced.selections.size != base.selections.size) return base
         // Preserve orientation, audio, scene, and explicit non-resolution/rate settings.
         if (base.selections.zip(reduced.selections).any { (a, b) ->

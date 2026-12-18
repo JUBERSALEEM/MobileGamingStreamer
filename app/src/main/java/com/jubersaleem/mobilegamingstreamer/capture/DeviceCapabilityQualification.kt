@@ -1,6 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 
 /**
  * Phase 07: device-capability qualification.
@@ -107,12 +109,13 @@ object DeviceCapabilityQualification {
         fps: Int,
         runtime: RuntimeFrameEvidence? = null,
         sustainedMs: Long? = null,
-        quality: String = "unknown"
+        quality: String = "unknown",
+        initResultOverride: CapabilityState? = null
     ): QualificationState {
         val key = configKey(width, height, fps)
         val advertised = CapabilityRules.advertised(evidence, width, height, fps)
-        val init = CapabilityRules.initState(evidence, width, height, fps)
-        val verdict = CapabilityRules.sustainableVerdict(evidence, width, height, fps, runtime, sustainedMs)
+        val init = initResultOverride ?: CapabilityRules.initState(evidence, width, height, fps)
+        val verdict = CapabilityRules.sustainableVerdict(evidence, width, height, fps, runtime, sustainedMs, init)
         val sustainable = verdict.state
         val sustainableSource = verdict.source
 
@@ -220,7 +223,9 @@ object DeviceCapabilityQualification {
         evidence: DeviceEncoderEvidence,
         runtime: Map<String, RuntimeFrameEvidence> = emptyMap(),
         sustainedWindows: Map<String, Long> = emptyMap(),
-        excludedKeys: Set<String> = emptySet()
+        excludedKeys: Set<String> = emptySet(),
+        encoderName: String? = null,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): RecoveryAlternative? {
         val (failedW, failedH) = DestinationProfileRules.dimensionsOf(failedQuality, portrait)
         val failedPx = failedW * failedH
@@ -240,9 +245,22 @@ object DeviceCapabilityQualification {
                 if (w * h * fps >= failedWork) continue
                 val key = configKey(w, h, fps)
                 if (key in excludedKeys) continue
-                if (evidence.initResults[key] == CapabilityState.UNSUPPORTED) continue
+                val candidateProfile = DestinationProfile(
+                    orientation = if (portrait) OutputOrientation.PORTRAIT else OutputOrientation.LANDSCAPE,
+                    quality = quality,
+                    fps = fps,
+                    encoderName = encoderName.orEmpty()
+                )
+                val scopedEvidence = CapabilityRules.scopedToEncoder(evidence, encoderName.orEmpty())
+                val exactInit = CapabilityRules.initState(
+                    scopedEvidence, w, h, fps, encoderName,
+                    candidateProfile.effectiveVideoBitrateKbps() * 1_000,
+                    EncoderConfig.iframeOrDefault(iframeSeconds)
+                )
+                if (exactInit == CapabilityState.UNSUPPORTED) continue
                 val runtimeEvidence = runtime[key]
-                val state = qualificationFor(evidence, w, h, fps, runtimeEvidence, sustainedWindows[key], quality)
+                val state = qualificationFor(scopedEvidence, w, h, fps, runtimeEvidence,
+                    sustainedWindows[key], quality, initResultOverride = exactInit)
                 if (state.tier == QualificationTier.UNSUPPORTED) continue
                 candidates += Candidate(quality, fps, state)
             }

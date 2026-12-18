@@ -19,12 +19,41 @@ internal object StartupSelectionPipeline {
         records: List<AdaptiveWorkloadLearning.Record>,
         nowWallMs: Long,
         keyFor: (List<StreamingSelection>) -> String?
+    ): StreamingSelectionReport = select(
+        requests, mode, evidence, conditions, records, nowWallMs, EncoderConfig.DEFAULT_IFRAME_SECONDS, keyFor)
+
+    fun select(
+        requests: List<StreamRequest>,
+        mode: StreamingMode,
+        evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions,
+        records: List<AdaptiveWorkloadLearning.Record>,
+        nowWallMs: Long,
+        iframeSeconds: Int,
+        keyFor: (List<StreamingSelection>) -> String?
     ): StreamingSelectionReport = CapabilityConfirmationPolicy.confirm(
-        ExperienceDrivenStartup.select(requests, mode, evidence, conditions, records, nowWallMs, keyFor),
-        evidence
+        ExperienceDrivenStartup.select(requests, mode, evidence, conditions, records, nowWallMs, iframeSeconds, keyFor),
+        evidence,
+        iframeSeconds = iframeSeconds
     )
 
     fun route(
+        report: StreamingSelectionReport,
+        requests: List<DestinationRouting.Requested>,
+        capabilityProbe: (DestinationProfile) -> Boolean?
+    ): DestinationRouting.Routed = routeSelected(report, requests, capabilityProbe)
+
+    /** Route with the exact format interval used by selection, so evidence probes cannot
+     * accidentally inspect a different MediaFormat context than the startup decision. */
+    fun route(
+        report: StreamingSelectionReport,
+        requests: List<DestinationRouting.Requested>,
+        capabilityProbe: (DestinationProfile, Int) -> Boolean?
+    ): DestinationRouting.Routed = routeSelected(report, requests) { profile ->
+        capabilityProbe(profile, report.iframeSeconds)
+    }
+
+    private fun routeSelected(
         report: StreamingSelectionReport,
         requests: List<DestinationRouting.Requested>,
         capabilityProbe: (DestinationProfile) -> Boolean?
@@ -32,7 +61,7 @@ internal object StartupSelectionPipeline {
         val selected = report.selections.mapNotNull { row -> row.selected?.let { row.destinationId to it } }.toMap()
         return DestinationRouting.route(requests.map { request ->
             selected[request.destinationId]?.let { request.copy(profile = it) } ?: request
-        }, capabilityProbe)
+        }, capabilityProbe, report.iframeSeconds)
     }
 
     /** Convert the routed, selected profiles into the exact v2 intent payload.

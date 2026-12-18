@@ -418,7 +418,7 @@ internal class DualOutputEngine(
                             gate.onSubmission(record, now, fence)
                         }
                         is QualityStepGate.BeginOutcome.Refused -> {
-                            Log.i(TAG, "[$leaderId] quality step-down refused: ${outcome.reason}")
+                            Log.i(TAG, sanitizeDiagnosticText("[$leaderId] quality step-down refused: ${outcome.reason}"))
                         }
                     }
                 }
@@ -454,11 +454,18 @@ internal class DualOutputEngine(
             val currentProfile = synchronized(frameLock) {
                 pipelines.firstOrNull { it.id == leaderId }?.profile
             } ?: inputs.firstOrNull { it.id == leaderId }?.profile ?: continue
-            val decision = controller.evaluate(nowMs, currentProfile.quality, currentProfile.fps, evidence)
+            val liveOutput = outputs[leaderId]
+            val selectedEncoder = liveOutput?.currentEncoderName()?.takeIf { it.isNotBlank() }
+                ?: currentProfile.encoderName
+            val decision = controller.evaluate(
+                nowMs, currentProfile.quality, currentProfile.fps, evidence,
+                encoderName = selectedEncoder,
+                iframeSeconds = liveOutput?.iframeSeconds ?: EncoderConfig.DEFAULT_IFRAME_SECONDS
+            )
             if (decision == null || decision.plan == null) {
                 val reason = controller.lastRefusal
                 if (reason != null && recoveryLoggedRefusals.add(reason)) {
-                    Log.i(TAG, "[$leaderId] recovery not attempted: $reason")
+                    Log.i(TAG, sanitizeDiagnosticText("[$leaderId] recovery not attempted: $reason"))
                 }
                 continue
             }
@@ -708,7 +715,7 @@ internal class DualOutputEngine(
                             return@withOwnershipTransfer false
                         }
                         val retired = try { output.switchToCandidateCodec(candidate.codecCandidate) } catch (error: Throwable) {
-                            Log.w(TAG, "[$groupId] codec handoff failed: ${error.message}"); null
+                            Log.w(TAG, sanitizeDiagnosticText("[$groupId] codec handoff failed: ${error.message ?: error.javaClass.simpleName}")); null
                         }
                         if (retired != null && retired.drainFailure != null) {
                             try { if (retired.drainFailure.get() != null) recoveryCountersFor(groupId).drainErrors += 1 } catch (_: Exception) { }
@@ -1055,7 +1062,8 @@ internal class DualOutputEngine(
                         )
                         val stepOutcome = gate.onTerminal(updated.transactionId, updated.state.name, nowMs, liveFence)
                         if (stepOutcome != null) {
-                            Log.i(TAG, "[$groupId] quality step=${stepOutcome.outcome} tx=${stepOutcome.txId} reason=${stepOutcome.reason.take(180)}")
+                            Log.i(TAG, sanitizeDiagnosticText(
+                                "[$groupId] quality step=${stepOutcome.outcome} tx=${stepOutcome.txId} reason=${stepOutcome.reason.take(180)}"))
                         }
                     }
                 }
@@ -1456,7 +1464,8 @@ internal class DualOutputEngine(
                 inputs.map { it.id to it.profile },
                 thermalStatus = thermal,
                 capacity = SessionAdmission.CapacityContext(
-                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS))
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
+                iframeSecondsByDestination = inputs.associate { it.id to it.iframeSeconds })
             lastStartAdmissionReason = "${sessionAdmission.verdict}: ${sessionAdmission.reason}"
             captureEvent("session_admission", "verdict=${sessionAdmission.verdict}; reason=${sessionAdmission.reason}; groups=${sessionAdmission.groupCount}; pixels=${sessionAdmission.workloadPixelsPerSecond}; upload=${sessionAdmission.uploadKbps}")
             if (sessionAdmission.verdict == AdmissionDecision.Verdict.UNSUPPORTED ||
@@ -1622,7 +1631,7 @@ internal class DualOutputEngine(
                 val cause = state.byId(input.id)?.failure?.describe() ?: "not started"
                 "${input.label} ($cause)"
             }
-            Log.e(TAG, "refusing dual session: $refusal")
+            Log.e(TAG, sanitizeDiagnosticText("refusing dual session: $refusal"))
             return false
         }
 
@@ -1966,7 +1975,7 @@ internal class DualOutputEngine(
             // failure-classification path so the honest category (INTERNAL — a refusal, not
             // a drain or init failure) is preserved and no recovery evidence is fabricated.
             val reason = (resolution as OutputTransform.Result.Failure).rejection
-            Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
+            Log.e(TAG, sanitizeDiagnosticText("[${input.id}] transform refused: ${reason.message()}"))
             outputFaulted(input.id, "transform refused: ${reason.message()}", EncoderFailureCategory.INTERNAL)
             return
         }
@@ -2183,7 +2192,7 @@ internal class DualOutputEngine(
         // The socket is closed outside the lock: a close may join a thread that
         // is itself waiting on these locks.
         target.closeTransport(superseded)
-        Log.w(TAG, "[$id] transport lost ($reason): ${sanitizeDiagnosticText(detail)}")
+        Log.w(TAG, sanitizeDiagnosticText("[$id] transport lost ($reason): $detail"))
         when (outcome) {
             is LossOutcome.Retrying -> callbacks.onPipelineReconnecting(id, outcome.attempt, outcome.reason)
             is LossOutcome.Failed -> callbacks.onPipelineFailed(id, outcome.reason)
@@ -2519,7 +2528,8 @@ internal class DualOutputEngine(
             } catch (failure: OutputPacingActuation.Failed) {
                 // executeWorkload has already fenced increases and marked the
                 // affected groups uncertain. Do not silently kill rendering.
-                Log.e(TAG, "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown", failure)
+                Log.e(TAG, sanitizeDiagnosticText(
+                    "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown"))
             }
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             val sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision
@@ -2659,7 +2669,7 @@ internal class DualOutputEngine(
                     val reason = CaptureFrameGate.failureAfterWait(everCaptured)
                     captureEvent("frame_deadline", "failure=${reason.name} waitingSinceMs=${freshness.waitingSinceMs} " +
                         "captureRebindAttempted=${resizeRecovery.attempted} freshConsentRequired=true transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
-                    Log.e(TAG, reason.describe())
+                    Log.e(TAG, sanitizeDiagnosticText(reason.describe()))
                     markCaptureSuspended(true)
                     callbacks.onCaptureInterrupted(mediaProjection, "frame_deadline_" + reason.name.lowercase())
                     continue
@@ -3006,7 +3016,7 @@ internal class DualOutputEngine(
         val message = sanitizeDiagnosticText(error.message ?: error.javaClass.simpleName)
         val lifecycle = state.byId(id) ?: return
         if (lifecycle.state != PipelineState.LIVE) {
-            Log.w(TAG, "[$id] audio not yet deliverable: $message")
+            Log.w(TAG, sanitizeDiagnosticText("[$id] audio not yet deliverable: $message"))
             return
         }
         // Honest classification: the audio send could not be delivered to the
@@ -3028,7 +3038,7 @@ internal class DualOutputEngine(
         if (released.get()) return
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
-        Log.e(TAG, "[$id] output faulted: ${sanitizeDiagnosticText(message)} (category=$category)")
+        Log.e(TAG, sanitizeDiagnosticText("[$id] output faulted: $message (category=$category)"))
         recordFailureCategory(category, id)
         failOutput(id, failureReasonForCategory(category))
     }
@@ -3406,7 +3416,7 @@ internal class DualOutputEngine(
         val quarantined = retirementCoordinator.quarantined()
         if (quarantined.isNotEmpty()) {
             val summary = quarantined.joinToString("; ") { "${it.label}#${it.generation}: ${it.reason.javaClass.simpleName}" }
-            Log.w(TAG, "EGL teardown withheld: quarantined retirement(s) remain: $summary")
+            Log.w(TAG, sanitizeDiagnosticText("EGL teardown withheld: quarantined retirement(s) remain: $summary"))
             retirementSteps.attempt { throw IllegalStateException("Quarantined retirement(s) remain: $summary") }
             eglSafeToDestroy = false
         }

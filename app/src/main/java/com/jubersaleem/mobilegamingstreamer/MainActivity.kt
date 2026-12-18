@@ -215,7 +215,6 @@ class MainActivity : ComponentActivity() {
         }
         return preflightConditions
     }
-    private val startupCapabilityProbe by lazy { liveCapabilityProbe() }
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
     // Honest per-combo states for labels. UNKNOWN until the probe reports.
@@ -1132,7 +1131,7 @@ class MainActivity : ComponentActivity() {
                 )
                 putExtra(
                     RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
-                    currentStartupSessionSettings().iframeSeconds
+                    liveRouting.iframeSeconds
                 )
                 putExtra(
                     RtmpBroadcastService.EXTRA_ORIENTATION,
@@ -2767,7 +2766,8 @@ class MainActivity : ComponentActivity() {
     private class LiveRouting(
         val routed: DestinationRouting.Routed,
         val decoded: DestinationPlanCodec.Decoded,
-        val requestedProfiles: Map<String, DestinationProfile> = emptyMap()
+        val requestedProfiles: Map<String, DestinationProfile> = emptyMap(),
+        val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
     /**
@@ -2860,7 +2860,7 @@ class MainActivity : ComponentActivity() {
         val selectedById = report.selections.mapNotNull { s -> s.selected?.let { s.destinationId to it } }.toMap()
         liveSelectedProfiles = selectedById
         val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
-            report, requestedRaw.map { it.first }, startupCapabilityProbe)
+            report, requestedRaw.map { it.first }, liveCapabilityProbe())
         if (!routed.isStartable) return LiveRouting(routed, empty)
         val v2Plan = try {
             com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.handoff(
@@ -2876,7 +2876,8 @@ class MainActivity : ComponentActivity() {
         return LiveRouting(
             routed,
             v2Plan,
-            requestedRaw.associate { (req, _) -> req.destinationId to req.profile }
+            requestedRaw.associate { (req, _) -> req.destinationId to req.profile },
+            report.iframeSeconds
         )
     }
 
@@ -2884,10 +2885,13 @@ class MainActivity : ComponentActivity() {
      * Tri-state advertised capability for independent routing. Unknown safely
      * blocks a joint assignment without claiming the profile is unsupported.
      */
-    private fun liveCapabilityProbe(): (DestinationProfile) -> Boolean? {
-        // Use the same tri-state evidence as profile selection. A failed codec
-        // enumeration or unreadable answer must not become "unsupported".
-        return { profile -> CapabilityRules.advertisedProfileAnswer(encoderEvidence, profile) }
+    private fun liveCapabilityProbe(): (DestinationProfile, Int) -> Boolean? {
+        // Use the same tri-state evidence and MediaFormat interval as profile
+        // selection. A failed codec enumeration or unreadable answer must not
+        // become "unsupported", and routing cannot silently probe another format.
+        return { profile, iframeSeconds -> CapabilityRules.advertisedProfileAnswer(
+            encoderEvidence, profile, iframeSeconds
+        ) }
     }
 
     private fun provisioningNowIso(): String {
@@ -3084,18 +3088,25 @@ class MainActivity : ComponentActivity() {
     /** Both review and handoff run the same whole-session experience selection. */
     private fun selectStartupProfiles(requests: List<StreamRequest>): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
         val now = System.currentTimeMillis()
+        val sessionSettings = currentStartupSessionSettings()
         // The same pure production resolver is used by review and the actual
         // destination handoff. At preflight, runtime evidence is intentionally
         // absent; only honest codec advertisement/init evidence can qualify here.
         return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.select(
-            requests, streamingMode, encoderEvidence, startupConditions(),
-            com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now), now
-        ) { selections ->
-            val profiles = selections.mapNotNull { row -> row.selected?.let { row.destinationId to it } }.toMap()
-            if (profiles.size != selections.size) null else
-                com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.key(
-                    this, profiles, currentStartupSessionSettings(), reviewed = false)
-        }
+            requests = requests,
+            mode = streamingMode,
+            evidence = encoderEvidence,
+            conditions = startupConditions(),
+            records = com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now),
+            nowWallMs = now,
+            keyFor = { selections ->
+                val profiles = selections.mapNotNull { row -> row.selected?.let { row.destinationId to it } }.toMap()
+                if (profiles.size != selections.size) null else
+                    com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.key(
+                        this, profiles, sessionSettings, reviewed = false)
+            },
+            iframeSeconds = sessionSettings.iframeSeconds
+        )
     }
 
     /** No traffic is sent and no advertised link speed is treated as usable
@@ -3131,7 +3142,7 @@ class MainActivity : ComponentActivity() {
             DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
         } }
         val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
-            report, requested, startupCapabilityProbe)
+            report, requested, liveCapabilityProbe())
         return StartupGuideReview(
             outputs = report.selections.map { selection ->
                 val route = routed.bound.firstOrNull { it.destinationId == selection.destinationId }?.route
@@ -3415,6 +3426,7 @@ class MainActivity : ComponentActivity() {
         // Step 2: show what the current mode would run for each destination, so the
         // card can state requested versus selected before the user goes live.
         val conditions = startupConditions()
+        val iframeSeconds = currentStartupSessionSettings().iframeSeconds
         val activeOut = out.filter { it.enabled && it.selectable }
         val activeSelectionsById = if (activeOut.isNotEmpty()) {
             val requests = activeOut.map {
@@ -3434,7 +3446,8 @@ class MainActivity : ComponentActivity() {
                 requested = dest.profile,
                 mode = streamingMode,
                 evidence = encoderEvidence,
-                conditions = conditions
+                conditions = conditions,
+                iframeSeconds = iframeSeconds
             )
             dest.copy(selection = selection)
         }

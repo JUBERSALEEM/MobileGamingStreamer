@@ -18,7 +18,7 @@ out.mkdir(parents=True, exist_ok=True)
 classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-files = [base / (name + '.kt') for name in 'AudioStartFailure VideoCapabilityGate StreamingProfileSelector EncoderConfig BitratePolicy DualOutputPlan EncoderGroupPlan'.split()]
+files = [base / (name + '.kt') for name in 'AudioStartFailure VideoCapabilityGate StreamingProfileSelector EncoderConfig BitratePolicy DualOutputPlan EncoderGroupPlan EncoderInitResultLedger DeviceCapabilityQualification MediaExecutionConfig'.split()]
 files += [base.parent / 'destinations/DestinationProfile.kt']
 files += [test / (name + '.kt') for name in 'PhaseMStructureTest PhaseNStructureTest MultiStreamStructureTest AudioSequencingTest'.split()]
 files += [test.parent / 'StreamScreenStructureTest.kt',

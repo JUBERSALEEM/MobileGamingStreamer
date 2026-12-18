@@ -185,7 +185,8 @@ object DestinationRouting {
      */
     fun route(
         requested: List<Requested>,
-        capabilityProbe: (DestinationProfile) -> Boolean? = { true }
+        capabilityProbe: (DestinationProfile) -> Boolean? = { true },
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): Routed {
         if (requested.isEmpty()) {
             return Routed(emptyList(), Refusal.NoDestinations)
@@ -212,14 +213,18 @@ object DestinationRouting {
             return Routed(emptyList(), Refusal.InvalidProfile("Output configuration", it))
         }
 
-        // Group by the profile that would actually be encoded.
-        val groups = mutableListOf<MutableList<Requested>>()
+        // Group by the exact video-encoder contract the service will apply,
+        // including the reviewed keyframe cadence. Linked insertion order is
+        // intentional: destination publication order must survive handoff.
+        val iframeInterval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        val grouped = linkedMapOf<EncoderGroupPlan.Key, MutableList<Requested>>()
         for (item in requested) {
-            val match = groups.firstOrNull { group ->
-                DualOutputPlan.sameRendering(group.first().profile, item.profile)
-            }
-            if (match != null) match.add(item) else groups.add(mutableListOf(item))
+            val key = EncoderGroupPlan.key(
+                EncoderGroupPlan.Member(item.destinationId, item.profile, iframeInterval)
+            )
+            grouped.getOrPut(key) { mutableListOf() }.add(item)
         }
+        val groups = grouped.values.toList()
 
         // Everything agrees: the proven shared path. A single destination, or
         // several that want the same output, never enter the independent engine.
@@ -281,11 +286,17 @@ object DestinationRouting {
      * The destinations that the independent engine must be given, one per
      * distinct independent output. Empty when the session runs shared.
      */
-    fun independentOutputs(routed: Routed): List<Bound> {
+    fun independentOutputs(
+        routed: Routed,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
+    ): List<Bound> {
         val out = mutableListOf<Bound>()
+        val interval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        val seen = mutableSetOf<EncoderGroupPlan.Key>()
         for (item in routed.bound) {
             if (item.route != Route.INDEPENDENT_PIPELINE) continue
-            if (out.none { DualOutputPlan.sameRendering(it.profile, item.profile) }) out.add(item)
+            val key = EncoderGroupPlan.key(EncoderGroupPlan.Member(item.destinationId, item.profile, interval))
+            if (seen.add(key)) out.add(item)
         }
         return out
     }

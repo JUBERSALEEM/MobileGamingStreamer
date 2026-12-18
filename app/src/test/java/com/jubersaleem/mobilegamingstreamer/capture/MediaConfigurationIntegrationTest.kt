@@ -50,7 +50,9 @@ class MediaConfigurationIntegrationTest {
         val fields = valid.lines()[1].split("\t").toMutableList()
         fields[16] = ""
         assertNull(DestinationPlanCodec.decode(valid.lines()[0] + "\n" + fields.joinToString("\t") + "\n" + valid.lines()[2]))
-        assertNotNull(validate(plan(selected.copy(audioCodec = "opus")), true))
+        assertNotNull(MediaExecutionConfig.problem(listOf(
+            MediaExecutionConfig.Output("Invalid audio", selected.copy(audioCodec = "opus"))
+        ), independent = true, requireSelectedBitrate = true))
         assertNotNull(validate(DestinationPlanCodec.Decoded(listOf(plan(selected).entries.single().copy(videoBitrateKbps = 0))), true))
     }
     @Test fun legacyPlansAreDistinguishedFromCompletePlans() {

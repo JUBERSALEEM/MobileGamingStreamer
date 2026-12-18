@@ -35,17 +35,22 @@ class H264SurfaceEncoder(
         EncoderCapabilityProbe.beginInitSession(initSessionId)
         val selected = selectEncoder(width, height)
         frameRate = selected.second
+        val bitrateBps = if (frameRate == 60) 8_000_000 else 5_000_000
+        val iframeSeconds = EncoderConfig.DEFAULT_IFRAME_SECONDS
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, if (frameRate == 60) 8_000_000 else 5_000_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_ROTATION, 0)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             }
         }
 
-        val initAttempt = EncoderCapabilityProbe.beginInitAttempt(initSessionId, width, height, frameRate)
+        val initAttempt = EncoderInitConfigurationContext.forEncoder(selected.first, bitrateBps, iframeSeconds)?.let { initContext ->
+            EncoderCapabilityProbe.beginInitAttempt(initSessionId, width, height, frameRate, initContext)
+        }
         var configureAttempted = false
         var initAttemptCompleted = false
         var encoder: MediaCodec? = null

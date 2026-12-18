@@ -113,12 +113,15 @@ internal class EncoderRecoveryController(
         failedQuality: String,
         failedFps: Int,
         evidence: DeviceEncoderEvidence,
-        excludedKeys: Set<String> = emptySet()
+        excludedKeys: Set<String> = emptySet(),
+        encoderName: String? = null,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): RecoveryDecision? {
         if (pending != null) return null
         val decision = monitor.decideRecovery(
             failedQuality, failedFps, portrait, evidence,
-            ledger.runtimeMap(), ledger.sustainedMap(), excludedKeys, nowMs
+            ledger.runtimeMap(), ledger.sustainedMap(), excludedKeys, nowMs,
+            encoderName, iframeSeconds
         )
         if (decision.plan == null) {
             if (decision.reason.isNotBlank()) {

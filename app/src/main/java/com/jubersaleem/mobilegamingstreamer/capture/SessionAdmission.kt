@@ -91,7 +91,9 @@ internal object SessionAdmission {
     fun evaluate(
         destinations: List<Pair<String, DestinationProfile>>,
         thermalStatus: Int? = null,
-        capacity: CapacityContext? = null
+        capacity: CapacityContext? = null,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
+        iframeSecondsByDestination: Map<String, Int> = emptyMap()
     ): Outcome {
         val capacity = capacity ?: CapacityContext()
         val invalid = destinations.filter { (_, profile) ->
@@ -117,12 +119,13 @@ internal object SessionAdmission {
             return Outcome(AdmissionDecision.Verdict.TEMPORARILY_REFUSED,
                 "Thermal/memory headroom is UNSAFE right now; await safe conditions — the saved profile is unchanged.",
                 AdmissionDecision.LimitingResource.THERMAL_MEMORY, safety,
-                groupCountOf(destinations), pixelsOf(destinations), uploadOf(destinations),
+                groupCountOf(destinations, iframeSeconds, iframeSecondsByDestination),
+                pixelsOf(destinations, iframeSeconds, iframeSecondsByDestination), uploadOf(destinations),
                 safetyBlockingIds = destinations.map { it.first })
         }
 
-        val groupCount = groupCountOf(destinations)
-        val pixels = pixelsOf(destinations)
+        val groupCount = groupCountOf(destinations, iframeSeconds, iframeSecondsByDestination)
+        val pixels = pixelsOf(destinations, iframeSeconds, iframeSecondsByDestination)
         val upload = uploadOf(destinations)
         val qualified = capacity.qualifiedConfigKeys
         val unqualified = qualified?.let { keys ->
@@ -166,23 +169,36 @@ internal object SessionAdmission {
         return Outcome(verdict, reason, limiting, safety, groupCount, pixels, upload)
     }
 
-    private fun groupCountOf(destinations: List<Pair<String, DestinationProfile>>): Int {
-        val members = destinations.map { (id, profile) ->
-            EncoderGroupPlan.Member(id, profile, EncoderConfig.DEFAULT_IFRAME_SECONDS)
-        }
-        return EncoderGroupPlan.groups(members).size
-    }
+    private fun groupCountOf(
+        destinations: List<Pair<String, DestinationProfile>>,
+        iframeSeconds: Int,
+        iframeSecondsByDestination: Map<String, Int>
+    ): Int = EncoderGroupPlan.groups(membersOf(destinations, iframeSeconds, iframeSecondsByDestination)).size
 
-    private fun pixelsOf(destinations: List<Pair<String, DestinationProfile>>): Long {
-        val members = destinations.map { (id, profile) ->
-            EncoderGroupPlan.Member(id, profile, EncoderConfig.DEFAULT_IFRAME_SECONDS)
-        }
+    private fun pixelsOf(
+        destinations: List<Pair<String, DestinationProfile>>,
+        iframeSeconds: Int,
+        iframeSecondsByDestination: Map<String, Int>
+    ): Long {
+        val members = membersOf(destinations, iframeSeconds, iframeSecondsByDestination)
         val groups = EncoderGroupPlan.groups(members)
         return groups.sumOf { group ->
             val rep = group.first().profile
             val (w, h) = rep.dimensions()
             (w.toLong() * h) * com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(rep.fps)
         }
+    }
+
+    private fun membersOf(
+        destinations: List<Pair<String, DestinationProfile>>,
+        iframeSeconds: Int,
+        iframeSecondsByDestination: Map<String, Int>
+    ): List<EncoderGroupPlan.Member> = destinations.map { (id, profile) ->
+        EncoderGroupPlan.Member(
+            id,
+            profile,
+            EncoderConfig.iframeOrDefault(iframeSecondsByDestination[id] ?: iframeSeconds)
+        )
     }
 
     private fun uploadOf(destinations: List<Pair<String, DestinationProfile>>): Long =

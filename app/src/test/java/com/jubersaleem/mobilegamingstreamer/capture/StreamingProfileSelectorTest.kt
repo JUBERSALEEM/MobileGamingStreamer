@@ -161,6 +161,79 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun formatScopedInitEvidenceMatchesOnlyTheCodecBitrateAndKeyframeCadenceTested() {
+        val width = 1920
+        val height = 1080
+        val fps = 30
+        val firstCodec = AvcEncoderFacts("codec.one", SizeRateQuery { _, _, _ -> true }, 2)
+        val secondCodec = AvcEncoderFacts("codec.two", SizeRateQuery { _, _, _ -> true }, 2)
+        fun key(codec: String, bitrate: Int, iframe: Int) = checkNotNull(
+            EncoderInitConfigurationContext.evidenceKey(width, height, fps, codec, bitrate, iframe)
+        )
+        val firstAtSixMbps = key("codec.one", 6_000_000, 2)
+        val secondAtSixMbps = key("codec.two", 6_000_000, 2)
+        val evidence = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(firstCodec, secondCodec),
+            initResults = mapOf(
+                firstAtSixMbps to CapabilityState.UNSUPPORTED,
+                secondAtSixMbps to CapabilityState.SUPPORTED
+            )
+        )
+
+        assertEquals(CapabilityState.UNSUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 6_000_000, 2))
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.two", 6_000_000, 2))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 8_000_000, 2))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 6_000_000, 3))
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, null, 6_000_000, 2))
+        val onlyOtherCodecPositive = evidence.copy(initResults = mapOf(
+            secondAtSixMbps to CapabilityState.SUPPORTED
+        ))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            onlyOtherCodecPositive, width, height, fps, "codec.one", 6_000_000, 2))
+        val legacyNegative = evidence.copy(initResults = mapOf(
+            "${width}x${height}@$fps" to CapabilityState.UNSUPPORTED
+        ))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            legacyNegative, width, height, fps, "codec.one"))
+
+        val onlyOneNegative = evidence.copy(initResults = mapOf(firstAtSixMbps to CapabilityState.UNSUPPORTED))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            onlyOneNegative, width, height, fps, null, 6_000_000, 2))
+        val allNegative = onlyOneNegative.copy(initResults = mapOf(
+            firstAtSixMbps to CapabilityState.UNSUPPORTED,
+            secondAtSixMbps to CapabilityState.UNSUPPORTED
+        ))
+        assertEquals(CapabilityState.UNSUPPORTED, CapabilityRules.initState(
+            allNegative, width, height, fps, null, 6_000_000, 2))
+    }
+
+    @Test
+    fun selectorUsesExactFormatFailureButDoesNotReuseItForChangedBitrateOrIFrameCadence() {
+        val requested = profile("1080p", 30, bitrate = 6_000)
+        val facts = AvcEncoderFacts("test.avc.encoder", SizeRateQuery { _, _, _ -> true }, 2)
+        fun evidence(bitrate: Int, iframe: Int): DeviceEncoderEvidence {
+            val key = checkNotNull(EncoderInitConfigurationContext.evidenceKey(
+                1920, 1080, 30, facts.name, bitrate, iframe))
+            return DeviceEncoderEvidence(true, listOf(facts), initResults = mapOf(
+                key to CapabilityState.UNSUPPORTED
+            ))
+        }
+        fun select(ev: DeviceEncoderEvidence, iframe: Int) = StreamingProfileSelector.selectOne(
+            "dest", "Dest", requested, StreamingMode.HIGH_QUALITY, ev, iframeSeconds = iframe)
+
+        assertEquals("720p", select(evidence(6_000_000, 2), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(8_000_000, 2), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(6_000_000, 3), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(6_000_000, 2), 3).selected!!.quality)
+    }
+
+    @Test
     fun singleOutputHasNoConcurrencyVerdict() {
         assertNull(CapabilityRules.concurrency(device(encoder(budget(px2k, 60))), 1))
     }

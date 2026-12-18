@@ -665,7 +665,7 @@ class RtmpBroadcastService : Service() {
                                     }
                                 }
                                 is com.jubersaleem.mobilegamingstreamer.capture.QualityStepGate.BeginOutcome.Refused -> {
-                                    Log.i(TAG, "quality step-down refused: ${outcome.reason}")
+                                    Log.i(TAG, sanitizeDiagnosticText("quality step-down refused: ${outcome.reason}"))
                                 }
                             }
                         }
@@ -1229,7 +1229,7 @@ class RtmpBroadcastService : Service() {
                     SystemClock.elapsedRealtime()
                 ) ?: return
                 secondaryConfirmed = false
-                Log.e(TAG, secondaryLabel + " connection failed: " + sanitizeDiagnosticText(reason))
+                Log.e(TAG, sanitizeDiagnosticText("$secondaryLabel connection failed: $reason"))
                 recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel failed: $reason")
                 handleSecondaryRecoveryEffect(effect)
             }
@@ -1443,7 +1443,7 @@ class RtmpBroadcastService : Service() {
 
     /** First sentence, capped — long terminal messages stay readable inline. */
     private fun shortReason(message: String): String {
-        val flat = message.replace('\n', ' ').trim()
+        val flat = sanitizeDiagnosticText(message).replace('\n', ' ').trim()
         if (flat.isEmpty()) return "connection failed"
         val first = flat.split(". ").firstOrNull()?.trim().orEmpty()
         val picked = if (first.isEmpty()) flat else first
@@ -1523,8 +1523,7 @@ class RtmpBroadcastService : Service() {
         recoveryDriver.onStop()
         val survivor = continuationLabel()
         recordDiagnostic(DiagnosticEventId.PRIMARY_FAILED, "$primaryLabel: $message")
-        Log.e(TAG, "Primary output failed; continuing on $survivor: " +
-            sanitizeDiagnosticText(message))
+        Log.e(TAG, sanitizeDiagnosticText("Primary output failed; continuing on $survivor: $message"))
         update("$primaryLabel output failed (${primaryFailureDetail}). Continuing on $survivor.")
     }
 
@@ -2420,7 +2419,7 @@ class RtmpBroadcastService : Service() {
         }
         captureState = CaptureSessionPolicy.onReauthFailed(captureState)
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, reason)
-        Log.w(TAG, "capture reauth failed ($reason); broadcast retained")
+        Log.w(TAG, sanitizeDiagnosticText("capture reauth failed ($reason); broadcast retained"))
         update(CaptureSessionPolicy.CAPTURE_REAUTH_FAILED_MESSAGE)
     }
 
@@ -3151,7 +3150,8 @@ class RtmpBroadcastService : Service() {
                 plannedDestinations,
                 thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
                 capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
-                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
+                iframeSeconds = startupConfig.iframeSeconds
             )
             if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
                 preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3216,7 +3216,7 @@ class RtmpBroadcastService : Service() {
                     break
                 }
                 val fallbackNote = if (nextCandidateWillRun) "trying fallback" else "no fallback rung will be tried"
-                Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; $fallbackNote")
+                Log.w(TAG, sanitizeDiagnosticText("Hardware H.264 encoder cannot prepare ${candidate.label}; $fallbackNote"))
             }
             val activeProfile = selectedProfile
                 ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Try 720p30 or select another lower profile explicitly; planned outputs were not silently lowered.")
@@ -3309,12 +3309,13 @@ class RtmpBroadcastService : Service() {
             startExtrasIfConfigured(stream)
             startDirectControlPlane()
             handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
-            Log.i(TAG, "RTMP broadcast requested: $activeProfileLabel, orientation=${if (portrait) "PORTRAIT" else "LANDSCAPE"}, audio=$audioMode, dpi=$dpi")
+            Log.i(TAG, sanitizeDiagnosticText("RTMP broadcast requested: $activeProfileLabel, orientation=${if (portrait) "PORTRAIT" else "LANDSCAPE"}, audio=$audioMode, dpi=$dpi"))
         } catch (error: Exception) {
             // A consumed MediaProjection grant is never retried with another source.
             // Fail explicitly; the next user attempt obtains fresh Android consent.
             Log.e(TAG, "Reference broadcast startup failed (${error.javaClass.simpleName})")
-            stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + (error.message ?: "encoder error"))
+            stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                sanitizeDiagnosticText(error.message ?: "encoder error"))
         }
     }
 
@@ -3343,6 +3344,7 @@ class RtmpBroadcastService : Service() {
         if (plan == null) return false
         val independent = plan.pipelineEntries
         if (independent.isEmpty()) return false
+        val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
 
         // Preflight: the shared audio source opens a microphone AudioRecord in
         // every audio mode. Refuse here, with the step to take, instead of an
@@ -3372,7 +3374,8 @@ class RtmpBroadcastService : Service() {
             independent.map { entry -> entry.destinationId to entry.toProfile() },
             thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
             capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
-                maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
+                maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
+            iframeSeconds = iframeSeconds
         )
         if (preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.UNSUPPORTED ||
             preAdmission.verdict == com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
@@ -3393,7 +3396,6 @@ class RtmpBroadcastService : Service() {
         // The workspace I-frame setting applies to every output. Each output
         // gets its own copy in its own PipelineInput, and each encoder is
         // configured from that copy, so no output's setting overwrites another's.
-        val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
         val inputs = StartupOutputInputs.independent(plan, iframeSeconds).map { output ->
             DualOutputEngine.PipelineInput(
                 id = output.id,
@@ -3498,16 +3500,17 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(sessionHeartbeat)
         handler.post(sessionHeartbeat)
         recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output starting: " + plan.describeSafe())
-        Log.i(TAG, "dual output starting: " + plan.describeSafe())
+        Log.i(TAG, sanitizeDiagnosticText("dual output starting: ${plan.describeSafe()}"))
         return true
     }
 
     /** Fail a session whose plan needs independent outputs. Always returns true (handled). */
     private fun refuseDualStart(reason: String): Boolean {
-        recordDiagnostic(DiagnosticEventId.PROFILE_FALLBACK, "dual output refused: $reason")
-        Log.e(TAG, "dual output refused: $reason")
+        val safeReason = sanitizeDiagnosticText(reason)
+        recordDiagnostic(DiagnosticEventId.PROFILE_FALLBACK, "dual output refused: $safeReason")
+        Log.e(TAG, "dual output refused: $safeReason")
         stopBroadcast(
-            BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason,
+            BroadcastStatusMessages.UNABLE_TO_START_PREFIX + safeReason,
             armStopLatch = false
         )
         return true
@@ -4387,7 +4390,7 @@ class RtmpBroadcastService : Service() {
         publish: Boolean = true
     ) {
         directPhase = phase
-        directPhaseDetail = detail
+        directPhaseDetail = sanitizeDiagnosticText(detail)
         directLiveConfirmed = liveConfirmed
         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "phase=$phase $detail".trim())
         if (publish) {
@@ -4600,7 +4603,7 @@ class RtmpBroadcastService : Service() {
             handler.post {
                 if (directCompletionGeneration.get() != generation) return@post
                 directPhase = phase
-                directPhaseDetail = detail
+                directPhaseDetail = sanitizeDiagnosticText(detail)
                 directLiveConfirmed = false
                 recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "complete phase=$phase $detail")
                 try { update(currentMessage) } catch (_: Exception) { }
@@ -5211,9 +5214,12 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
+        val safeMessage = sanitizeDiagnosticText(message)
+        val safeAbrProof = sanitizeDiagnosticText(abrLastProof)
+        val safeDirectDetail = sanitizeDiagnosticText(directPhaseDetail)
         val statusOwner = ThermalWorkloadMonitor.statusOwnerId
         currentActive = active
-        currentMessage = message
+        currentMessage = safeMessage
         val voice = activeAudioSource as? ProcessedMixAudioSource
         val aec = voice?.aecAttached == true
         val ns = voice?.nsAttached == true
@@ -5239,19 +5245,19 @@ class RtmpBroadcastService : Service() {
         }
         val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase) && aggregate.alive
         val mediaMessage = when {
-            captureInterrupted -> CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)
+            captureInterrupted -> CaptureOutputHealth.message(captureState.phase, aggregate.alive, safeMessage)
             active && outputMediaDegraded ->
                 BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine
             active && !aggregate.live -> "Current video delivery unverified. " + aggregate.outputsLine
-            else -> message
+            else -> safeMessage
         }
         val stage = when {
             captureInterrupted -> "PARTIAL"
             active && !aggregate.live -> "PARTIAL"
             active -> "LIVE"
-            message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
-            message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
-            isStartingBroadcastMessage(message) -> if (message.contains("connect", true)) "CONNECTING" else startupCheckpoint
+            safeMessage.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
+            safeMessage == BroadcastStatusMessages.STOPPED || safeMessage == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
+            isStartingBroadcastMessage(safeMessage) -> if (safeMessage.contains("connect", true)) "CONNECTING" else startupCheckpoint
             else -> "ERROR"
         }
         recordStartupCheckpoint(stage, mediaMessage)
@@ -5345,7 +5351,7 @@ class RtmpBroadcastService : Service() {
             .putInt(KEY_APPLIED_BITRATE, reportedBitrateTargetBps())
             .putLong(KEY_MEASURED_BITRATE, measuredBps)
             .putBoolean(KEY_ABR_ENABLED, abrEnabled)
-            .putString(KEY_ABR_PROOF, abrLastProof)
+            .putString(KEY_ABR_PROOF, safeAbrProof)
             .putLong(KEY_ABR_PROOF_MS, abrLastProofMs)
             .putBoolean(KEY_MIC_MUTED, micMuted)
             .putInt(KEY_OUTPUT_FPS, recentEncoderFps.value(activeSessionToken, SystemClock.elapsedRealtime()))
@@ -5359,7 +5365,7 @@ class RtmpBroadcastService : Service() {
             .putInt(KEY_YT_QUOTA_UNITS, ytLedger.totalUnits())
             .putLong(KEY_LIVE_START, directLiveStartMs)
             .putString(KEY_DIRECT_PHASE, directPhase)
-            .putString(KEY_DIRECT_DETAIL, directPhaseDetail)
+            .putString(KEY_DIRECT_DETAIL, safeDirectDetail)
             .putBoolean(KEY_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
@@ -5406,7 +5412,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_APPLIED_BITRATE, reportedBitrateTargetBps())
             putExtra(EXTRA_STATUS_MEASURED_BITRATE, measuredBps)
             putExtra(EXTRA_STATUS_ABR_ENABLED, abrEnabled)
-            putExtra(EXTRA_STATUS_ABR_PROOF, abrLastProof)
+            putExtra(EXTRA_STATUS_ABR_PROOF, safeAbrProof)
             putExtra(EXTRA_STATUS_MIC_MUTED, micMuted)
             putExtra(EXTRA_STATUS_FPS, recentEncoderFps.value(activeSessionToken, SystemClock.elapsedRealtime()))
             putExtra(EXTRA_STATUS_FPS_AT, recentEncoderFps.sampledAt(activeSessionToken))
@@ -5420,7 +5426,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_YT_DAILY_UNITS, ytDailyEstimateUnits())
             putExtra(EXTRA_STATUS_LIVE_START, directLiveStartMs)
             putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
-            putExtra(EXTRA_STATUS_DIRECT_DETAIL, directPhaseDetail)
+            putExtra(EXTRA_STATUS_DIRECT_DETAIL, safeDirectDetail)
             putExtra(EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
             // R9 delivery ack: present ONLY on scene-delivery outcomes
             // (every other publish omits it, so the activity resolves
@@ -5446,25 +5452,26 @@ class RtmpBroadcastService : Service() {
         // (set once per session — reconnects never reset it) plus an
         // expanded view with the actual destinations and status.
         val aggregate = currentOutputAggregate()
-        val destinations = buildString {
+        val safeMessage = sanitizeDiagnosticText(message)
+        val destinations = sanitizeDiagnosticText(buildString {
             append(primaryLabel)
             if (!secondaryStreamUrl.isNullOrBlank()) append(" + $secondaryLabel")
             for (slot in extraSlots) append(" + ${slot.label}")
-        }.toString()
-        val verification = if (directBroadcastId.isNullOrBlank()) {
+        }.toString())
+        val verification = sanitizeDiagnosticText(if (directBroadcastId.isNullOrBlank()) {
             "RTMP delivery only · receiving event/video not verified by this app"
         } else {
             "YouTube event: $directBroadcastId · API lifecycle: $directPhase\n$directPhaseDetail"
-        }
-        val expanded = message + "\nRTMP outputs: " + aggregate.outputsLine +
+        })
+        val expanded = sanitizeDiagnosticText(safeMessage + "\nRTMP outputs: " + aggregate.outputsLine +
             "\n" + verification + "\nDestinations: $destinations" +
             "\n" + ThermalWorkloadMonitor.state.value.message +
             "\n" + ThermalWorkloadMonitor.outputState.value.values.distinct().joinToString("\n") +
-            (activeDualEngine?.captureHealthName?.let { "\nCapture: $it (QUIET = no recent producer progress; static content or stall not distinguishable from silence alone)" } ?: "")
+            (activeDualEngine?.captureHealthName?.let { "\nCapture: $it (QUIET = no recent producer progress; static content or stall not distinguishable from silence alone)" } ?: ""))
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
-            .setContentTitle("Mobile Gaming Streamer • $destinations")
-            .setContentText(message)
+            .setContentTitle(sanitizeDiagnosticText("Mobile Gaming Streamer • $destinations"))
+            .setContentText(safeMessage)
             .setStyle(Notification.BigTextStyle().bigText(expanded))
             .setContentIntent(open)
             .setOngoing(true)

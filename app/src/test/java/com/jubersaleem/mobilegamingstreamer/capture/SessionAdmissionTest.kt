@@ -73,6 +73,18 @@ class SessionAdmissionTest {
         assertEquals(1920L * 1080 * 60, decision.workloadPixelsPerSecond)
     }
 
+    @Test fun admissionGroupsUseThePerDestinationKeyframeConfiguration() {
+        val destinations = listOf("a" to profile("1080p", 30), "b" to profile("1080p", 30))
+        val decision = SessionAdmission.evaluate(
+            destinations,
+            thermalStatus = 0,
+            iframeSecondsByDestination = mapOf("a" to 1, "b" to 3)
+        )
+
+        assertEquals(2, decision.groupCount)
+        assertEquals(2L * 1920 * 1080 * 30, decision.workloadPixelsPerSecond)
+    }
+
     @Test fun uploadProjectionChargesEveryDestinationIndependently() {
         val destinations = listOf("a" to profile(), "b" to profile())
         val decision = SessionAdmission.evaluate(destinations, thermalStatus = 0)

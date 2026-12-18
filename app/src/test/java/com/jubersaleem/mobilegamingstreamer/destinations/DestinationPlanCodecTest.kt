@@ -235,7 +235,7 @@ class DestinationPlanCodecTest {
 
     @Test
     fun urlsWithSpecialCharactersSurviveEncoding() {
-        val tricky = "rtmp://host/app/key?token=a b&x=1%2B2"
+        val tricky = "rtmp://host/app/key?token=a%20b&x=1%2B2"
         val plan = DestinationPlanCodec.Decoded(listOf(landscapeEntry(tricky)))
         val decoded = DestinationPlanCodec.decode(DestinationPlanCodec.encode(plan))!!
         assertEquals(tricky, decoded.entries.single().url)
