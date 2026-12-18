@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,11 +43,11 @@ class MaterialReferenceScreenshotTest {
                     canGoLive = true,
                     // Synthetic configuration fixtures only: never used by the production controller.
                     outputLayoutDestinations = if (page == "STREAM") listOf(
-                        OutputLayoutDestination("youtube", "YouTube", "YT", "Fixture · account configured", "ON", ClayTone.Idle, true, true,
+                        OutputLayoutDestination("youtube", "YouTube", RtmpProviderIdentity.YOUTUBE, "Fixture · account configured", "ON", ClayTone.Idle, true, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile()),
-                        OutputLayoutDestination("twitch", "Twitch", "TW", "Fixture · RTMP configured", "ON", ClayTone.Idle, true, true,
+                        OutputLayoutDestination("twitch", "Twitch", RtmpProviderIdentity.TWITCH, "Fixture · RTMP configured", "ON", ClayTone.Idle, true, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile()),
-                        OutputLayoutDestination("tiktok", "TikTok Live", "TT", "Fixture · portrait output", "OFF", ClayTone.Idle, false, true,
+                        OutputLayoutDestination("tiktok", "TikTok Live", RtmpProviderIdentity.TIKTOK, "Fixture · portrait output", "OFF", ClayTone.Idle, false, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile())
                     ) else emptyList()), StudioActions())
             }
