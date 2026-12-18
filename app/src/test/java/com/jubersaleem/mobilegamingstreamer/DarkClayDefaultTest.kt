@@ -39,11 +39,11 @@ class DarkClayDefaultTest {
 
     @Test fun lightClayLowerTonesUseTheCurrentMaterialMixes() {
         val palette = resolveStudioPalette(StudioPalette.DEFAULT, false, MgsMaterial.CLAY)
-        // Commit 9a2b88e deliberately refined the light neutral-card mixing;
-        // keep the regression tied to those current material values.
-        assertEquals(mixColor(palette.surface, palette.primary, .20f),
+        // Light cards stay luminous; their lower half uses a restrained pigment
+        // so the 50/50 action/selection gradients do not darken neutral surfaces.
+        assertEquals(mixColor(palette.surface, palette.primary, .16f),
             clayLowerTone(palette, palette.surface, false, ClayRank.Card, .22f))
-        assertEquals(mixColor(palette.surface, palette.primary, .12f),
+        assertEquals(mixColor(palette.surface, palette.primary, .10f),
             clayLowerTone(palette, palette.surface, false, ClayRank.Control, .14f))
         assertEquals(mixColor(palette.primary, palette.primaryDeep, .14f),
             clayLowerTone(palette, palette.primary, true, ClayRank.Control, .14f))

@@ -18,7 +18,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -123,7 +122,11 @@ fun ClayButton(
     )
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
     val shape = if (glass) RoundedCornerShape(50) else RoundedCornerShape(26.compactCorner)
-    val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
+    val contentColor = when {
+        !enabled -> p.disabled
+        style == ClayButtonStyle.Filled -> p.onPrimary
+        else -> p.text
+    }
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
     // Clay inverts the bevel on press. Glass and Neumorphism use [pressFraction] instead.
     val isClay = p.material == MgsMaterial.CLAY
@@ -132,7 +135,7 @@ fun ClayButton(
     } else {
         ClayRelief.Convex
     }
-    val fillColor = when (style) {
+    val fillColor = if (!enabled) p.surfaceDeep else when (style) {
         ClayButtonStyle.Filled -> p.primary
         ClayButtonStyle.Raised -> p.surface
         ClayButtonStyle.Inset -> p.inset
@@ -151,7 +154,6 @@ fun ClayButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.55f
             }
             .clayMaterial(
                 palette = p,
@@ -274,7 +276,7 @@ fun ClayOptionGroup(
     suffix: String = "",
     /**
      * M2/M3 subset of [options] the user may pick (null = all).
-     * Disabled options render dimmed with no click target; the
+     * Disabled options use muted semantic ink and no click target; the
      * pre-flight encoder probe and the bitrate policy supply these.
      */
     enabledOptions: Set<String>? = null
@@ -302,7 +304,6 @@ fun ClayOptionGroup(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .alpha(if (enabled) 1f else 0.35f)
                         .then(
                             if (chosen) {
                                 Modifier.clayMaterial(
@@ -310,7 +311,7 @@ fun ClayOptionGroup(
                                     shape = itemShape,
                                     fill = p.elevated,
                                     rank = ClayRank.Control,
-                                    state = MgsSurfaceState.REST
+                                    state = MgsSurfaceState(selected = true)
                                 )
                             } else {
                                 Modifier
@@ -330,7 +331,11 @@ fun ClayOptionGroup(
                 ) {
                     Text(
                         text = (if (option == "NEUMORPHISM") "NEU" else option) + suffix,
-                        color = if (chosen) p.primaryInk else p.muted,
+                        color = when {
+                            !enabled -> p.disabled
+                            chosen -> p.primaryInk
+                            else -> p.muted
+                        },
                         fontSize = 11.compactSp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -384,7 +389,7 @@ fun ClaySwitch(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.45f
+                alpha = if (enabled) 1f else 0.72f
             }
             .toggleable(
                 value = checked,

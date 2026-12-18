@@ -327,7 +327,7 @@ fun ClaySurface(
     val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
         palette = p, shape = surfaceShape, fill = claySubtoneFill(p, subtone),
         rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
-        lift = depth == ClayDepth.Deep
+        lift = depth == ClayDepth.Deep, neutralFill = true
     ).clip(surfaceShape) else clayRaisedModifier(surfaceShape, depth)
     Column(modifier = modifier.then(surface), content = content)
 }

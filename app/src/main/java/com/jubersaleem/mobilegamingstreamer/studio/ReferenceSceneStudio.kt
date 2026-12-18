@@ -131,6 +131,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     }
     val hostPalette = com.jubersaleem.mobilegamingstreamer.LocalMgsPalette.current
     val hostBackdropStyle = com.jubersaleem.mobilegamingstreamer.LocalMgsStyle.current
+    val hostBackdropBrush = com.jubersaleem.mobilegamingstreamer.rememberStudioBackdropBrush(hostPalette, hostBackdropStyle)
     val sceneSkin: SceneSurfaceSkin = { shape, inset, pressed ->
         Modifier.clayMaterial(hostPalette, shape,
             if (inset) hostPalette.inset else hostPalette.surface,
@@ -154,7 +155,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
         Surface(Modifier.fillMaxSize().studioPageEntrance(
             if (editor == null) "SCENES" else "SCENE_EDITOR", animateInitial = true, allowMotion = !broadcastActive).drawBehind {
-            drawMgsRootBackground(hostPalette, size, hostBackdropStyle)
+            drawMgsRootBackground(hostPalette, size, hostBackdropStyle, hostBackdropBrush)
         }, color = Color.Transparent) {
             if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(
                 library = library, sceneId = scene.id,

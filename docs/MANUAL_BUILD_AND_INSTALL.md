@@ -42,7 +42,7 @@ with access to the repository and a phone browser.
 2. Choose **`release`** to update the normal app
    (`com.jubersaleem.mobilegamingstreamer`).
 3. Choose **`debug`** only if you explicitly want the separate debug
-   app (`...mobilegamingstreamer.debug`, version `0.5.80-debug`) —
+   app (`...mobilegamingstreamer.debug`, version `0.5.81-debug`) —
    it installs **alongside** the normal app, never as an update.
 
 ## 5. Start the run
@@ -69,7 +69,7 @@ with access to the repository and a phone browser.
    (or `...-debug.apk` for a debug run). GitHub delivers artifacts as
    a `.zip` file — that is normal.
 3. Unzip the downloaded file to get the APK inside, e.g.
-   `MobileGamingStreamer-0.5.80-release.apk`.
+   `MobileGamingStreamer-0.5.81-release.apk`.
 4. (Optional) The `...-bundle` artifact contains the same APK plus a
    checksum, build info, and install notes.
 
@@ -112,7 +112,7 @@ version, and certificate against the installed app.
 
 1. On the phone, open **Settings → Apps** and find the app.
 2. Confirm the version matches the run summary
-   (e.g. `0.5.80`, or `0.5.80-debug` for the debug app).
+   (e.g. `0.5.81`, or `0.5.81-debug` for the debug app).
 3. Open the app once to confirm it launches.
 
 ## GitHub mobile app notes

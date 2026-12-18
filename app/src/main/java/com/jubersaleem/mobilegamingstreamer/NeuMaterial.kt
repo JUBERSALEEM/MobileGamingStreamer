@@ -30,6 +30,14 @@ fun Modifier.neumorphicMaterial(
         fill == palette.elevated -> palette.elevated
         else -> fill
     }
+    val semanticDeep = when (fill) {
+        palette.danger -> palette.dangerDeep
+        palette.success -> palette.successDeep
+        palette.warning -> palette.warningDeep
+        palette.accent -> palette.accentDeep
+        palette.secondary -> palette.secondaryDeep
+        else -> null
+    }
     val light = if (palette.isDark) palette.highlight else Color.White
     val shade = palette.clayShadow
     var result = this
@@ -50,9 +58,14 @@ fun Modifier.neumorphicMaterial(
         else -> mixColor(body, light, .04f)
     }
     val bottom = if (well) mixColor(body, light, if (palette.isDark) .025f else .24f)
-        else if (neutral) mixColor(body, palette.surfaceDeep, .44f)
-        else mixColor(body, palette.primaryDeep, .20f)
-    result = result.background(gradient.brush(listOf(top, body, bottom)), shape)
+        else if (neutral) mixColor(body, palette.surfaceDeep, if (state.selected) .20f else .44f)
+        else mixColor(body, semanticDeep ?: palette.safePrimaryGradientEnd(), .20f)
+    val faceBrush = if (!well && (!neutral || state.selected)) {
+        gradient.balancedBrush(top, bottom)
+    } else {
+        gradient.brush(listOf(top, body, bottom))
+    }
+    result = result.background(faceBrush, shape)
     // A diffuse inner lip, not a stroked perimeter or a thick corner border.
     if (rim && !well && neutral && recipe.depth < 1f) result = result.innerShadow(shape,
         Shadow(radius = 2.dp, spread = 0.dp,

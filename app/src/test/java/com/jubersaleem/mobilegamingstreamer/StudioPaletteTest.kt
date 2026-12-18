@@ -72,6 +72,20 @@ class StudioPaletteTest {
     }
 
     @Test
+    fun balancedPrimaryActionStopsKeepTheirLabelAtAaAcrossMaterialsAndModes() {
+        for (family in StudioPalette.values()) {
+            for (dark in listOf(false, true)) {
+                for (material in MgsMaterial.values()) {
+                    val palette = resolveStudioPalette(family, dark, material)
+                    assertTrue("${family.name} $material primary label", ratio(palette.onPrimary, palette.primary) >= 4.5)
+                    assertTrue("${family.name} $material gradient end",
+                        ratio(palette.onPrimary, palette.safePrimaryGradientEnd()) >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
     fun everyColourFamilyFollowsTheModeSetting() {
         for (choice in studios()) {
             assertTrue(choice.name, choice.palette(true).isDark)

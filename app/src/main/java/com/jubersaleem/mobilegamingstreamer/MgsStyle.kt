@@ -1,6 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 
 /**
  * The scene behind the surfaces. AMBIENT is the shipped look and the default.
@@ -77,12 +79,50 @@ enum class MgsGradient(val label: String) {
     DIAGONAL("Diagonal"), HORIZONTAL("Left to right"), VERTICAL("Top to bottom"),
     REVERSE_HORIZONTAL("Right to left"), REVERSE_VERTICAL("Bottom to top");
 
-    fun brush(colors: List<androidx.compose.ui.graphics.Color>): androidx.compose.ui.graphics.Brush =
+    fun brush(colors: List<Color>): Brush =
         when (this) {
-            HORIZONTAL -> androidx.compose.ui.graphics.Brush.horizontalGradient(colors)
-            VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors)
-            REVERSE_HORIZONTAL -> androidx.compose.ui.graphics.Brush.horizontalGradient(colors.reversed())
-            REVERSE_VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors.reversed())
-            DIAGONAL -> androidx.compose.ui.graphics.Brush.linearGradient(colors)
+            HORIZONTAL -> Brush.horizontalGradient(colors)
+            VERTICAL -> Brush.verticalGradient(colors)
+            REVERSE_HORIZONTAL -> Brush.horizontalGradient(colors.reversed())
+            REVERSE_VERTICAL -> Brush.verticalGradient(colors.reversed())
+            DIAGONAL -> Brush.linearGradient(colors)
         }
+
+    /**
+     * A balanced two-tone gradient: each colour owns about 42% of the length,
+     * with a short, symmetric 16% blend centred on the midpoint. This keeps the
+     * two regions distinct without a hard seam and is shared by page fields,
+     * selected surfaces and primary actions.
+     */
+    fun balancedBrush(first: Color, second: Color): Brush {
+        val stops = balancedColorStops(first, second)
+        return when (this) {
+            HORIZONTAL, REVERSE_HORIZONTAL -> Brush.horizontalGradient(stops)
+            VERTICAL, REVERSE_VERTICAL -> Brush.verticalGradient(stops)
+            DIAGONAL -> Brush.linearGradient(stops)
+        }
+    }
+
+    /** Exposed internally so the exact 50/50 treatment can be regression-tested. */
+    internal fun balancedColorStops(first: Color, second: Color): Array<Pair<Float, Color>> =
+        if (this == REVERSE_HORIZONTAL || this == REVERSE_VERTICAL) {
+            arrayOf(
+                0f to second,
+                BALANCED_START to second,
+                BALANCED_END to first,
+                1f to first
+            )
+        } else {
+            arrayOf(
+                0f to first,
+                BALANCED_START to first,
+                BALANCED_END to second,
+                1f to second
+            )
+        }
+
+    companion object {
+        const val BALANCED_START = 0.42f
+        const val BALANCED_END = 0.58f
+    }
 }

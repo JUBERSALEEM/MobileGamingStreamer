@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -11,15 +13,35 @@ import kotlin.math.max
 /** One deterministic field for the page and Glass sampler. Every wallpaper choice
  * now changes geometry/colour, rather than just enlarging a barely visible spot.
  */
-internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: MgsStyleSettings) {
+@Composable
+internal fun rememberStudioBackdropBrush(palette: MgsPalette, style: MgsStyleSettings): Brush =
+    remember(palette, style.gradient) { studioBackdropBrush(palette, style.gradient) }
+
+/** Shared root gradient; the dark endpoint stays below card luminance and the
+ * light endpoint remains a soft tint of the selected palette, never a scrim. */
+internal fun studioBackdropBrush(palette: MgsPalette, gradient: MgsGradient): Brush {
+    val end = if (palette.isDark) {
+        mixColor(palette.background, palette.surface, .56f)
+    } else {
+        mixColor(palette.background, palette.backgroundDeep, .72f)
+    }
+    return gradient.balancedBrush(palette.background, end)
+}
+
+internal fun DrawScope.drawStudioBackdrop(
+    p: MgsPalette,
+    extent: Size,
+    style: MgsStyleSettings,
+    backdropBrush: Brush? = null
+) {
     val neu = p.material == MgsMaterial.NEUMORPHISM
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-    // Wallpaper base derives from the palette so switching colour families visibly changes
-    // the wallpaper instead of a fixed blue-grey washing every palette out. Dark roots are
-    // true black; the tinted surface carries the hue into the wallpaper.
-    val base = if (p.isDark) p.surface else p.background
+    // The page root is deliberately distinct from cards. The cached two-tone
+    // field follows the current light/dark palette and never samples game pixels.
+    val base = p.background
+    val pageBrush = backdropBrush ?: studioBackdropBrush(p, style.gradient)
     if (style.wallpaper == MgsWallpaper.CONTOUR_SILK || style.wallpaper == MgsWallpaper.PRISM_BLOOM) {
-        drawRect(Brush.verticalGradient(listOf(base, if (p.isDark) Color(0xFF242037) else Color(0xFFF4EDE4))), size = extent)
+        drawRect(pageBrush, size = extent)
         val prism = style.wallpaper == MgsWallpaper.PRISM_BLOOM
         if (prism) {
             listOf(Color(0xFF22B8C9), Color(0xFFF2A45C), Color(0xFF9F80ED)).forEachIndexed { i, colour ->
@@ -41,14 +63,15 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
         return
     }
     if (style.wallpaper == MgsWallpaper.SOFT_MATTE || style.wallpaper == MgsWallpaper.TACTICAL_GRID) {
-        if (neu) drawRect(Brush.verticalGradient(listOf(p.background, p.backgroundDeep)), size = extent)
-        else drawRect(base, size = extent)
+        // These two choices intentionally stay matte; the palette root still
+        // sits below the raised cards in both modes.
+        drawRect(base, size = extent)
         return // Grid is drawn once by drawMgsRootBackground, including inside Glass.
     }
     if (glass) {
         // Rich colour exists behind the panes, not painted over each pane.
         // Shared curves give the frosted sample and curved edge something to refract.
-        drawRect(style.gradient.brush(listOf(base, p.backgroundDeep)), size = extent)
+        drawRect(pageBrush, size = extent)
         val aurora = style.wallpaper == MgsWallpaper.AURORA
         val pools = listOf(Offset(.08f, .12f), Offset(.92f, .48f), Offset(.24f, .94f))
         val colours = listOf(Color(0xFFD96CEB), Color(0xFF20CBE1), Color(0xFF8272EF))
@@ -70,8 +93,7 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = extent.width * .42f))
         return
     }
-    drawRect(style.gradient.brush(listOf(base,
-        mixColor(base, p.backgroundDeep, if (glass) .65f else .28f))), size = extent)
+    drawRect(pageBrush, size = extent)
     val aurora = style.wallpaper == MgsWallpaper.AURORA
     val referenceGlass = glass && !p.isDark && style.wallpaper == MgsWallpaper.AMBIENT
     val positions = if (referenceGlass) listOf(Offset(.06f, .40f), Offset(.96f, .36f), Offset(.22f, .88f))

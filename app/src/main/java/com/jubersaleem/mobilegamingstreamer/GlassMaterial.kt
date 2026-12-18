@@ -50,6 +50,7 @@ internal fun Modifier.glassMaterial(
 ): Modifier {
     val isDark = palette.isDark
     val style = LocalMgsStyle.current
+    val backdropBrush = rememberStudioBackdropBrush(palette, style)
     val frostDp = style.frostBlurDp
     val windowSize = LocalWindowInfo.current.containerSize
     // Window position of this surface, read at draw time so a scroll or move redraws the blur.
@@ -84,9 +85,10 @@ internal fun Modifier.glassMaterial(
             val plateBrush = Brush.verticalGradient(listOf(
                 palette.highlight.copy(alpha = optics.plateAlpha),
                 palette.highlight.copy(alpha = optics.plateAlpha * .22f)))
-            val actionBrush = Brush.verticalGradient(listOf(
+            val actionBrush = style.gradient.balancedBrush(
                 palette.primary.copy(alpha = optics.fillAlpha),
-                palette.primaryDeep.copy(alpha = optics.fillAlpha)))
+                palette.safePrimaryGradientEnd().copy(alpha = optics.fillAlpha)
+            )
             val softDrop = (4 downTo 1).map { step ->
                 Color.Black.copy(alpha = if (isDark) .018f else .005f) to
                     Stroke(width = (step * 2.4f).dp.toPx())
@@ -142,7 +144,7 @@ internal fun Modifier.glassMaterial(
                     blurLayer.renderEffect = blur
                     blurLayer.record(this, layoutDirection, IntSize(w.toInt(), h.toInt())) {
                         translate(left = -pos.x, top = -pos.y) {
-                            drawMgsRootBackground(palette, canvasSize, style)
+                            drawMgsRootBackground(palette, canvasSize, style, backdropBrush)
                         }
                     }
                     clipPath(path) {
@@ -184,18 +186,18 @@ internal fun Modifier.glassMaterial(
 }
 
 /**
- * Root background for the active material.
- *
- * Clay and Glass use the vertical wash of the clay theme. Neumorphism is one flat
- * tone, so the shadows define every surface. Glass adds the ambient spots that
- * glass surfaces blur, drawn in the same window coordinates as the blur sample.
+ * Root background for the active material. A cached, direction-aware two-tone
+ * gradient separates the page from its cards; the two explicitly matte wallpapers
+ * remain flat. Glass adds the ambient spots that its surfaces blur, drawn in the
+ * same window coordinates as the blur sample.
  */
 fun DrawScope.drawMgsRootBackground(
     palette: MgsPalette,
     canvasSize: Size = size,
-    style: MgsStyleSettings = MgsStyleSettings()
+    style: MgsStyleSettings = MgsStyleSettings(),
+    backdropBrush: Brush? = null
 ) {
-    drawStudioBackdrop(palette, canvasSize, style)
+    drawStudioBackdrop(palette, canvasSize, style, backdropBrush)
 
     if (style.wallpaper.grid) drawWallpaperGrid(palette, canvasSize)
 }

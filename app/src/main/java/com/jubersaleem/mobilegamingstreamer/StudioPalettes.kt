@@ -235,3 +235,13 @@ internal fun readableInk(c: Color, text: Color, backs: List<Color>): Color {
     }
     return text
 }
+
+/** Deep action stop, clamped toward the primary until the actual button ink
+ * stays WCAG AA across both plateaus of the balanced gradient. */
+internal fun MgsPalette.safePrimaryGradientEnd(): Color {
+    for (step in 100 downTo 0) {
+        val candidate = mixColor(primary, primaryDeep, step / 100f)
+        if (contrastRatio(onPrimary, candidate) >= INK_MIN_RATIO) return candidate
+    }
+    return primary
+}

@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.dp
  * surface into its well and gives glass an accent rim. [focused] draws the
  * keyboard-visible focus ring for every style.
  *
- * Clay ignores [pressed] and [selected] so the shipped look is unchanged. Clay
- * components keep their own press handling.
+ * Clay components keep their own press handling; selected neutral surfaces add a
+ * restrained accent wash and edge so the selected state is as clear as Glass and Neu.
  */
 data class MgsSurfaceState(
     val pressed: Float = 0f,

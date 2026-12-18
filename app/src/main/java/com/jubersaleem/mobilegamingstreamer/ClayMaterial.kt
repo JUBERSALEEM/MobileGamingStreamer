@@ -27,17 +27,29 @@ fun Modifier.clayMaterial(
     lift: Boolean = false,
     drop: Boolean = true,
     rim: Boolean = true,
-    state: MgsSurfaceState = MgsSurfaceState.REST
+    state: MgsSurfaceState = MgsSurfaceState.REST,
+    neutralFill: Boolean? = null
 ): Modifier {
     val style = LocalMgsStyle.current
-    // Pigment affects neutral plates only. Keep semantic buttons/status colours and
-    // their contrast pairs intact, and leave dark-mode legibility unchanged.
-    val neutral = fill == palette.surface || fill == palette.elevated || fill == palette.inset ||
-        fill == palette.surfaceDeep
-    val plateFill = if (neutral && !palette.isDark)
-        mixColor(fill, palette.primarySoft, style.plateRichness * .48f) else fill
+    // Keep neutral cards luminous and coordinated in light mode while preserving
+    // semantic action/status pigments. Selection adds a stronger theme tint; dark
+    // surfaces use a restrained palette tint instead of being washed toward white.
+    val neutral = neutralFill ?: (fill == palette.surface || fill == palette.elevated || fill == palette.inset ||
+        fill == palette.surfaceDeep)
+    val plateFill = when {
+        neutral && !palette.isDark -> {
+            val pigment = style.plateRichness * if (state.selected) .66f else .34f
+            val toned = mixColor(fill, palette.primarySoft, pigment)
+            if (rank == ClayRank.Card && relief == ClayRelief.Convex) mixColor(toned, Color.White, .06f) else toned
+        }
+        neutral && palette.isDark && state.selected && palette.material == MgsMaterial.CLAY ->
+            mixColor(fill, palette.primarySoft, .34f)
+        else -> fill
+    }
     val surface = when (palette.material) {
-        MgsMaterial.CLAY -> clayStudioMaterial(palette, shape, plateFill, relief, rank, state, drop, lift, style.gradient)
+        MgsMaterial.CLAY -> clayStudioMaterial(
+            palette, shape, plateFill, relief, rank, state, drop, lift, style.gradient, neutral
+        )
         MgsMaterial.GLASS -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)
         MgsMaterial.HYBRID -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)
         MgsMaterial.NEUMORPHISM -> neumorphicMaterial(

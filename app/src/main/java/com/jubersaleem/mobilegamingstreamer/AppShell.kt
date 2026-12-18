@@ -379,6 +379,7 @@ fun StudioShell(
     val sceneHostContext = androidx.compose.ui.platform.LocalContext.current
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
+    val backdropBrush = rememberStudioBackdropBrush(palette, style)
     // UI scroll positions only: never retain an outgoing page or a capture owner.
     val routeScrolls = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
     val routeScroll = remember(state.page) {
@@ -555,7 +556,7 @@ fun StudioShell(
                 enabled = state.page in referenceMainTabs &&
                     state.sceneRoute !is SceneStudioRoute.Editor && !state.startupGuideVisible,
                 onSelect = actions.onPageChange)
-            .drawBehind { drawMgsRootBackground(palette, size, style) }
+            .drawBehind { drawMgsRootBackground(palette, size, style, backdropBrush) }
     ) {
         val liquidGlass = palette.material == MgsMaterial.GLASS || palette.material == MgsMaterial.HYBRID
         val pageGutter = if (liquidGlass) 16.dp else 18.compactSpace
