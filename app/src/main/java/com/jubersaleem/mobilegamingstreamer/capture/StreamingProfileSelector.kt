@@ -580,7 +580,7 @@ object StreamingProfileSelector {
                 val prior = orig.selected
                 if (prior == null || prior.fps != 60) return@map orig
                 val stepped = selectOne(req.destinationId, req.label, req.profile, mode, evidence,
-                    perDestConditions, automaticLimits = AutomaticSelectionLimits(
+                    perDestConditions, runtime, sustained, AutomaticSelectionLimits(
                         maxQuality = prior.quality, maxFps = 30))
                 if (stepped.selected == null) orig
                 else orig.copy(

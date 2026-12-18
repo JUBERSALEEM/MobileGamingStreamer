@@ -16,10 +16,25 @@ def build(root: Path):
     tests += [tb / 'PreviewPublicationPolicyTest.kt']
     main += [tb / 'LegacyAudioStudioReference.kt']
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
-    main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderConfig.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/BitratePolicy.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderGroupPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingProfileSelector.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceCapabilityQualification.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderHealthMonitor.kt']
-    tests += [tb / 'DeviceCapabilityQualificationTest.kt', tb / 'EncoderHealthMonitorTest.kt']
-    main += [base / 'DestinationDeliveryIsolation.kt']
-    tests += [tb / 'DestinationDeliveryIsolationTest.kt', tb / 'Phase08IsolationTest.kt']
+    main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderConfig.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/BitratePolicy.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderGroupPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingProfileSelector.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceCapabilityQualification.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderHealthMonitor.kt', base / 'EncoderInitResultLedger.kt']
+    tests += [tb / 'DeviceCapabilityQualificationTest.kt', tb / 'EncoderHealthMonitorTest.kt', tb / 'EncoderInitResultLedgerTest.kt']
+    main += [base / 'DestinationDeliveryIsolation.kt', base / 'MediaExecutionConfig.kt',
+             base / 'OutputStatusCodec.kt', base / 'StreamSessionDiagnostics.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamDestination.kt',
+             base / 'StreamConnectionPolicy.kt', base / 'DestinationRouting.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomDestinations.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/RtmpProviderIdentity.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/MultiOutputCompatibility.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/LiveOutputPlan.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/LiveOutputPlanCodec.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationPlanCodec.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StartupOutputPipeline.kt']
+    tests += [tb / 'DestinationDeliveryIsolationTest.kt', tb / 'Phase08IsolationTest.kt',
+              tb / 'OutputStatusCodecTest.kt',
+              root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/RtmpProviderIdentityTest.kt',
+              root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationPlanBoundsTest.kt',
+              root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomRtmpWiringStructureTest.kt']
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ActiveWorkloadSummary.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/AdmissionDecision.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionAdmission.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/WorkloadSummaryBuilder.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionStartGate.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/JoinReservationRegistry.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/WorkloadAggregate.kt']
     tests += [tb / 'ActiveWorkloadSummaryTest.kt', tb / 'AdmissionDecisionTest.kt', tb / 'SessionAdmissionTest.kt', tb / 'WorkloadSummaryBuilderTest.kt', tb / 'SessionStartGateTest.kt', tb / 'ProductionStartupConcurrencyTest.kt', tb / 'ProductionIntegrationTest.kt', tb / 'JoinReservationRegistryTest.kt', tb / 'WorkloadAggregateTest.kt']
     main += [base / 'AsiCoordinator.kt', base / 'AdaptiveWorkloadLearning.kt', base / 'LocalWorkloadQualification.kt', base / 'WorkloadAssessment.kt', base / 'FpsOutputEffect.kt', base / 'BitrateOutputEffect.kt', base / 'RuntimeWorkloadEvidence.kt', base / 'VideoTimestampEvidence.kt', base / 'SharedNetworkHealth.kt', base / 'PerOutputThermalPolicy.kt', base / 'SustainableAbrPolicy.kt', base / 'StreamHealthMonitor.kt', base / 'StreamHealthState.kt', base / 'ThermalWorkloadPolicy.kt', base / 'AudioProtectionPolicy.kt', base / 'PreviewCpuPressure.kt', base / 'StartupProfileFence.kt']

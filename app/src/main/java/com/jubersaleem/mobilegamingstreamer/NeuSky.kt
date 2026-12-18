@@ -207,27 +207,6 @@ fun NeuPillToggle(
     }
 }
 
-/** Circular raised platform badge with the colored monogram. */
-@Composable
-fun NeuPlatformMark(badge: String, tint: Color, modifier: Modifier = Modifier) {
-    val shape = CircleShape
-    Box(
-        modifier
-            .size(46.dp)
-            .neuRaised(shape, blur = 7.dp, distance = 3.dp)
-            .clip(shape)
-            .background(SettingsThemeTokens.sheetBrush, shape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = badge,
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
-}
-
 /** Small uppercase state label (SIGN IN / ON / OFF / SOON). */
 @Composable
 fun NeuStateLabel(text: String, color: Color) {

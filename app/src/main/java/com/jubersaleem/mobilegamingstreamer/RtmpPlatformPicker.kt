@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 
 /** Configuration shortcuts only: never creates an account or invents a stream key. */
 @Composable
@@ -22,7 +23,13 @@ internal fun RtmpPlatformPicker(onPick: (NeuSettingsPresenter.RtmpPreset) -> Uni
             ClayButton(
                 label = preset.label,
                 onClick = { onPick(preset) },
-                style = ClayButtonStyle.Raised
+                style = ClayButtonStyle.Raised,
+                leadingContent = {
+                    ProviderMark(
+                        RtmpProviderResolver.forPreset(preset.id, preset.serverUrl),
+                        size = 20.dp
+                    )
+                }
             )
         }
     }

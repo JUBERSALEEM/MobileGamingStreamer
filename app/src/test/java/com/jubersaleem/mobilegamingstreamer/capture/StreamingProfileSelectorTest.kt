@@ -921,6 +921,44 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun smartAutoCarriesRuntimeAndSustainedEvidenceIntoTheMultiEncoderThirtyFpsReselect() {
+        val evidence = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = SizeRateQuery { w, h, f -> w * h <= px1080 && f <= 60 }
+                )
+            )
+        )
+        val runtime = mapOf(
+            "1920x1080@60" to RuntimeFrameEvidence("1920x1080@60", 5_000L, 300L),
+            "1080x1920@60" to RuntimeFrameEvidence("1080x1920@60", 5_000L, 300L)
+        )
+        val sustained = mapOf(
+            "1280x720@30" to DeviceCapabilityQualification.SUSTAINED_WINDOW_MS,
+            "720x1280@30" to DeviceCapabilityQualification.SUSTAINED_WINDOW_MS
+        )
+        val requests = listOf(
+            StreamRequest("a", "Landscape", DestinationProfile(quality = "1080p", fps = 60)),
+            StreamRequest("b", "Portrait", DestinationProfile(
+                quality = "1080p", fps = 60, orientation = OutputOrientation.PORTRAIT))
+        )
+
+        val report = StreamingProfileSelector.selectAll(
+            requests, StreamingMode.AUTO, evidence, runtime = runtime, sustained = sustained
+        )
+
+        assertTrue(report.startable)
+        assertEquals(listOf("720p" to 30, "720p" to 30), report.selections.map {
+            it.selected!!.quality to it.selected.fps
+        })
+        assertTrue(report.selections.all { it.reason.contains("aggregate pixel-rate heuristic") })
+    }
+
+    @Test
     fun moderateThermalOrBatterySignalAloneDoesNotCapMultipleSupportedGroups() {
         val profiles = listOf(
             StreamRequest("a", "Landscape", profile("1080p", 60)),

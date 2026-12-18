@@ -75,6 +75,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionCodec
@@ -536,7 +537,10 @@ class MainActivity : ComponentActivity() {
             telemetryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_AUDIO, 0L)
             telemetrySurfaceHint = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_SURFACE_HINT, false)
             // N4/N6 dashboard truth (every publish carries them).
-            outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            outputsLine = com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_CODEC),
+                intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            )
             primaryState = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_PRIMARY_STATE) ?: primaryState
             secondaryState = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_STATE) ?: secondaryState
             secondaryBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_BITRATE, 0L)
@@ -662,7 +666,12 @@ class MainActivity : ComponentActivity() {
         telemetryDroppedAudio = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L) else 0L
         telemetrySurfaceHint = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_SURFACE_HINT, false)
         // N4/N6: last-known dashboard truth while the UI recreates.
-        outputsLine = if (broadcastActive) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
+        outputsLine = if (broadcastActive) {
+            com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_CODEC, null),
+                prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
+            )
+        } else ""
         primaryState = prefs.getString(RtmpBroadcastService.KEY_PRIMARY_STATE, "IDLE") ?: "IDLE"
         secondaryState = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_STATE, "IDLE") ?: "IDLE"
         // P0: activity-side Direct phase truth survives process
@@ -1021,17 +1030,6 @@ class MainActivity : ComponentActivity() {
             }
             val outputs = planOutputs(selection)
             val direct = if (selection.youtube) provisioned else null
-            val primaryOutput = outputs.firstOrNull()
-            val primaryUrl = when {
-                direct != null && primaryOutput?.isYouTube == true -> direct.rtmpUrl
-                primaryOutput != null -> customOutputUrl(primaryOutput).orEmpty()
-                else -> ""
-            }
-            val secondOutput = outputs.getOrNull(1)?.takeIf { !it.isYouTube }
-            val secondUrl = secondOutput?.let { customOutputUrl(it) }
-            val extraPairs = outputs.drop(2).filter { !it.isYouTube }.mapNotNull { output ->
-                customOutputUrl(output)?.let { it to output.label }
-            }
             // Part B: each destination's OWN profile decides the output,
             // and the plan refuses a combination this engine genuinely
             // cannot honour (one shared encoder). The plan's profile —
@@ -1108,6 +1106,14 @@ class MainActivity : ComponentActivity() {
             // destination's values for display and are never used to encode.
             val scalarProfile = plan?.encoderProfile ?: routed.bound.first().profile
             val v2Plan = liveRouting.decoded
+            // The bounded plan is the sole endpoint resolution. Deriving the
+            // compatibility scalars from its ordered rows guarantees that the
+            // service's primary/secondary/extra handoff is byte-for-byte aligned.
+            val planEntries = v2Plan.entries
+            val primaryUrl = planEntries.firstOrNull()?.url.orEmpty().trim()
+            val secondEntry = planEntries.getOrNull(1)
+            val secondUrl = secondEntry?.url?.trim()
+            val extraPairs = planEntries.drop(2).map { it.url.trim() to it.label }
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttemptId)
@@ -1226,9 +1232,9 @@ class MainActivity : ComponentActivity() {
                 // extra outputs, governor switch, provisioned ids
                 // (broadcast id doubles as the stats video id when no
                 // explicit one exists).
-                if (secondOutput != null && secondUrl != null) {
+                if (secondEntry != null && secondUrl != null) {
                     putExtra(RtmpBroadcastService.EXTRA_SECONDARY_STREAM_URL, secondUrl)
-                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_LABEL, secondOutput.label)
+                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_LABEL, secondEntry.label)
                 }
                 if (extraPairs.isNotEmpty()) {
                     putStringArrayListExtra(
@@ -1242,7 +1248,8 @@ class MainActivity : ComponentActivity() {
                 }
                 putExtra(
                     RtmpBroadcastService.EXTRA_PRIMARY_LABEL,
-                    primaryOutput?.label ?: if (direct != null) "YouTube" else "Manual RTMP"
+                    planEntries.firstOrNull()?.label?.ifBlank { it.destinationId }
+                        ?: if (direct != null) "YouTube" else "Manual RTMP"
                 )
                 putExtra(RtmpBroadcastService.EXTRA_ABR_ENABLED, abrEnabled)
                 if (direct != null) {
@@ -2803,7 +2810,7 @@ class MainActivity : ComponentActivity() {
                 output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
                     YouTubeDualVerticalSettings.publishUrl(this).orEmpty()
                 else -> customOutputUrl(output).orEmpty()
-            }
+            }.trim()
             DestinationRouting.Requested(
                 destinationId = id,
                 label = output.label,
@@ -2811,8 +2818,18 @@ class MainActivity : ComponentActivity() {
                 endpointConfigured = url.isNotBlank()
             ) to url
         }
-        // Preflight over the complete endpoints, before routing. A blank URL is
-        // left to the routing check, which names the missing destination.
+        // Reject malformed nonblank endpoints before capability routing or the
+        // service launch. A blank URL is left to the routing check, which names
+        // the missing destination.
+        requestedRaw.firstOrNull { (_, url) ->
+            url.isNotBlank() && (url.length > DestinationPlanCodec.MAX_ENDPOINT_CHARS ||
+                !StreamUrlValidator.isValidRtmpServerUrl(url))
+        }?.let { (request, _) ->
+            return LiveRouting(
+                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidEndpoint(request.label)),
+                DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+            )
+        }
         val planned = outputs.zip(requestedRaw).map { (output, entry) ->
             PlannedEndpoint(output.label, plannedRole(output), entry.second)
         }
@@ -2845,11 +2862,17 @@ class MainActivity : ComponentActivity() {
         val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
             report, requestedRaw.map { it.first }, startupCapabilityProbe)
         if (!routed.isStartable) return LiveRouting(routed, empty)
-        val v2Plan = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.handoff(
-            routed,
-            urlsById = requestedRaw.associate { (req, url) -> req.destinationId to url },
-            labelsById = requestedRaw.map { it.first }.associate { it.destinationId to it.label }
-        )
+        val v2Plan = try {
+            com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.handoff(
+                routed,
+                urlsById = requestedRaw.associate { (req, url) -> req.destinationId to url },
+                labelsById = requestedRaw.map { it.first }.associate { it.destinationId to it.label }
+            )
+        } catch (_: IllegalArgumentException) {
+            return LiveRouting(
+                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidPlan), empty
+            )
+        }
         return LiveRouting(
             routed,
             v2Plan,
@@ -3336,7 +3359,7 @@ class MainActivity : ComponentActivity() {
                 OutputLayoutDestination(
                     id = CustomDestinationPolicy.YOUTUBE_ID,
                     name = "YouTube",
-                    mark = RtmpProviderResolver.forDestination(CustomDestinationPolicy.YOUTUBE_ID, null).badge,
+                    providerIdentity = RtmpProviderResolver.forDestination(CustomDestinationPolicy.YOUTUBE_ID, null),
                     detail = if (linked) "Connected" else "Not connected — connect in Accounts",
                     chip = when {
                         !linked -> "OFF"
@@ -3367,7 +3390,7 @@ class MainActivity : ComponentActivity() {
                 OutputLayoutDestination(
                     id = custom.id,
                     name = custom.displayName(),
-                    mark = RtmpProviderResolver.forDestination(custom.id, custom.serverUrl).badge,
+                    providerIdentity = RtmpProviderResolver.forDestination(custom.id, custom.serverUrl),
                     detail = when {
                         !validUrl -> "Invalid server URL"
                         !hasKey -> "Stream key missing"
@@ -3645,11 +3668,11 @@ class MainActivity : ComponentActivity() {
         // its stored server + vault slot.
         if (output.id == CustomDestinationPolicy.LEGACY_ID) {
             if (key.isBlank()) return null
-            return server.trimEnd('/') + "/" + key.trim()
+            return server.trim().trimEnd('/') + "/" + key.trim()
         }
         val key = readCustomKey(output.id)?.trim().orEmpty()
         if (key.isEmpty()) return null
-        return output.serverUrl.trimEnd('/') + "/" + key
+        return output.serverUrl.trim().trimEnd('/') + "/" + key
     }
 
     /** Explicit destination save: validated server to prefs, key per the remember toggle. */

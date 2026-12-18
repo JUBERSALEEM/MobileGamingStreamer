@@ -35,6 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import com.jubersaleem.mobilegamingstreamer.product.MgsPillToggle
 
 /**
@@ -204,7 +205,7 @@ fun StreamControlCentrePage(
                         relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
                         .padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
                         verticalAlignment = Alignment.CenterVertically) {
-                        NeuPlatformMark(dest.mark, p.primaryInk)
+                        ProviderMark(dest.providerIdentity, size = 46.dp)
                         DestinationRow(dest,
                             onToggle = { on -> onToggleDestination(dest.id, on) },
                             onOpen = {
@@ -408,8 +409,8 @@ internal fun RtmpDestinationDialog(
 data class OutputLayoutDestination(
     val id: String,
     val name: String,
-    /** Stable host-derived badge (`RT` for unrecognized custom RTMP endpoints). */
-    val mark: String,
+    /** Host-derived platform logo; editable destination names never choose the identity. */
+    val providerIdentity: RtmpProviderIdentity,
     val detail: String,
     val chip: String,
     val chipTone: ClayTone,

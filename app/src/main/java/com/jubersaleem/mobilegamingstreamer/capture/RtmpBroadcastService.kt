@@ -58,6 +58,8 @@ import com.jubersaleem.mobilegamingstreamer.capture.FpsStepDownCandidateDerivati
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
@@ -149,6 +151,8 @@ class RtmpBroadcastService : Service() {
     private var broadcastCaptureTicket: Long? = null
     private var primaryLabel = "Stream"
     private var secondaryLabel = "Stream 2"
+    private var primaryProviderIdentity = RtmpProviderIdentity.GENERIC_RTMP
+    private var secondaryProviderIdentity = RtmpProviderIdentity.GENERIC_RTMP
     private var primaryConfirmed = false
     private var secondaryConfirmed = false
     private var primaryFailed = false
@@ -1423,9 +1427,16 @@ class RtmpBroadcastService : Service() {
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                sharedOutputStatus(it.status(), it.index + 2)
+                sharedOutputStatus(
+                    it.status().copy(providerIdentity = RtmpProviderResolver.fromServerUrl(it.url)),
+                    it.index + 2
+                )
             } catch (_: Exception) {
-                OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
+                OutputAggregate.OutputStatus(
+                    it.label,
+                    OutputAggregate.OutputState.FAILED,
+                    providerIdentity = RtmpProviderResolver.fromServerUrl(it.url)
+                )
             }
         }
     }
@@ -1461,7 +1472,8 @@ class RtmpBroadcastService : Service() {
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
-            detail = detail
+            detail = detail,
+            providerIdentity = primaryProviderIdentity
         ), 0)
     }
 
@@ -1489,7 +1501,8 @@ class RtmpBroadcastService : Service() {
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
-            detail = detail
+            detail = detail,
+            providerIdentity = secondaryProviderIdentity
         ), 1)
     }
 
@@ -2540,6 +2553,9 @@ class RtmpBroadcastService : Service() {
         stopExtraSlots()
         pendingExtraUrls = emptyList()
         pendingExtraLabels = emptyList()
+        primaryProviderIdentity = RtmpProviderIdentity.GENERIC_RTMP
+        secondaryProviderIdentity = RtmpProviderIdentity.GENERIC_RTMP
+        dualProviderIdentities = emptyMap()
         sceneNoFrameFallbackDone = false
         overlayRestoredOnConfirm = false
         recoveryDriver.startSession()
@@ -2621,7 +2637,9 @@ class RtmpBroadcastService : Service() {
         recordStartupCheckpoint("VALIDATING", "Validating capture result and destination endpoints.")
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
-        val streamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
+        val rawStreamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
+        val streamUrl = rawStreamUrl.takeIf { it.length <= DestinationPlanCodec.MAX_ENDPOINT_CHARS }
+            ?.trim().orEmpty()
         if (resultData == null || !StreamUrlValidator.isValidRtmpServerUrl(streamUrl)) {
             publishState(false, BroadcastStatusMessages.INVALID_SETUP, 0L)
             stopSelf()
@@ -2630,27 +2648,56 @@ class RtmpBroadcastService : Service() {
         // N4: a configured-but-invalid secondary refuses the whole
         // start (loudly) — a session must never silently degrade to
         // single-output.
-        val secondaryUrl = intent.getStringExtra(EXTRA_SECONDARY_STREAM_URL).orEmpty()
-        if (secondaryUrl.isNotBlank() && !StreamUrlValidator.isValidRtmpServerUrl(secondaryUrl)) {
+        val rawSecondaryUrl = intent.getStringExtra(EXTRA_SECONDARY_STREAM_URL).orEmpty()
+        val secondaryUrl = rawSecondaryUrl.takeIf { it.length <= DestinationPlanCodec.MAX_ENDPOINT_CHARS }
+            ?.trim().orEmpty()
+        if (rawSecondaryUrl.length > DestinationPlanCodec.MAX_ENDPOINT_CHARS ||
+            (secondaryUrl.isNotBlank() && !StreamUrlValidator.isValidRtmpServerUrl(secondaryUrl))) {
             publishState(false, BroadcastStatusMessages.INVALID_SETUP, 0L)
             stopSelf()
             return
         }
         secondaryStreamUrl = secondaryUrl.ifBlank { null }
+        primaryProviderIdentity = RtmpProviderResolver.fromServerUrl(streamUrl)
+        secondaryProviderIdentity = secondaryStreamUrl?.let(RtmpProviderResolver::fromServerUrl)
+            ?: RtmpProviderIdentity.GENERIC_RTMP
         // Part E: outputs #3+ validate under the same loud rule — a
         // configured-but-invalid URL refuses the whole start (a
         // session must never silently degrade to fewer outputs).
-        pendingExtraUrls = intent.getStringArrayListExtra(EXTRA_EXTRA_STREAM_URLS)?.toList()
-            ?: emptyList()
-        pendingExtraLabels = intent.getStringArrayListExtra(EXTRA_EXTRA_LABELS)?.toList()
-            ?: emptyList()
-        if (pendingExtraUrls.any { !StreamUrlValidator.isValidRtmpServerUrl(it) }) {
+        val suppliedExtraUrls = intent.getStringArrayListExtra(EXTRA_EXTRA_STREAM_URLS) ?: arrayListOf()
+        if (suppliedExtraUrls.size > DestinationPlanCodec.MAX_OUTPUTS - 2 ||
+            suppliedExtraUrls.any { it.length > DestinationPlanCodec.MAX_ENDPOINT_CHARS }) {
             publishState(false, BroadcastStatusMessages.INVALID_SETUP, 0L)
             stopSelf()
             return
         }
-        primaryLabel = intent.getStringExtra(EXTRA_PRIMARY_LABEL)?.ifBlank { null } ?: "Stream"
-        secondaryLabel = intent.getStringExtra(EXTRA_SECONDARY_LABEL)?.ifBlank { null } ?: "Stream 2"
+        pendingExtraUrls = suppliedExtraUrls.map { it.trim() }
+        pendingExtraLabels = intent.getStringArrayListExtra(EXTRA_EXTRA_LABELS)?.take(
+            DestinationPlanCodec.MAX_OUTPUTS - 2
+        )?.map { it.take(DestinationPlanCodec.MAX_LABEL_CHARS).trim() } ?: emptyList()
+        if ((pendingExtraUrls.isNotEmpty() && secondaryStreamUrl.isNullOrBlank()) ||
+            pendingExtraUrls.any { !StreamUrlValidator.isValidRtmpServerUrl(it) }) {
+            publishState(false, BroadcastStatusMessages.INVALID_SETUP, 0L)
+            stopSelf()
+            return
+        }
+        primaryLabel = intent.getStringExtra(EXTRA_PRIMARY_LABEL).orEmpty()
+            .take(DestinationPlanCodec.MAX_LABEL_CHARS).trim().ifBlank { "Stream" }
+        secondaryLabel = intent.getStringExtra(EXTRA_SECONDARY_LABEL).orEmpty()
+            .take(DestinationPlanCodec.MAX_LABEL_CHARS).trim().ifBlank { "Stream 2" }
+        // Validate the reviewed plan against every scalar endpoint before binding
+        // chat, provisioning media, or allocating capture/encoder resources.
+        val v2Raw = intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
+        val dualPlan = DestinationPlanCodec.decode(v2Raw)
+        if (v2Raw != null && (dualPlan == null || !dualPlan.completeConfiguration)) {
+            refuseDualStart("the destination plan is incomplete or could not be read; review the outputs again")
+            return
+        }
+        if (dualPlan != null && !DestinationPlanCodec.matchesScalarEndpoints(
+                dualPlan, streamUrl, secondaryStreamUrl, pendingExtraUrls)) {
+            refuseDualStart("destination plan endpoints do not match the ordered output handoff; review the outputs again")
+            return
+        }
         abrEnabled = !manualWorkload && intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
         ThermalWorkloadMonitor.publishAutoBitrate(abrEnabled)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
@@ -2882,12 +2929,6 @@ class RtmpBroadcastService : Service() {
             // when the caller supplied one. The scalars stay as the
             // documented fallback, so nothing that runs today changes
             // when no plan is sent (capture test, adb launches).
-            val v2Raw = intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
-            val dualPlan = DestinationPlanCodec.decode(v2Raw)
-            if (v2Raw != null && (dualPlan == null || !dualPlan.completeConfiguration)) {
-                refuseDualStart("the destination plan is incomplete or could not be read; review the outputs again")
-                return
-            }
             if (dualPlan != null) {
                 val mode = VisualQualityPolicy.parseMode(intent.getStringExtra(EXTRA_VISUAL_MODE))
                 val rawVisual = intent.getStringExtra(EXTRA_VISUAL_CUSTOM)
@@ -3440,6 +3481,7 @@ class RtmpBroadcastService : Service() {
         if (previousCaptureCallback != null) projection.unregisterCallback(previousCaptureCallback)
 
         dualLabels = inputs.associate { it.id to it.label }
+        dualProviderIdentities = inputs.associate { it.id to RtmpProviderResolver.fromServerUrl(it.url) }
         dualFullyLive = false
         dualOverallLive = false
         dualRecovering.clear()
@@ -3473,6 +3515,7 @@ class RtmpBroadcastService : Service() {
 
     /** Dual label per pipeline id, for every status line that names an output. */
     private var dualLabels: Map<String, String> = emptyMap()
+    private var dualProviderIdentities: Map<String, RtmpProviderIdentity> = emptyMap()
     private val dualMeasuredBitrates = mutableMapOf<String, Long>()
     private val dualVerifiedCanvases = mutableMapOf<String, Pair<Int, Int>>()
 
@@ -3724,6 +3767,7 @@ class RtmpBroadcastService : Service() {
                 state = state,
                 bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
                 reconnects = pipeline.reconnectAttempts,
+                providerIdentity = dualProviderIdentities[pipeline.id] ?: RtmpProviderIdentity.GENERIC_RTMP,
                 detail = pipeline.failure?.describe() ?: dualVerifiedCanvases[pipeline.id]?.let { (w, h) ->
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
@@ -4845,6 +4889,7 @@ class RtmpBroadcastService : Service() {
         pendingDualDetach = null
         pendingDualAudioSource = null
         dualMeasuredBitrates.clear()
+        dualProviderIdentities = emptyMap()
         dualOverallLive = false
         val engine = activeDualEngine ?: return
         activeDualEngine = null
@@ -5286,6 +5331,7 @@ class RtmpBroadcastService : Service() {
             .putString(KEY_WIDGET_METRICS, WidgetMetricsBus.encodeSnapshot(WidgetMetricsBus.current))
             // N4/N6 persisted dashboard truth (last-known while the UI recreates).
             .putString(KEY_OUTPUTS_LINE, aggregate.outputsLine)
+            .putString(KEY_OUTPUTS_CODEC, aggregate.outputsCodec)
             .putString(KEY_PRIMARY_STATE, primary.state.name)
             .putString(KEY_SECONDARY_STATE, secondary.state.name)
             .putLong(KEY_SECONDARY_BITRATE, secondary.bitrateBps)
@@ -5346,6 +5392,7 @@ class RtmpBroadcastService : Service() {
             // triple (requested/effective/measured), governor proof,
             // mic truth, fps, session epoch, and Direct stats.
             putExtra(EXTRA_STATUS_OUTPUTS_LINE, aggregate.outputsLine)
+            putExtra(EXTRA_STATUS_OUTPUTS_CODEC, aggregate.outputsCodec)
             putExtra(EXTRA_STATUS_PRIMARY_STATE, primary.state.name)
             putExtra(EXTRA_STATUS_SECONDARY_STATE, secondary.state.name)
             putExtra(EXTRA_STATUS_SECONDARY_BITRATE, secondary.bitrateBps)
@@ -5773,6 +5820,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_SURFACE_HINT = "status_surface_hint"
         // N4/N6 dashboard extras (measured values; -1 longs = unknown).
         const val EXTRA_STATUS_OUTPUTS_LINE = "status_outputs_line"
+        const val EXTRA_STATUS_OUTPUTS_CODEC = "status_outputs_codec"
         const val EXTRA_STATUS_PRIMARY_STATE = "status_primary_state"
         const val EXTRA_STATUS_SECONDARY_STATE = "status_secondary_state"
         const val EXTRA_STATUS_SECONDARY_BITRATE = "status_secondary_bitrate"
@@ -5826,6 +5874,7 @@ class RtmpBroadcastService : Service() {
         const val KEY_HEARTBEAT = "service_heartbeat"
         // N4/N6 persisted dashboard truth (last-known across UI recreation).
         const val KEY_OUTPUTS_LINE = "outputs_line"
+        const val KEY_OUTPUTS_CODEC = "outputs_codec"
         const val KEY_PRIMARY_STATE = "primary_state"
         const val KEY_SECONDARY_STATE = "secondary_state"
         const val KEY_SECONDARY_BITRATE = "secondary_bitrate"

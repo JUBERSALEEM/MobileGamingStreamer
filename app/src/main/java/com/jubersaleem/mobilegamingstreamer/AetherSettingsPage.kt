@@ -57,12 +57,6 @@ import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 
 private val YT_RED = Color(0xFFFF0033)
-private val TWITCH_PURPLE = Color(0xFF9146FF)
-private val TIKTOK_CYAN = Color(0xFF25F4EE)
-private val KICK_GREEN = Color(0xFF53FC18)
-private val FB_BLUE = Color(0xFF1877F2)
-private val IG_PINK = Color(0xFFF472B6)
-private val CUSTOM_SKY = Color(0xFF0284C7)
 
 /** Dot color for the studio-palette swatches (each palette's accent). */
 private fun paletteDot(palette: StudioPalette): Color = when (palette) {
@@ -75,17 +69,6 @@ private fun paletteDot(palette: StudioPalette): Color = when (palette) {
     StudioPalette.OBSIDIAN -> Color(0xFFF5CAE4)
     StudioPalette.AMBER -> Color(0xFFFFD9A0)
     StudioPalette.IRIS -> Color(0xFFD9C2FF)
-}
-
-/** Platform accent + monogram derived from the endpoint host, not its editable label. */
-private fun platformLook(identity: RtmpProviderIdentity): Pair<Color, String> = when (identity) {
-    RtmpProviderIdentity.YOUTUBE -> YT_RED to identity.badge
-    RtmpProviderIdentity.TWITCH -> TWITCH_PURPLE to identity.badge
-    RtmpProviderIdentity.TIKTOK -> TIKTOK_CYAN to identity.badge
-    RtmpProviderIdentity.KICK -> KICK_GREEN to identity.badge
-    RtmpProviderIdentity.FACEBOOK -> FB_BLUE to identity.badge
-    RtmpProviderIdentity.INSTAGRAM -> IG_PINK to identity.badge
-    RtmpProviderIdentity.GENERIC_RTMP -> CUSTOM_SKY to identity.badge
 }
 
 private sealed interface AetherSheet {
@@ -300,9 +283,7 @@ fun AetherSettingsPage(
                     destinations.forEach { dest ->
                         val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                         val record = customRecords.firstOrNull { it.id == dest.id }
-                        val (badgeTint, badge) = platformLook(
-                            RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)
-                        )
+                        val providerIdentity = RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)
                         val meta = NeuSettingsPresenter.present(
                             isYouTube = isYouTube,
                             linked = dest.selectable,
@@ -316,8 +297,7 @@ fun AetherSettingsPage(
                         AetherDestCard(
                             dest = dest,
                             meta = meta,
-                            badge = badge,
-                            badgeTint = badgeTint,
+                            providerIdentity = providerIdentity,
                             onCardClick = {
                                 when {
                                     isYouTube -> sheet = AetherSheet.YouTube(dest)
@@ -701,8 +681,7 @@ private fun Dot.color(): Color = when (this) {
 private fun AetherDestCard(
     dest: OutputLayoutDestination,
     meta: NeuSettingsPresenter.Meta,
-    badge: String,
-    badgeTint: Color,
+    providerIdentity: RtmpProviderIdentity,
     onCardClick: () -> Unit,
     onToggle: () -> Unit
 ) {
@@ -729,7 +708,7 @@ private fun AetherDestCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            NeuPlatformMark(badge, badgeTint)
+            ProviderMark(providerIdentity, size = 46.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -808,15 +787,8 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
-                val (tint, _) = platformLook(
-                    RtmpProviderResolver.forPreset(preset.id, preset.serverUrl)
-                )
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (preset.available) tint else SettingsThemeTokens.soonDot)
-                )
+                val identity = RtmpProviderResolver.forPreset(preset.id, preset.serverUrl)
+                ProviderMark(identity, size = 22.dp)
                 Text(
                     preset.label,
                     color = if (preset.available) SettingsThemeTokens.ink else SettingsThemeTokens.inkMuted,
@@ -892,7 +864,13 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            NeuPlatformMark("+", SettingsThemeTokens.skyEyebrow)
+            Box(
+                Modifier.size(46.dp).neuRaised(CircleShape, blur = 7.dp, distance = 3.dp)
+                    .clip(CircleShape).background(SettingsThemeTokens.sheetBrush),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = SettingsThemeTokens.skyEyebrow)
+            }
             Column {
                 Text(
                     "Add RTMP Destination",
@@ -976,10 +954,8 @@ private fun EditRtmpSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                val (tint, badge) = platformLook(
-                    RtmpProviderResolver.forDestination(record.id, record.serverUrl)
-                )
-                NeuPlatformMark(badge, tint)
+                val identity = RtmpProviderResolver.forDestination(record.id, record.serverUrl)
+                ProviderMark(identity, size = 46.dp)
                 Column {
                     Text(
                         record.displayName(),
@@ -1078,7 +1054,7 @@ private fun YouTubeSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                NeuPlatformMark("YT", YT_RED)
+                ProviderMark(RtmpProviderIdentity.YOUTUBE, size = 46.dp)
                 Column {
                     Text(
                         "YouTube Live",

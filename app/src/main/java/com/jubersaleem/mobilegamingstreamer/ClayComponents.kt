@@ -104,7 +104,8 @@ fun ClayButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: ClayButtonStyle = ClayButtonStyle.Filled,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
@@ -170,8 +171,9 @@ fun ClayButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
-            if (icon != null) {
-                Icon(
+            when {
+                leadingContent != null -> leadingContent()
+                icon != null -> Icon(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),

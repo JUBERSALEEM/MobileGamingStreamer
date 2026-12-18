@@ -75,6 +75,24 @@ object DestinationRouting {
                 "$label is selected but has no stream URL configured."
         }
 
+        /** A nonblank endpoint failed strict RTMP(S) validation. */
+        data class InvalidEndpoint(val label: String) : Refusal {
+            override fun describe(): String =
+                "$label has an invalid RTMP endpoint. Review its server URL and stream key."
+        }
+
+        /** A repeated id would make a complete plan ambiguous. */
+        data object DuplicateDestination : Refusal {
+            override fun describe(): String =
+                "A destination was selected more than once. Review the output list and try again."
+        }
+
+        /** The bounded service handoff could not be represented safely. */
+        data object InvalidPlan : Refusal {
+            override fun describe(): String =
+                "The selected outputs exceed a handoff safety limit or contain invalid fields. Review the destinations and try again."
+        }
+
         /** A profile the encoder gate would reject. */
         data class InvalidProfile(val label: String, val reason: String) : Refusal {
             override fun describe(): String = "$label: $reason"
@@ -172,6 +190,9 @@ object DestinationRouting {
         if (requested.isEmpty()) {
             return Routed(emptyList(), Refusal.NoDestinations)
         }
+        if (requested.map { it.destinationId }.distinct().size != requested.size) {
+            return Routed(emptyList(), Refusal.DuplicateDestination)
+        }
 
         // A selected destination without an endpoint is a hard refusal: a
         // session must never start having silently dropped an output the
@@ -237,10 +258,22 @@ object DestinationRouting {
             }
         }
 
-        val bound = groups.flatMap { group -> group.map {
-            Bound(it.destinationId, it.label, it.profile, Route.INDEPENDENT_PIPELINE,
-                if (group.size > 1) group.first().destinationId else null)
-        } }
+        val groupById = groups.flatMap { group ->
+            group.map { member -> member.destinationId to group }
+        }.toMap()
+        // Preserve the caller's publish order. The plan's endpoint rows must
+        // line up with the service's primary/secondary/extra scalar handoff,
+        // even when equal profiles are non-adjacent in the selected list.
+        val bound = requested.map { item ->
+            val group = checkNotNull(groupById[item.destinationId])
+            Bound(
+                item.destinationId,
+                item.label,
+                item.profile,
+                Route.INDEPENDENT_PIPELINE,
+                if (group.size > 1) group.first().destinationId else null
+            )
+        }
         return Routed(bound, null)
     }
 

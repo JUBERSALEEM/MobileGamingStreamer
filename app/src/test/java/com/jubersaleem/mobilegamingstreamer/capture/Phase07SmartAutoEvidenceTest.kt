@@ -72,12 +72,14 @@ class Phase07SmartAutoEvidenceTest {
     fun firstStartupWithoutHistoryRemainsSelectable_NotForcedLower() {
         val evidence = device(supporting())
         val s = select(profile("1080p", 60), evidence)
-        // The requested rung remains eligible: no forced permanent downgrade.
-        assertEquals("1080p", s.selected?.quality)
+        // AUTO may use the full ladder above the saved preference, but no
+        // missing history is promoted to runtime evidence.
+        assertEquals("1440p", s.selected?.quality)
         assertEquals(60, s.selected?.fps)
         assertEquals(CapabilityState.SUPPORTED, s.state)
-        assertTrue(s.reason.contains("advertises 1080p60"))
-        assertFalse("must not claim runtime-proven: " + s.reason, s.reason.contains("runtime-proven"))
+        assertTrue(s.reason.contains("full profile ladder"))
+        assertTrue(s.reason.contains("advertised"))
+        assertTrue("must state the lack of runtime proof: " + s.reason, s.reason.contains("not runtime-proven"))
     }
 
     // ---- 2. Advertised-only candidate selection ----
@@ -86,11 +88,12 @@ class Phase07SmartAutoEvidenceTest {
     fun advertisedOnlyCandidateSelectedWithoutClaimingRuntimeProven() {
         val evidence = device(supporting())
         val s = select(profile("1080p", 30), evidence)
-        assertEquals("1080p", s.selected?.quality)
-        assertEquals(30, s.selected?.fps)
+        assertEquals("1440p", s.selected?.quality)
+        assertEquals(60, s.selected?.fps)
         assertEquals(CapabilityState.SUPPORTED, s.state)
-        assertTrue(s.reason.contains("advertises 1080p30"))
-        assertFalse("must not claim runtime-proven: " + s.reason, s.reason.contains("runtime-proven"))
+        assertTrue(s.reason.contains("full profile ladder"))
+        assertTrue(s.reason.contains("advertised"))
+        assertTrue("must state the lack of runtime proof: " + s.reason, s.reason.contains("not runtime-proven"))
     }
 
     // ---- 3. Successful encoder initialization ----
@@ -151,11 +154,16 @@ class Phase07SmartAutoEvidenceTest {
             evidence, 1920, 1080, 30, unhealthy(key, 30), quality = "1080p")
         assertEquals(QualificationTier.ADVERTISED, state.tier)
         assertEquals(EvidenceSource.ADVERTISED, state.sustainableSource)
-        // The selector must not prefer this config as runtime-proven.
+        // The selector must not prefer this config as runtime-proven. AUTO
+        // can still select a higher advertised profile because saved settings
+        // are preferences, not caps.
         val s = select(profile("1080p", 30), evidence,
             runtime = mapOf(key to unhealthy(key, 30)))
-        assertEquals("1080p", s.selected?.quality) // still selectable: advertised eligibility
+        assertEquals("1440p", s.selected?.quality)
+        assertEquals(60, s.selected?.fps)
         assertEquals(CapabilityState.SUPPORTED, s.state)
+        assertTrue(s.reason, s.reason.contains("full profile ladder"))
+        assertTrue(s.reason, s.reason.contains("advertised"))
         assertTrue(s.reason, s.reason.contains("not runtime-proven"))
     }
 
@@ -285,7 +293,7 @@ class Phase07SmartAutoEvidenceTest {
         assertEquals(EvidenceSource.UNKNOWN, state.sustainableSource)
         val s = select(profile("1080p", 60), unreadable)
         assertEquals(CapabilityState.UNKNOWN, s.state)
-        assertTrue(s.reason, s.reason.contains("not verified"))
+        assertTrue(s.reason, s.reason.contains("choice is unverified"))
     }
 
     // ---- 14. Explicitly unsupported encoder configuration ----

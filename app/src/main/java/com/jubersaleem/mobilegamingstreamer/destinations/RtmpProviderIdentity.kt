@@ -3,7 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.destinations
 import java.net.URI
 import java.util.Locale
 
-/** Stable, compact monogram used for a destination's platform mark. */
+/** Stable platform identity; the UI uses vector marks and [badge] is legacy compact text. */
 enum class RtmpProviderIdentity(val badge: String) {
     YOUTUBE("YT"),
     TWITCH("TW"),
@@ -46,19 +46,23 @@ object RtmpProviderResolver {
     fun fromServerUrl(serverUrl: String?): RtmpProviderIdentity =
         rtmpHost(serverUrl)?.let(::fromHost) ?: RtmpProviderIdentity.GENERIC_RTMP
 
-    /** Resolve an app destination. Only YouTube Direct has a hostless fixed identity. */
-    fun forDestination(destinationId: String, serverUrl: String?): RtmpProviderIdentity =
-        if (destinationId == CustomDestinationPolicy.YOUTUBE_ID) RtmpProviderIdentity.YOUTUBE
-        else fromServerUrl(serverUrl)
+    /** Resolve an app destination from its endpoint. Only a not-yet-provisioned YouTube Direct row is hostless. */
+    fun forDestination(destinationId: String, serverUrl: String?): RtmpProviderIdentity {
+        val raw = serverUrl?.trim().orEmpty()
+        if (raw.isEmpty() && destinationId == CustomDestinationPolicy.YOUTUBE_ID) {
+            return RtmpProviderIdentity.YOUTUBE
+        }
+        return fromServerUrl(raw)
+    }
 
     /**
-     * Preset chips may represent provider-issued endpoints whose hostname is
-     * intentionally blank until the user supplies it. Prefer a known endpoint
-     * host when present; use the fixed preset identity only while no host exists.
+     * Preset IDs are fixed application identifiers, not editable names. Prefer a
+     * provider host when present and use the trusted preset ID only for a blank
+     * provider-issued host (for example Kick or TikTok before setup).
      */
     fun forPreset(presetId: String, serverUrl: String?): RtmpProviderIdentity {
-        val host = rtmpHost(serverUrl)
-        if (host != null) return fromHost(host)
+        val raw = serverUrl?.trim().orEmpty()
+        if (raw.isNotEmpty()) return fromServerUrl(raw)
         return presetIdentities[presetId.trim().lowercase(Locale.ROOT)]
             ?: RtmpProviderIdentity.GENERIC_RTMP
     }
@@ -77,7 +81,7 @@ object RtmpProviderResolver {
         }
         val scheme = uri.scheme
         if (scheme == null || !(scheme.equals("rtmp", ignoreCase = true) ||
-                scheme.equals("rtmps", ignoreCase = true))) return null
+                scheme.equals("rtmps", ignoreCase = true)) || uri.rawUserInfo != null) return null
         return uri.host?.trimEnd('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
     }
 }

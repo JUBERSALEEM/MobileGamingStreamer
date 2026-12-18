@@ -71,5 +71,11 @@ class RtmpProviderIdentityTest {
             RtmpProviderResolver.forPreset("tiktok", "rtmp://ingest.example.net/live"))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
             RtmpProviderResolver.forPreset("custom", ""))
+        assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
+            RtmpProviderResolver.forPreset("tiktok", "https://live.twitch.tv/app"))
+        assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
+            RtmpProviderResolver.fromServerUrl("rtmp://user:password@live.twitch.tv/app"))
+        assertEquals(RtmpProviderIdentity.TWITCH,
+            RtmpProviderResolver.forDestination("custom-id", "rtmp://live.twitch.tv/app"))
     }
 }

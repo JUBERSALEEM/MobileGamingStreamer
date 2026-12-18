@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
@@ -42,14 +43,23 @@ internal object StartupSelectionPipeline {
         labelsById: Map<String, String>
     ): DestinationPlanCodec.Decoded {
         require(routed.isStartable) { "Cannot create an encoder plan for a refused route" }
-        return DestinationPlanCodec.build(routed.bound.map { output ->
+        val plan = DestinationPlanCodec.build(routed.bound.map { output ->
+            val rawEndpoint = urlsById[output.destinationId]
+                ?: throw IllegalArgumentException("A selected destination has no valid RTMP endpoint")
+            val endpoint = rawEndpoint.takeIf { it.length <= DestinationPlanCodec.MAX_ENDPOINT_CHARS }
+                ?.trim()?.takeIf { StreamUrlValidator.isValidRtmpServerUrl(it) }
+                ?: throw IllegalArgumentException("A selected destination has no valid RTMP endpoint")
             DestinationPlanCodec.BoundOutput(
                 destinationId = output.destinationId,
                 profile = output.profile,
                 independent = output.route == DestinationRouting.Route.INDEPENDENT_PIPELINE,
-                url = urlsById[output.destinationId].orEmpty()
+                url = endpoint
             )
         }, labels = labelsById)
+        // Validate the actual wire representation before MainActivity builds
+        // and dispatches the service launch intent.
+        DestinationPlanCodec.encode(plan)
+        return plan
     }
 }
 

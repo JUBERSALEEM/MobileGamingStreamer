@@ -421,36 +421,48 @@ internal class OutputPipeline(
             lastError = "encoder create failed: " + (error.message ?: "unknown")
             return null
         }
-        for (hardware in candidates) {
-            var active: MediaCodec? = null
-            var createdSurface: Surface? = null
-            try {
-                val created = MediaCodec.createByCodecName(hardware.name)
-                active = created
-                created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                val surface = created.createInputSurface()
-                createdSurface = surface
-                created.start()
-                codec = created
-                inputSurface = surface
-                activeEncoderName = hardware.name
-                running.set(true)
-                startedAtMs = android.os.SystemClock.elapsedRealtime()
-                frameCount = 0
-                sentSpsPps = false
-                EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.SUPPORTED)
-                drainThread = startDrain(created, threadName = "MGS-pipeline-$id")
-                Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
-                return surface
-            } catch (error: Exception) {
-                lastError = "encoder configure failed: " + (error.message ?: "unknown")
-                try { active?.stop() } catch (_: Exception) { }
-                try { active?.release() } catch (_: Exception) { }
-                try { createdSurface?.release() } catch (_: Exception) { }
+        val initAttempt = EncoderCapabilityProbe.beginInitAttempt(lineageSessionId, width, height, fps)
+        var initAttemptCompleted = false
+        var configureAttempted = false
+        try {
+            for (hardware in candidates) {
+                var active: MediaCodec? = null
+                var createdSurface: Surface? = null
+                try {
+                    val created = MediaCodec.createByCodecName(hardware.name)
+                    active = created
+                    configureAttempted = true
+                    created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surface = created.createInputSurface()
+                    createdSurface = surface
+                    created.start()
+                    EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
+                    initAttemptCompleted = true
+                    codec = created
+                    inputSurface = surface
+                    activeEncoderName = hardware.name
+                    running.set(true)
+                    startedAtMs = android.os.SystemClock.elapsedRealtime()
+                    frameCount = 0
+                    sentSpsPps = false
+                    drainThread = startDrain(created, threadName = "MGS-pipeline-$id")
+                    Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
+                    return surface
+                } catch (error: Exception) {
+                    lastError = "encoder configure failed: " + (error.message ?: "unknown")
+                    try { active?.stop() } catch (_: Exception) { }
+                    try { active?.release() } catch (_: Exception) { }
+                    try { createdSurface?.release() } catch (_: Exception) { }
+                }
             }
+            EncoderCapabilityProbe.completeInitAttempt(
+                initAttempt, if (configureAttempted) CapabilityState.UNSUPPORTED else CapabilityState.UNKNOWN
+            )
+            initAttemptCompleted = true
+            return null
+        } finally {
+            if (!initAttemptCompleted) EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
         }
-        EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.UNSUPPORTED)
-        return null
     }
 
     /**
@@ -714,32 +726,46 @@ internal class OutputPipeline(
             lastError = "candidate encoder create failed: " + (error.message ?: "unknown")
             return null
         }
-        for (hardware in candidates) {
-            var candidateCodec: MediaCodec? = null
-            var createdSurface: Surface? = null
-            try {
-                val created = MediaCodec.createByCodecName(hardware.name)
-                candidateCodec = created
-                created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                val surface = created.createInputSurface()
-                createdSurface = surface
-                created.start()
-                EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.SUPPORTED)
-                return PreparedCodecCandidate(
-                    codec = created,
-                    surface = surface,
-                    encoderName = hardware.name,
-                    spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else hardware.name)
-                )
-            } catch (error: Exception) {
-                lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
-                try { candidateCodec?.stop() } catch (_: Exception) { }
-                try { candidateCodec?.release() } catch (_: Exception) { }
-                try { createdSurface?.release() } catch (_: Exception) { }
+        val initAttempt = EncoderCapabilityProbe.beginInitAttempt(
+            lineageSessionId, requested.width, requested.height, requested.fps
+        )
+        var initAttemptCompleted = false
+        var configureAttempted = false
+        try {
+            for (hardware in candidates) {
+                var candidateCodec: MediaCodec? = null
+                var createdSurface: Surface? = null
+                try {
+                    val created = MediaCodec.createByCodecName(hardware.name)
+                    candidateCodec = created
+                    configureAttempted = true
+                    created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surface = created.createInputSurface()
+                    createdSurface = surface
+                    created.start()
+                    EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
+                    initAttemptCompleted = true
+                    return PreparedCodecCandidate(
+                        codec = created,
+                        surface = surface,
+                        encoderName = hardware.name,
+                        spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else hardware.name)
+                    )
+                } catch (error: Exception) {
+                    lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
+                    try { candidateCodec?.stop() } catch (_: Exception) { }
+                    try { candidateCodec?.release() } catch (_: Exception) { }
+                    try { createdSurface?.release() } catch (_: Exception) { }
+                }
             }
+            EncoderCapabilityProbe.completeInitAttempt(
+                initAttempt, if (configureAttempted) CapabilityState.UNSUPPORTED else CapabilityState.UNKNOWN
+            )
+            initAttemptCompleted = true
+            return null
+        } finally {
+            if (!initAttemptCompleted) EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
         }
-        EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.UNSUPPORTED)
-        return null
     }
 
     /** Pause every destination first, then check that no old packetization/write is

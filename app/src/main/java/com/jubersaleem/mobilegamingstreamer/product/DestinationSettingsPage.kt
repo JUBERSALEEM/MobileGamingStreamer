@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Co
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.EndpointState
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Platform
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Readiness
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 
 /**
  * Phase 4: the streaming-destination section of Settings.
@@ -97,6 +98,7 @@ fun DestinationSettingsSection(
                 // ---- YouTube ----
                 MgsPlatformRow(
                     initial = "YT",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.YOUTUBE, size = 24.dp) },
                     name = "YouTube",
                     detail = youTubeDetail(
                         connection = youTubeConnection,
@@ -137,6 +139,7 @@ fun DestinationSettingsSection(
                 // ---- Custom RTMP ----
                 MgsPlatformRow(
                     initial = "R",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.GENERIC_RTMP, size = 24.dp) },
                     name = rtmpDisplayName(rtmpName),
                     detail = rtmpDetail(rtmpEndpointState),
                     chipText = rtmpChip(rtmp),
@@ -163,6 +166,7 @@ fun DestinationSettingsSection(
                 // ---- Coming soon: visible, explained, inert ----
                 MgsPlatformRow(
                     initial = "FB",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.FACEBOOK, size = 24.dp) },
                     name = Platform.FACEBOOK.displayName,
                     detail = "Coming soon",
                     chipText = "Coming soon",
@@ -174,6 +178,7 @@ fun DestinationSettingsSection(
                 Rule()
                 MgsPlatformRow(
                     initial = "TW",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.TWITCH, size = 24.dp) },
                     name = Platform.TWITCH.displayName,
                     detail = "Coming soon",
                     chipText = "Coming soon",

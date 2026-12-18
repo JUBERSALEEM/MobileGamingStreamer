@@ -641,11 +641,11 @@ internal class DualOutputEngine(
                     val transform = OutputTransform.resolveFor(sourceWidth, sourceHeight, requestedProfile)
                     if (transform !is OutputTransform.Result.Success) return null
                     val candidateCodec = output.prepareCandidateCodec(requested)
+                    // The prepare call may have completed an exact-config init attempt;
+                    // refresh the platform bundle before any later recovery decision.
+                    capabilityCache?.invalidate()
                     if (candidateCodec == null) {
                         recoveryCountersFor(groupId).initFailures += 1
-                        // The honest init-result record changed: never answer recovery
-                        // questions from stale evidence.
-                        capabilityCache?.invalidate()
                         Log.i(TAG, "[$groupId] replacement codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
                         return null
                     }
@@ -784,11 +784,10 @@ internal class DualOutputEngine(
                     if (output == null || pipeline == null) return false
                     if (candidate == null || !candidate.switched) return true
                     val restoreCodec = output.prepareCandidateCodec(prior)
+                    // Successful rollback codec preparation is new init evidence too.
+                    capabilityCache?.invalidate()
                     if (restoreCodec == null) {
                         recoveryCountersFor(groupId).initFailures += 1
-                        // The honest init-result record changed: never answer recovery
-                        // questions from stale evidence.
-                        capabilityCache?.invalidate()
                         Log.i(TAG, "[$groupId] rollback codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
                         return false
                     }

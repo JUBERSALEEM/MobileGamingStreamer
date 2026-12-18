@@ -165,6 +165,7 @@ object ThermalWorkloadMonitor {
         next = asi.nextSession(nextObserver(active = true), automaticWorkload) { sample ->
             AdaptiveWorkloadStore.observe(next.sessionId, sample)
         }
+        EncoderCapabilityProbe.beginInitSession(next.sessionId)
         // The old coordinator is retired before clearing its published values.
         // Its render callbacks cannot republish after nextSession returns.
         clearAdvisory()
@@ -179,6 +180,7 @@ object ThermalWorkloadMonitor {
     /** Invalidate both control and presentation before native teardown. */
     internal fun retireSession() {
         clearAdvisory()
+        EncoderCapabilityProbe.retireInitSession(asi.sessionId)
         asi.retire()
         AdaptiveWorkloadStore.retire()
         controlFeed.begin(false)
@@ -247,6 +249,7 @@ object ThermalWorkloadMonitor {
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         clearAdvisory()
+        EncoderCapabilityProbe.retireInitSession(asi.sessionId)
         asi.retire()
         AdaptiveWorkloadStore.retire()
         autoBitrateMutable.value = null

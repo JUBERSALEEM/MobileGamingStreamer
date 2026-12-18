@@ -145,8 +145,9 @@ class FloatingControlService : Service() {
     private val stopConfirm = StopConfirmation()
     /** True only after the user confirms a stop. Cleared when the broadcast ends. */
     private var stopRequested = false
-    // N5/N6 dashboard truth (every status publish carries these).
+    // N5/N6 dashboard truth (bounded row codec plus its safe text projection).
     private var outputsLine = ""
+    private var outputsCodec: String? = null
     private var outputRows: ArcDestinationListView? = null
     private var requestedBitrate = 0
     private var appliedBitrate = 0
@@ -255,7 +256,11 @@ class FloatingControlService : Service() {
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
             if (!broadcastActive && !broadcastStarting) stopRequested = false
-            outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            outputsCodec = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_CODEC) ?: outputsCodec
+            outputsLine = com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                outputsCodec,
+                intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            )
             requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
             appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
             measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
@@ -778,7 +783,7 @@ class FloatingControlService : Service() {
         val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6)) }
         destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
         destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
-        outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsLine) }
+        outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsCodec, outputsLine) }
         metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(clayPalette.text.toArgb());maxLines=2}
         destinations.addView(metricTitle)
         destinations.addView(clayOverlayButton("RECHECK YOUTUBE LIVE",11f).apply {
@@ -1639,7 +1644,12 @@ class FloatingControlService : Service() {
         }
         broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
         // N5/N6: last-known dashboard truth while the overlay recreates.
-        outputsLine = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
+        outputsCodec = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_CODEC, null) else null
+        outputsLine = if (ownerCurrent) {
+            com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                outputsCodec, prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
+            )
+        } else ""
         requestedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0) else 0
         appliedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0) else 0
         measuredBitrate = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L) else 0L
@@ -1813,7 +1823,7 @@ class FloatingControlService : Service() {
                     if (statsAt > 0L) "\nStats read ${(now - statsAt).coerceAtLeast(0L) / 1000L}s ago" else "\nStats: no successful reading yet"
             }
         destinationLabel?.text = outputsLine.ifBlank { FloatingMetrics.UNAVAILABLE }
-        outputRows?.render(outputsLine)
+        outputRows?.render(outputsCodec, outputsLine)
     }
 
     /** Drops the card's metric references when the card is torn down. */
