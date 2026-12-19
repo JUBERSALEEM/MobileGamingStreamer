@@ -45,8 +45,11 @@ class CiStreamingContracts(TestCase):
         self.assertIn('python3 scripts/verify_streaming_wiring.py', candidate)
         self.assertIn('python3 scripts/verify_streaming_wiring.py', release)
         verify = android.split('  scene-verification:', 1)[1]
-        self.assertIn(':rtmp-transport:testDebugUnitTest', verify)
-        self.assertIn('check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest', verify)
+        harness = (ROOT / 'tools/jvm-harness/run.sh').read_text()
+        self.assertIn('bash tools/jvm-harness/run.sh', verify)
+        self.assertIn(':rtmp-transport:testDebugUnitTest', harness)
+        self.assertIn('report_gradle_test_results.py', harness)
+        self.assertIn('check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest', android)
 
     def test_emulator_skip_is_independent_of_release_build_gates(self):
         android = (ROOT / '.github/workflows/android-build.yml').read_text()

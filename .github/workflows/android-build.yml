@@ -277,15 +277,8 @@ jobs:
           done
           ls -la "$M2"
 
-      - name: Run unit tests
-        run: |
-          # --no-parallel: the app (Robolectric 4.17, SDK 35) and scene-engine
-          # (Robolectric 4.14.1, SDK 34) suites fetch different android-all jars
-          # from Maven at runtime. Running sequentially makes each fetch reliable
-          # and lets the second suite reuse the first's cached jar. The SDK 34 jar
-          # is also pre-cached above, so its (flaky) runtime fetch never happens.
-          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee unit-test.log
-          exit ${PIPESTATUS[0]}
+      - name: Run broad Gradle JVM verification
+        run: bash tools/jvm-harness/run.sh
 
       - name: Build real compositor pixel probes
         if: github.event_name == 'workflow_dispatch'
@@ -321,6 +314,15 @@ jobs:
           python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
           python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
 
+      - name: Upload broad JVM verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broad-jvm-release-${{ github.sha }}
+          path: tools/jvm-harness/out/broad-gradle/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload Scene Studio screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -338,12 +340,12 @@ jobs:
         if: failure()
         run: |
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
-          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 250
+          [ -f tools/jvm-harness/out/broad-gradle/gradle-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" tools/jvm-harness/out/broad-gradle/gradle-test.log || true) | emit gradle-test.log 250
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
           (ls app/build/test-results/testDebugUnitTest/ 2>&1 || true) | emit reports-dir 4
-          [ -f unit-test.log ] && tail -8 unit-test.log | emit testlog-tail 8
+          [ -f tools/jvm-harness/out/broad-gradle/gradle-test.log ] && tail -8 tools/jvm-harness/out/broad-gradle/gradle-test.log | emit testlog-tail 8
           echo "::notice::FAILURE-EXCERPT-EMITTER-BEGIN"
           ls app/build/test-results/testDebugUnitTest/ | head -5 || echo "::notice::results dir missing"
           python3 -u scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -60 || true
@@ -694,13 +696,8 @@ jobs:
           done
           ls -la "$M2"
 
-      - name: Execute application and reference tests
-        run: |
-          set -o pipefail
-          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee scene-tests.log
-          python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest
-          python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest
-          python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest
+      - name: Execute all Gradle JVM and module tests
+        run: bash tools/jvm-harness/run.sh
       - name: Expose verification failures through annotations
         if: always()
         run: |
@@ -708,7 +705,7 @@ jobs:
           python3 scripts/emit_test_failure_annotations.py scene-engine/build/test-results/testDebugUnitTest 10
           python3 - <<'PYCODE'
           from pathlib import Path
-          for name in ['scene-compile.log', 'scene-tests.log']:
+          for name in ['scene-compile.log', 'tools/jvm-harness/out/broad-gradle/gradle-test.log']:
               p = Path(name)
               if p.exists():
                   lines = [x for x in p.read_text(errors='replace').splitlines() if x.startswith('e: ') or 'What went wrong' in x or 'Execution failed for task' in x]
@@ -744,11 +741,13 @@ jobs:
           name: scene-verification
           path: |
             scene-compile.log
-            scene-tests.log
+            tools/jvm-harness/out/broad-gradle/
             app/build/test-results/**/*.xml
             scene-engine/build/test-results/**/*.xml
+            rtmp-transport/build/test-results/**/*.xml
             app/build/reports/lint-results-debug.*
             scene-engine/build/reports/lint-results-debug.*
+            rtmp-transport/build/reports/lint-results-debug.*
             app/build/outputs/roborazzi/*.png
             app/build/outputs/roborazzi/SOURCE.txt
           if-no-files-found: warn
