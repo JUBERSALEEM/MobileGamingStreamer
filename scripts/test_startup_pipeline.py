@@ -64,6 +64,20 @@ class StartupPipelineWiring(unittest.TestCase):
         manifest = (P.parents[3] / 'AndroidManifest.xml').read_text()
         self.assertIn('android.permission.ACCESS_NETWORK_STATE', manifest)
 
+    def test_upload_result_is_fenced_by_default_network_generation_through_review(self):
+        self.assertIn('registerDefaultNetworkCallback', A)
+        self.assertIn('startupNetworkGenerationTracker.onCapabilitiesChanged', A)
+        probe = A.split('private fun startStartupUploadPreflight()', 1)[1].split('private fun cancelStartupUploadPreflight(', 1)[0]
+        self.assertIn('currentNetworkGeneration = { startupNetworkGenerationTracker.currentGeneration() }', probe)
+        self.assertIn('current.generation == result.networkGeneration', probe)
+        self.assertIn('current.identity == result.networkIdentity', probe)
+        self.assertIn('StartupUploadCapacityPolicy.State.NETWORK_CHANGED', probe)
+        inputs = (P / 'capture/StartupReviewTransaction.kt').read_text()
+        self.assertIn('uploadEvidenceNetworkGeneration: Long?', inputs)
+        self.assertIn('currentNetworkGeneration: Long', inputs)
+        self.assertIn('field(inputs.currentNetworkGeneration.toString())', inputs)
+        self.assertIn('currentNetworkGeneration = network.generation', A)
+
     def test_no_overlay_failure_misreported_as_service_dispatch_failure(self):
         handoff = A.split('startForegroundService(liveIntent)', 1)[1].split('broadcastActive = false', 1)[0]
         self.assertIn('lastGoLiveStartDispatched = true', handoff)

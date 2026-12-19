@@ -2,10 +2,12 @@
 
 **Status: NOT EXECUTED.** No physical S25 Ultra or receiver-side test evidence is available in this workspace. This is a procedure and record sheet, not a pass report. Source review, JVM tests, Android build, emulator install, physical-device behavior, and receiver evidence are separate claims.
 
-## Verified candidate build evidence (not device evidence)
+## Historical hosted-tested candidate evidence (not current-candidate or device evidence)
+
+This record applies only to the exact historical source SHA below. It does not verify the current branch tip or the metered upload-preflight changes in this candidate.
 
 - Source branch: `arena/5d8f3871-mobilegamingstreamer`
-- Latest hosted-tested source SHA: `d9e86b7d160419f08c8ffcd17f5aedec65498a14` (candidate version `0.5.80`, versionCode `91`; no version bump)
+- Historical hosted-tested source SHA: `d9e86b7d160419f08c8ffcd17f5aedec65498a14` (candidate version `0.5.80`, versionCode `91`; no version bump)
 - Hosted workflow run #902: [50097896909](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/50097896909)
 - `release-build` job `154461390109` passed: Android unit-test step and executed-test gates, lint, `assembleRelease`, signer verification and packaging attestation. The exact current-run test count was not captured in available API evidence.
 - Overall run #902 concluded `failure` because API 34 emulator job `154476979655` failed: APK install/identity and launch intent passed, but screenshot retries returned `no devices/emulators found`; PID retries and device-state diagnostics also found no connected emulator, and logcat timed out. No process-alive, screenshot, or script-complete evidence was recorded. **Emulator install-and-launch is NOT VERIFIED.** Bounded ADB retries ran but did not restore the device. Even an emulator pass will not prove S25 Ultra or receiver behavior.
@@ -15,6 +17,10 @@
 - Packaging warning to retain: one DEX is at 65,524/65,536 method references; five DEX files total 275,133 methods / 44,853 classes.
 - No existing `v0.5.80` release was found; the workflow attached nothing and did not publish a release/tag.
 - Earlier run #899 (`50063790094`) failed one stale Clay expectation; commit `05a451c` updated the light card/control expected mixes, and the full test step passed in runs #900, #901, and #902.
+
+## Current branch candidate status
+
+The metered upload-preflight changes on this branch have not been built into an APK/AAB, installed, or tested on an Android device or receiver. No artifact has been published from this candidate. The historical run, APK, and SHA above are not validation evidence for the current source; update this record only after a separate, explicitly authorized build/device qualification.
 
 **Device/receiver gate remains open:** do not claim Smart Auto selection, S25 Ultra install/launch, BGMI streaming, receiver playback, audio sync, or sustained thermal performance until you collect the evidence below. Smart Auto's actual selection is authoritative; do not force target settings.
 

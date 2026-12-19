@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StartupReviewTransactionPoli
 import com.jubersaleem.mobilegamingstreamer.capture.StartupSessionSettings
 import com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence
+import com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkGenerationTracker
 import com.jubersaleem.mobilegamingstreamer.capture.EncoderConfig
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
@@ -197,31 +198,41 @@ class MainActivity : ComponentActivity() {
     private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
     private var encoderProbeInFlight by mutableStateOf(false)
     private var encoderEvidenceGeneration = 0L
-    /** A transient unmetered-only upload sample; never persisted or logged. */
+    /** A transient, bounded upload sample; network identity/evidence is never persisted or logged. */
     private var startupUploadProbeState by mutableStateOf("NOT_STARTED")
     private var startupUploadEvidence by mutableStateOf<com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.Evidence?>(null)
     private var startupUploadProbeGeneration = 0L
     private var lastStartupUploadProbeNetworkId: Long? = null
+    private var lastStartupUploadProbeNetworkGeneration: Long? = null
+    private var startupUploadProbeNetworkId: Long? = null
+    private var startupUploadProbeNetworkGeneration: Long? = null
     private var lastStartupUploadProbeAtElapsedMs = Long.MIN_VALUE / 2
     private val startupUploadProbe by lazy { com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityProbe() }
+    private val startupNetworkGenerationTracker = StartupNetworkGenerationTracker()
+    private var startupConnectivityManager: android.net.ConnectivityManager? = null
+    private var startupNetworkCallback: android.net.ConnectivityManager.NetworkCallback? = null
 
     private data class StartupNetworkSnapshot(
         val identity: Long?,
         val uploadIdentity: Long?,
+        val generation: Long,
         val state: StartupNetworkEvidence.State,
         val metered: Boolean?,
         val internet: Boolean,
         val validated: Boolean,
         val captive: Boolean,
-        val notMeteredCapability: Boolean
+        val notMeteredCapability: Boolean,
+        val transport: String
     ) {
         fun fingerprintState(): String = listOf(
             state.name,
+            "generation=$generation",
             "metered=${metered?.toString() ?: "unknown"}",
             "internet=$internet",
             "validated=$validated",
             "captive=$captive",
-            "notMetered=$notMeteredCapability"
+            "notMetered=$notMeteredCapability",
+            "transport=$transport"
         ).joinToString("|")
     }
 
@@ -286,11 +297,115 @@ class MainActivity : ComponentActivity() {
         val stillActive = try { network != null && manager?.activeNetwork == network } catch (_: RuntimeException) { false }
         val identity = (try { network?.networkHandle } catch (_: RuntimeException) { null })
             .takeIf { stillActive }
-        val state = StartupNetworkEvidence.classify(stillActive, internet, validated, captive)
-        val usableIdentity = identity.takeIf {
-            state == StartupNetworkEvidence.State.VALIDATED && notMetered && metered == false
+        val state = if (!stillActive || capabilities == null) StartupNetworkEvidence.State.UNKNOWN
+            else StartupNetworkEvidence.classify(stillActive, internet, validated, captive)
+        val transport = capabilities?.let { startupTransport(it) } ?: "OTHER"
+        val fingerprint = when {
+            identity == null -> "NO_DEFAULT_NETWORK"
+            capabilities == null -> "CAPABILITIES_UNKNOWN"
+            else -> startupNetworkFingerprint(capabilities)
         }
-        return StartupNetworkSnapshot(identity, usableIdentity, state, metered, internet, validated, captive, notMetered)
+        val generation = startupNetworkGenerationTracker.observeSnapshot(identity, fingerprint)
+        // Metered networks are eligible: only an available, Android-validated
+        // default route is required. Metering is disclosed, not treated as a
+        // throughput signal or as evidence that a probe has succeeded.
+        val usableIdentity = identity.takeIf { state == StartupNetworkEvidence.State.VALIDATED }
+        return StartupNetworkSnapshot(
+            identity, usableIdentity, generation, state, metered, internet, validated,
+            captive, notMetered, transport
+        )
+    }
+
+    private fun startupTransport(capabilities: android.net.NetworkCapabilities): String = when {
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "WIFI"
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "CELLULAR"
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ETHERNET"
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+        else -> "OTHER"
+    }
+
+    private fun startupNetworkFingerprint(
+        capabilities: android.net.NetworkCapabilities
+    ): String {
+        val internet = capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val validated = capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val captive = capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+        val notMetered = capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        return listOf(
+            "internet=$internet", "validated=$validated", "captive=$captive",
+            "notMetered=$notMetered", "transport=${startupTransport(capabilities)}"
+        ).joinToString("|")
+    }
+
+    /** Keep a process-local generation fence current even while the guide is hidden/backgrounded. */
+    private fun registerStartupNetworkCallback() {
+        if (startupNetworkCallback != null) return
+        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
+            catch (_: RuntimeException) { null } ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                try { startupNetworkGenerationTracker.onAvailable(network.networkHandle) }
+                catch (_: RuntimeException) { }
+                notifyStartupNetworkChanged()
+            }
+
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                networkCapabilities: android.net.NetworkCapabilities
+            ) {
+                val fingerprint = startupNetworkFingerprint(networkCapabilities)
+                try {
+                    startupNetworkGenerationTracker.onCapabilitiesChanged(network.networkHandle, fingerprint)
+                } catch (_: RuntimeException) { }
+                notifyStartupNetworkChanged()
+            }
+
+            override fun onLost(network: android.net.Network) {
+                try { startupNetworkGenerationTracker.onLost(network.networkHandle) }
+                catch (_: RuntimeException) { }
+                notifyStartupNetworkChanged()
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            startupConnectivityManager = manager
+            startupNetworkCallback = callback
+            startupNetworkSnapshot() // reconcile the synchronous active route with queued callbacks
+        } catch (_: Exception) {
+            try { manager.unregisterNetworkCallback(callback) } catch (_: Exception) { }
+            startupConnectivityManager = null
+            startupNetworkCallback = null
+        }
+    }
+
+    private fun unregisterStartupNetworkCallback() {
+        val callback = startupNetworkCallback ?: return
+        try { startupConnectivityManager?.unregisterNetworkCallback(callback) }
+        catch (_: Exception) { }
+        startupNetworkCallback = null
+        startupConnectivityManager = null
+        startupNetworkGenerationTracker.observeSnapshot(null, "NO_DEFAULT_NETWORK")
+    }
+
+    private fun notifyStartupNetworkChanged() {
+        try {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val current = startupNetworkSnapshot()
+                if (startupUploadProbeState == "CHECKING" &&
+                    (current.identity != startupUploadProbeNetworkId ||
+                        current.generation != startupUploadProbeNetworkGeneration ||
+                        current.state != StartupNetworkEvidence.State.VALIDATED)) {
+                    cancelStartupUploadPreflight(
+                        reason = StartupUploadCapacityPolicy.State.NETWORK_CHANGED,
+                        metered = current.metered,
+                        transport = current.transport
+                    )
+                }
+                preflightConditionsAtMs = Long.MIN_VALUE / 2
+                authGateTick += 1
+            }
+        } catch (_: Exception) { }
     }
 
     /** Avoid repeated ActivityManager calls during Compose recomposition. */
@@ -303,45 +418,102 @@ class MainActivity : ComponentActivity() {
             preflightConditionsAtMs = now
         }
         val measuredUpload = StartupUploadCapacityPolicy.usableEstimateBps(
-            startupUploadEvidence, network.uploadIdentity, now)
+            startupUploadEvidence, network.uploadIdentity, network.generation, now)
         return preflightConditions.copy(
             estimatedUploadBps = measuredUpload,
             conservativeWhenUploadUnknown = true
         )
     }
+
     private fun startStartupUploadPreflight() {
         if (streamingMode != StreamingMode.AUTO || currentLiveSelection().isEmpty() ||
             computeGoLiveBlockReason() != null || startupUploadProbeState == "CHECKING") return
         val now = android.os.SystemClock.elapsedRealtime()
         val network = startupNetworkSnapshot()
         val networkId = network.identity
+        val networkGeneration = network.generation
         val usableNetworkId = network.uploadIdentity
-        val reusable = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.usableEstimateBps(
-            startupUploadEvidence, usableNetworkId, now)
+        val reusable = StartupUploadCapacityPolicy.usableEstimateBps(
+            startupUploadEvidence, usableNetworkId, networkGeneration, now)
         if (reusable != null) {
             startupUploadProbeState = "COMPLETE"
             return
         }
+        if (network.state != StartupNetworkEvidence.State.VALIDATED || usableNetworkId == null) {
+            startupUploadEvidence = StartupUploadCapacityPolicy.unknown(
+                state = if (network.state == StartupNetworkEvidence.State.UNKNOWN)
+                    StartupUploadCapacityPolicy.State.UNKNOWN else StartupUploadCapacityPolicy.State.UNVALIDATED,
+                networkIdentity = networkId,
+                networkGeneration = networkGeneration,
+                measuredAtElapsedMs = now,
+                metered = network.metered,
+                networkTransport = network.transport
+            )
+            startupUploadProbeState = "COMPLETE"
+            return
+        }
+        if (startupNetworkCallback == null) {
+            // Without the default-network callback there is no reliable way to
+            // advance the generation across a transient route switch. Fail closed.
+            startupUploadEvidence = StartupUploadCapacityPolicy.unknown(
+                state = StartupUploadCapacityPolicy.State.UNKNOWN,
+                networkIdentity = networkId,
+                networkGeneration = networkGeneration,
+                measuredAtElapsedMs = now,
+                metered = network.metered,
+                networkTransport = network.transport
+            )
+            startupUploadProbeState = "COMPLETE"
+            return
+        }
         val priorAge = now - lastStartupUploadProbeAtElapsedMs
-        if (networkId != null && lastStartupUploadProbeNetworkId == networkId &&
-            priorAge in 0..com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.MAX_AGE_MS) {
+        if (lastStartupUploadProbeNetworkId == networkId &&
+            lastStartupUploadProbeNetworkGeneration == networkGeneration &&
+            priorAge in 0..StartupUploadCapacityPolicy.MAX_AGE_MS) {
             // Do not repeat a small test merely because the user reopened the
             // guide. A recent failed/unknown result remains UNKNOWN, with no
-            // additional data sent on this network.
+            // additional data sent on this network generation.
             startupUploadProbeState = "COMPLETE"
             return
         }
         startupUploadProbeState = "CHECKING"
         startupUploadEvidence = null
+        startupUploadProbeNetworkId = networkId
+        startupUploadProbeNetworkGeneration = networkGeneration
         lastStartupUploadProbeNetworkId = networkId
+        lastStartupUploadProbeNetworkGeneration = networkGeneration
         lastStartupUploadProbeAtElapsedMs = now
         val ticket = ++startupUploadProbeGeneration
-        startupUploadProbe.start(this) { result ->
+        startupUploadProbe.start(
+            context = this,
+            expectedNetworkIdentity = usableNetworkId,
+            expectedNetworkGeneration = networkGeneration,
+            currentNetworkGeneration = { startupNetworkGenerationTracker.currentGeneration() }
+        ) { result ->
             try {
                 runOnUiThread {
                     if (ticket == startupUploadProbeGeneration && !isFinishing && !isDestroyed) {
-                        startupUploadEvidence = result
+                        val current = startupNetworkSnapshot()
+                        startupUploadEvidence = if (current.identity == result.networkIdentity &&
+                            current.generation == result.networkGeneration &&
+                            current.state == StartupNetworkEvidence.State.VALIDATED) {
+                            result
+                        } else {
+                            StartupUploadCapacityPolicy.unknown(
+                                state = StartupUploadCapacityPolicy.State.NETWORK_CHANGED,
+                                networkIdentity = result.networkIdentity,
+                                networkGeneration = result.networkGeneration,
+                                measuredAtElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                                metered = result.metered,
+                                networkTransport = result.networkTransport,
+                                bytesSent = result.bytesSent,
+                                sampleCount = result.sampleCount
+                            )
+                        }
+                        startupUploadProbeNetworkId = null
+                        startupUploadProbeNetworkGeneration = null
                         startupUploadProbeState = "COMPLETE"
+                        authGateTick += 1
                         // The review is Compose state: after completion it is recomputed
                         // from this result, including the UNKNOWN fallback when no safe
                         // measurement was available.
@@ -351,13 +523,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun cancelStartupUploadPreflight() {
+    private fun cancelStartupUploadPreflight(
+        reason: StartupUploadCapacityPolicy.State = StartupUploadCapacityPolicy.State.CANCELLED,
+        metered: Boolean? = null,
+        transport: String? = null
+    ) {
         startupUploadProbeGeneration += 1L
-        startupUploadProbe.cancel()
+        val progress = startupUploadProbe.cancel()
         if (startupUploadProbeState == "CHECKING") {
-            startupUploadEvidence = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.unknown()
-            startupUploadProbeState = "CANCELLED"
+            startupUploadEvidence = StartupUploadCapacityPolicy.unknown(
+                state = reason,
+                networkIdentity = startupUploadProbeNetworkId,
+                networkGeneration = startupUploadProbeNetworkGeneration,
+                measuredAtElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                metered = metered,
+                networkTransport = transport,
+                bytesSent = progress.bytesSent,
+                sampleCount = progress.completedSamples
+            )
+            startupUploadProbeState = if (reason == StartupUploadCapacityPolicy.State.NETWORK_CHANGED ||
+                reason == StartupUploadCapacityPolicy.State.SKIPPED) "COMPLETE" else "CANCELLED"
         }
+        startupUploadProbeNetworkId = null
+        startupUploadProbeNetworkGeneration = null
     }
 
     private var iframeSeconds by mutableStateOf("2")
@@ -956,6 +1144,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try { unregisterReceiver(startupStopReceiver) } catch (_: IllegalArgumentException) { }
+        unregisterStartupNetworkCallback()
         // A provisioning round must never outlive the activity: cancel
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
@@ -1539,6 +1728,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registerStartupNetworkCallback()
         if (savedInstanceState != null) {
             startupAttemptId = savedInstanceState.getString("startup_attempt_ui").orEmpty()
             val pickerKind = com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.entries
@@ -1880,7 +2070,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissStartupGuide = {
                             if (broadcastConsentSummary == null && !pendingLive && !provisioning && !broadcastActive)
-                                cancelStartupUploadPreflight()
+                                cancelStartupUploadPreflight(reason = StartupUploadCapacityPolicy.State.SKIPPED)
                             startupGuideVisible = false
                         },
                         onContinueStartupGuide = {
@@ -3337,14 +3527,16 @@ class MainActivity : ComponentActivity() {
             StartupUploadCapacityPolicy.describe(
                 startupUploadEvidence,
                 network.uploadIdentity,
+                network.generation,
                 android.os.SystemClock.elapsedRealtime(),
                 checking = startupUploadProbeState == "CHECKING",
-                activeNetworkMetered = network.metered == true
+                activeNetworkMetered = network.metered,
+                activeNetworkTransport = network.transport
             )
         } else {
             "Upload sample is Smart Auto only and is not used in ${streamingMode.label}."
         }
-        return StartupNetworkEvidence.describe(network.state) + "\n" + capacityNote
+        return StartupNetworkEvidence.describe(network.state, network.transport, network.metered) + "\n" + capacityNote
     }
 
     /** Read every input once so selection and the review transaction share one snapshot. */
@@ -3402,10 +3594,12 @@ class MainActivity : ComponentActivity() {
             uploadEvidenceState = startupUploadProbeState + ":" + (uploadEvidence?.state?.name ?: "NONE"),
             uploadEvidenceRateBps = uploadEvidence?.lowerSampleBps,
             uploadEvidenceNetworkIdentity = uploadEvidence?.networkIdentity,
+            uploadEvidenceNetworkGeneration = uploadEvidence?.networkGeneration,
             uploadEvidenceMeasuredAtElapsedMs = uploadEvidence?.measuredAtElapsedMs,
             uploadEvidenceBytesSent = uploadEvidence?.bytesSent ?: 0,
             uploadEvidenceSampleCount = uploadEvidence?.sampleCount ?: 0,
             currentNetworkIdentity = network.identity,
+            currentNetworkGeneration = network.generation,
             currentNetworkState = network.fingerprintState()
         )
         return StartupReviewEnvironment(
@@ -3428,9 +3622,9 @@ class MainActivity : ComponentActivity() {
         val uploadChecking = streamingMode == StreamingMode.AUTO && startupUploadProbeState == "CHECKING"
         val preflightWait = when {
             encoderProbeInFlight && uploadChecking ->
-                "Checking encoder capability and a bounded unmetered upload sample. Review remains unavailable until both checks finish."
+                "Checking encoder capability and a bounded upload sample on the validated default network. Review remains unavailable until both checks finish."
             encoderProbeInFlight -> "Checking the device's advertised encoder capability. Review remains unavailable until the check finishes."
-            uploadChecking -> "Checking the unmetered upload path. Review remains unavailable until the check finishes."
+            uploadChecking -> "Checking the validated default upload path. Review remains unavailable until the check finishes."
             else -> null
         }
         val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(

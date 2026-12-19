@@ -12,8 +12,9 @@ class ArcstreamAudio(unittest.TestCase):
         self.assertIn('finishMix(Pcm16AudioMixer.mix',mix)
     def test_native_ns_ownership_and_no_double_suppression(self):
         dsp=(R/'capture/MicrophoneAudioDsp.kt').read_text()
-        self.assertIn('s.noiseReduction && !nativeNs',dsp)
-        self.assertIn('if (!s.microphone) return input.copyOfRange',dsp)
+        self.assertIn('val noiseReduction = settings.noiseReduction', dsp)
+        self.assertIn('if (noiseReduction && !nativeNs)', dsp)
+        self.assertIn('if (!settings.microphone) return input.copyOfRange', dsp)
     def test_pcm_threads_do_not_read_preferences(self):
         for f in ['capture/AudioStudioEngine.kt','capture/GameStreamAudioEffect.kt','capture/ProcessedMixAudioSource.kt']:
             self.assertNotIn('getSharedPreferences', (R/f).read_text())

@@ -18,8 +18,11 @@ def build(root: Path):
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastMetadata.kt',
              base / 'StartupUploadCapacity.kt',
+             base / 'StartupNetworkEvidence.kt',
              base / 'StartupReviewTransaction.kt']
-    tests += [tb / 'StartupReviewTransactionTest.kt']
+    tests += [tb / 'StartupUploadCapacityPolicyTest.kt',
+              tb / 'StartupNetworkGenerationTrackerTest.kt',
+              tb / 'StartupReviewTransactionTest.kt']
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderConfig.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/BitratePolicy.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderGroupPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingProfileSelector.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceCapabilityQualification.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderHealthMonitor.kt', base / 'EncoderInitResultLedger.kt']
     tests += [tb / 'DeviceCapabilityQualificationTest.kt', tb / 'EncoderHealthMonitorTest.kt', tb / 'EncoderInitResultLedgerTest.kt']
     main += [base / 'DestinationDeliveryIsolation.kt', base / 'MediaExecutionConfig.kt',

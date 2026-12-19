@@ -34,11 +34,13 @@ class StartupReviewTransactionTest {
         uploadEvidenceState = "COMPLETE:MEASURED",
         uploadEvidenceRateBps = 6_000_000,
         uploadEvidenceNetworkIdentity = 71L,
+        uploadEvidenceNetworkGeneration = 9L,
         uploadEvidenceMeasuredAtElapsedMs = 10_000L,
         uploadEvidenceBytesSent = StartupUploadCapacityPolicy.MAX_TOTAL_BYTES,
         uploadEvidenceSampleCount = StartupUploadCapacityPolicy.SAMPLE_COUNT,
         currentNetworkIdentity = 71L,
-        currentNetworkState = "VALIDATED|metered=false|internet=true|validated=true|captive=false|notMetered=true"
+        currentNetworkGeneration = 9L,
+        currentNetworkState = "VALIDATED|metered=true|internet=true|validated=true|captive=false|notMetered=false|transport=CELLULAR"
     )
 
     private fun report(): StreamingSelectionReport = StreamingSelectionReport(
@@ -93,7 +95,9 @@ class StartupReviewTransactionTest {
             current.copy(encoderEvidenceGeneration = current.encoderEvidenceGeneration + 1L),
             current.copy(uploadEvidenceRateBps = 4_000_000),
             current.copy(uploadEvidenceNetworkIdentity = 72L),
+            current.copy(uploadEvidenceNetworkGeneration = 10L),
             current.copy(currentNetworkIdentity = 72L),
+            current.copy(currentNetworkGeneration = 10L),
             current.copy(currentNetworkState = "INTERNET_UNVALIDATED")
         )
 

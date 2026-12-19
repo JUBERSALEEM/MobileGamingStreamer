@@ -17,6 +17,9 @@ internal object NativeScenePreviewRegistry {
         return captureEpoch
     }
     @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
+        // Reject a retired publisher before reading Compose state on the render
+        // path. The monitor makes the epoch stable through the rest of this method.
+        if (epoch != captureEpoch) return
         // Latch-free pre-check: a steady LIVE publication with unchanged dims
         // never takes the latch or writes the volatile state. The double-check
         // below keeps the contract under races (another thread may have

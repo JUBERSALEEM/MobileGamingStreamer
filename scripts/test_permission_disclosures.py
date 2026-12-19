@@ -42,7 +42,12 @@ class PermissionDisclosuresTest(unittest.TestCase):
         source = (SRC / 'MainActivity.kt').read_text()
         self.assertIn('if (requestMissingMicrophoneDisclosure()) return', source)
         self.assertIn('accepted < PermissionDisclosures.MICROPHONE_VERSION', source)
-        self.assertIn('broadcastConsentSummary != summary', source)
+        self.assertIn('val visibleSummary = broadcastConsentSummary', source)
+        self.assertIn('if (reviewed == null || visibleSummary == null)', source)
+        self.assertIn('val currentInputs = runCatching { currentStartupReviewInputs() }.getOrNull()', source)
+        self.assertIn('if (currentInputs == null || !StartupReviewTransactionPolicy.isCurrent(', source)
+        self.assertIn('pendingStartupReviewTransaction = prepared.transaction', source)
+        self.assertIn('broadcastConsentSummary = summary', source)
         self.assertIn('onConfirmBroadcastConsent = { acknowledgeGoLiveTap(confirmed = true) }', source)
         dismiss = source.split('onDismissBroadcastConsent = {', 1)[1].split('onConfirmBroadcastConsent', 1)[0]
         self.assertIn('broadcastConsentSummary = null', dismiss)

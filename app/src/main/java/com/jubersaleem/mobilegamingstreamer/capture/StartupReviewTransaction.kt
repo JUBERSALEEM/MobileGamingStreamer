@@ -34,10 +34,12 @@ internal data class StartupReviewInputs(
     val uploadEvidenceState: String,
     val uploadEvidenceRateBps: Int?,
     val uploadEvidenceNetworkIdentity: Long?,
+    val uploadEvidenceNetworkGeneration: Long?,
     val uploadEvidenceMeasuredAtElapsedMs: Long?,
     val uploadEvidenceBytesSent: Int,
     val uploadEvidenceSampleCount: Int,
     val currentNetworkIdentity: Long?,
+    val currentNetworkGeneration: Long,
     val currentNetworkState: String
 )
 
@@ -161,10 +163,12 @@ internal object StartupReviewTransactionPolicy {
         field(inputs.uploadEvidenceState)
         field(inputs.uploadEvidenceRateBps?.toString().orEmpty())
         field(inputs.uploadEvidenceNetworkIdentity?.toString().orEmpty())
+        field(inputs.uploadEvidenceNetworkGeneration?.toString().orEmpty())
         field(inputs.uploadEvidenceMeasuredAtElapsedMs?.toString().orEmpty())
         field(inputs.uploadEvidenceBytesSent.toString())
         field(inputs.uploadEvidenceSampleCount.toString())
         field(inputs.currentNetworkIdentity?.toString().orEmpty())
+        field(inputs.currentNetworkGeneration.toString())
         field(inputs.currentNetworkState)
         inputs.outputs.forEach { output ->
             field(output.id)

@@ -58,7 +58,7 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                 }
             }
             Text(if (mode == StreamingMode.AUTO)
-                "Smart Auto searches the full profile ladder against encoder evidence and safety limits. On GO LIVE, a short upload sample may inform the aggregate bitrate budget (unmetered networks only); it is not destination-specific or sustained. Unknown capacity keeps a stated 720p30 policy target, not a measurement. Each platform keeps its saved profile."
+                "Smart Auto searches the full profile ladder against encoder evidence and safety limits. On GO LIVE, a short upload sample on the validated default network may inform the aggregate bitrate budget, including on metered mobile data where your carrier may charge. It is not destination-specific or sustained and does not verify receiver playback. Unknown capacity keeps a stated 720p30 policy target, not a measurement. Each platform keeps its saved profile."
                 else "Quality follows the selected mode and encoder support. Network reachability is not upload capacity, and receiver playback is not verified here. Each platform keeps its reviewed profile.",
                 color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
             ClayButton("CUSTOMIZE ORIENTATION, RESOLUTION & FRAME RATE", onCustomize,
