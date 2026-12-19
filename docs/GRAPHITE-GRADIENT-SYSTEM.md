@@ -17,4 +17,4 @@ Glass samples only the app-owned static backdrop for its optical field. It does 
 - `StudioPaletteTest` exercises every palette's ink/backdrop contrast in dark mode, both-mode graphite contrast, live/success semantic colors, and action-gradient labels across materials.
 - `GlassContrastTest` also checks the graphite family in light and dark modes.
 - Production Compose fixture tests cover the graphite Stream page, Scene Studio page, and light Appearance page, in addition to the existing palette/material fixtures.
-- These tests are authored but have not yet passed on this theme revision. Robolectric fixtures are not physical-device screenshots; S25 Ultra qualification remains a separate gate.
+- Verify-only Actions run `50511307984` on `6bf7f9f` passed production/instrumentation compilation, all Gradle JVM/module tests, the production Compose screenshot-render step, and Android lint. Its screenshot artifact is a Robolectric fixture set, not a running-device capture. S25 Ultra qualification remains a separate gate.
