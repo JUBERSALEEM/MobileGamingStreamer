@@ -120,9 +120,9 @@ val ClayPalette = MgsPalette(
  * ProGlass Claymorphism Dark, reworked for a true-black root with designed, readable
  * dark cards — not a dimmed light UI. The root background is a true-black cool near-black
  * (0x060608), and every card/control surface is a designed dark step clearly above it so
- * clay bevels and shadows read in 3D. The default dark identity is Lavender Clay: a rich
- * lavender primary instead of the previous warm coral, matching the requested sculpted
- * pastel Clay look. All inks stay light enough to clear WCAG 4.5:1 on every surface
+ * clay bevels and shadows read in 3D. The explicitly selected `DEFAULT` family remains
+ * Lavender Clay; fresh installs use the separate Matte Black graphite family with a
+ * restrained blue-to-indigo action gradient. All inks stay light enough to clear WCAG 4.5:1 on every surface
  * (asserted by ClayContrastTest). Status hues remain semantically distinct.
  */
 val ClayDarkPalette = MgsPalette(
@@ -176,7 +176,7 @@ enum class ClayDepth { Subtle, Medium, Deep }
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     material: MgsMaterial = MgsMaterial.CLAY,
-    studio: StudioPalette = StudioPalette.DEFAULT,
+    studio: StudioPalette = StudioPalette.MATTE_BLACK,
     style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {

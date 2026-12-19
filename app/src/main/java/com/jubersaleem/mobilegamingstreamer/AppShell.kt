@@ -193,7 +193,7 @@ data class StudioUiState(
     /** Appearance: surface material (Clay, Glass or Neumorphism). */
     val materialStyle: MgsMaterial = MgsMaterial.CLAY,
     /** Appearance: colour theme (ProGlass, or a fixed studio palette). */
-    val studioPalette: StudioPalette = StudioPalette.DEFAULT,
+    val studioPalette: StudioPalette = StudioPalette.MATTE_BLACK,
     /** Appearance: wallpaper, frost blur and neumorphic extrusion. */
     val styleSettings: MgsStyleSettings = MgsStyleSettings(),
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */

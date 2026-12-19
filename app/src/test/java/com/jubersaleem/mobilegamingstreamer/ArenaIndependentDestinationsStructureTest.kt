@@ -36,12 +36,17 @@ class ArenaIndependentDestinationsStructureTest {
             activity.contains("val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)")
         )
         assertTrue(
-            "GO LIVE routes through the production selector with advertised capability evidence",
-            activity.contains("StartupSelectionPipeline.route(") &&
-                activity.contains("report, requestedRaw.map { it.first }, liveCapabilityProbe()") &&
+            "the startup review routes its selected profiles through the production selector with advertised capability evidence",
+            activity.contains("private fun routeStartupReview(") &&
+                activity.contains("val requested = report.selections.mapNotNull") &&
+                activity.contains("DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)") &&
+                activity.contains("StartupSelectionPipeline.route(") &&
+                activity.contains("report, requested, liveCapabilityProbe())") &&
                 activity.contains("private fun liveCapabilityProbe(): (DestinationProfile, Int) -> Boolean?") &&
                 activity.contains("CapabilityRules.advertisedProfileAnswer(") &&
-                activity.contains("encoderEvidence, profile, iframeSeconds")
+                activity.contains("encoderEvidence, profile, iframeSeconds") &&
+                activity.contains("val routed = routeStartupReview(report)") &&
+                activity.contains("environment.inputs, report, routed")
         )
         // The encoder intent must come from the PLAN, not the old
         // global pickers. Leaving the globals here would silently
@@ -68,14 +73,17 @@ class ArenaIndependentDestinationsStructureTest {
     @Test
     fun theDirectDeclarationComesFromTheYouTubeProfileNotAGlobal() {
         val activity = src("MainActivity.kt")
-        // The CDN declaration and the encoder must agree, and for a
-        // YouTube session the YouTube destination profile is the source.
-        assertTrue(
-            activity.contains("startupReviewPlan().outputs.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }?.selection?.selected")
-        )
-        assertTrue(
-            activity.contains("CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))")
-        )
+        // Provisioning consumes the exact accepted startup transaction rather
+        // than recomputing a review after consent; the selected YouTube profile
+        // is authoritative, with the global picker only as an explicit fallback.
+        assertTrue(activity.contains("val reviewTransaction = acceptedStartupReviewTransaction ?: return"))
+        assertTrue(activity.contains("val youTubeSelected = reviewTransaction.report.selections.any {"))
+        assertTrue(activity.contains("val directProfile = if (youTubeSelected) {"))
+        assertTrue(activity.contains("reviewTransaction.report.selections.firstOrNull {"))
+        assertTrue(activity.contains("?.selected"))
+        assertTrue(activity.contains("val declaredProfile = directProfile?.let {"))
+        assertTrue(activity.contains("CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))"))
+        assertTrue(activity.contains("} ?: CdnProfile.of(quality, fps.toIntOrNull() ?: 30)"))
     }
 
     @Test

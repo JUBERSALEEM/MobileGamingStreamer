@@ -62,14 +62,10 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
 
     /** Resolve both modes explicitly; no colour family silently forces dark UI. */
     fun palette(darkTheme: Boolean): MgsPalette {
-        // Neutral sculpted plates and restrained white actions, while status
-        // colors retain their semantic meaning. Explicit light mode still works.
-        if (this == MATTE_BLACK) return if (!darkTheme) ClayPalette else ClayDarkPalette.copy(
-            surface = Color(0xFF15161A), surfaceDeep = Color(0xFF0A0B0D),
-            elevated = Color(0xFF202126), inset = Color(0xFF08090B),
-            highlight = Color(0xFF34363C), primary = Color(0xFFE6E8EC),
-            primaryDeep = Color(0xFFAEB1B8), primaryInk = Color(0xFFE6E8EC),
-            primarySoft = Color(0xFF202126), onPrimary = Color(0xFF101115))
+        // Matte graphite is the fresh-install default. Blue-to-indigo actions are
+        // the only saturated surfaces; cyan is reserved for information and the
+        // inherited live/success colors stay green. Light mode uses cool slate.
+        if (this == MATTE_BLACK) return matteGraphitePalette(darkTheme)
         val saved = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
         val hue = when (this) {
             SLATE -> if (darkTheme) Color(0xFFBCEAF5) else Color(0xFFAADCEB)
@@ -107,6 +103,35 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
         fun fromLabel(label: String): StudioPalette =
             values().firstOrNull { it.label == label } ?: DEFAULT
     }
+}
+
+/**
+ * New-install graphite family. Semantic success/live, warning and danger roles
+ * are inherited from the established mode palette; only brand and information
+ * accents are changed. The same blue-indigo action gradient works in light and
+ * dark mode with white labels at WCAG AA contrast.
+ */
+private fun matteGraphitePalette(darkTheme: Boolean): MgsPalette {
+    val spec = if (darkTheme) {
+        StudioSpec(
+            surface = Color(0xFF171D27), highlight = Color(0xFF344256), shadow = Color(0xFF060A11),
+            accent = Color(0xFF2563EB), text = Color(0xFFF2F5FA), muted = Color(0xFFB1BDCE), isDark = true
+        )
+    } else {
+        StudioSpec(
+            surface = Color(0xFFE5EBF2), highlight = Color.White, shadow = Color(0xFF8495AD),
+            accent = Color(0xFF2563EB), text = Color(0xFF132235), muted = Color(0xFF465A74), isDark = false
+        )
+    }
+    val base = buildStudioPalette(spec)
+    val info = if (darkTheme) Color(0xFF46C8D8) else Color(0xFF095A74)
+    return base.copy(
+        primaryDeep = Color(0xFF5143B9),
+        onPrimary = Color.White,
+        accent = info,
+        accentDeep = info,
+        accentSoft = mixColor(info, base.surface, .82f)
+    )
 }
 
 /** The six colours a studio theme is given. Status hues come from the base family for [isDark]. */

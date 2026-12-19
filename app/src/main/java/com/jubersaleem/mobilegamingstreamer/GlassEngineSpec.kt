@@ -5,10 +5,10 @@ package com.jubersaleem.mobilegamingstreamer
  * This is a glassmorphic design engine, not Apple's proprietary Liquid Glass.
  */
 internal object GlassEngineSpec {
-    const val LIGHT_PINK_ARGB: Long = 0xFFE838F5
-    const val LIGHT_CYAN_ARGB: Long = 0xFF00CBEA
-    const val LIGHT_VIOLET_ARGB: Long = 0xFF7548F0
-    const val ACTION_BLUE_ARGB: Long = 0xFF3854D9
+    const val ELECTRIC_BLUE_ARGB: Long = 0xFF3478F6
+    const val CYAN_ARGB: Long = 0xFF31BFD6
+    const val INDIGO_ARGB: Long = 0xFF5143B9
+    const val ACTION_BLUE_ARGB: Long = 0xFF2563EB
     const val RIM_DP = .9f
     const val SELECTED_RIM_DP = 1.2f
     const val SHEEN_EXTENT = .55f

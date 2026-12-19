@@ -44,11 +44,14 @@ internal fun DrawScope.drawStudioBackdrop(
         drawRect(pageBrush, size = extent)
         val prism = style.wallpaper == MgsWallpaper.PRISM_BLOOM
         if (prism) {
-            listOf(Color(0xFF22B8C9), Color(0xFFF2A45C), Color(0xFF9F80ED)).forEachIndexed { i, colour ->
-                val at = Offset(extent.width * (.1f + i * .4f), extent.height * (.15f + i * .32f))
-                val radius = extent.width * .95f
-                drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = if (p.isDark) .28f else .38f), Color.Transparent), at, radius), radius, at)
-            }
+            listOf(GlassEngineSpec.ELECTRIC_BLUE_ARGB, GlassEngineSpec.CYAN_ARGB, GlassEngineSpec.INDIGO_ARGB)
+                .forEachIndexed { i, argb ->
+                    val at = Offset(extent.width * (.1f + i * .4f), extent.height * (.15f + i * .32f))
+                    val radius = extent.width * .95f
+                    val alpha = if (p.isDark) .14f else .20f
+                    val colour = Color(argb)
+                    drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), Color.Transparent), at, radius), radius, at)
+                }
         }
         repeat(12) { index ->
             val y = extent.height * (index - 2) / 8f
@@ -74,11 +77,15 @@ internal fun DrawScope.drawStudioBackdrop(
         drawRect(pageBrush, size = extent)
         val aurora = style.wallpaper == MgsWallpaper.AURORA
         val pools = listOf(Offset(.08f, .12f), Offset(.92f, .48f), Offset(.24f, .94f))
-        val colours = listOf(Color(0xFFD96CEB), Color(0xFF20CBE1), Color(0xFF8272EF))
+        val colours = listOf(
+            Color(GlassEngineSpec.ELECTRIC_BLUE_ARGB),
+            Color(GlassEngineSpec.CYAN_ARGB),
+            Color(GlassEngineSpec.INDIGO_ARGB)
+        )
         val radius = minOf(extent.width, extent.height) * 1.15f
         pools.forEachIndexed { index, location ->
             val at = Offset(location.x * extent.width, location.y * extent.height)
-            val alpha = if (p.isDark) .30f else if (aurora) .66f else .48f
+            val alpha = if (p.isDark) .18f else if (aurora) .36f else .28f
             val colour = colours[index]
             drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), Color.Transparent), at, radius), radius, at)
         }
@@ -88,27 +95,25 @@ internal fun DrawScope.drawStudioBackdrop(
                 extent.width * .72f, extent.height * .82f, extent.width * 1.2f, extent.height * .35f)
         }
         drawPath(ribbon, brush = Brush.linearGradient(listOf(
-            Color(0xFFD966E9).copy(alpha = if (p.isDark) .10f else .13f),
-            Color(0xFF32C5E7).copy(alpha = if (p.isDark) .14f else .18f))),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = extent.width * .42f))
+            Color(GlassEngineSpec.ELECTRIC_BLUE_ARGB).copy(alpha = if (p.isDark) .045f else .065f),
+            Color(GlassEngineSpec.CYAN_ARGB).copy(alpha = if (p.isDark) .055f else .075f))),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = extent.width * .34f))
         return
     }
     drawRect(pageBrush, size = extent)
     val aurora = style.wallpaper == MgsWallpaper.AURORA
-    val referenceGlass = glass && !p.isDark && style.wallpaper == MgsWallpaper.AMBIENT
-    val positions = if (referenceGlass) listOf(Offset(.06f, .40f), Offset(.96f, .36f), Offset(.22f, .88f))
-        else if (aurora) listOf(Offset(.02f, .25f), Offset(.96f, .42f), Offset(.25f, .85f), Offset(.75f, .03f))
+    val positions = if (aurora) listOf(Offset(.02f, .25f), Offset(.96f, .42f), Offset(.25f, .85f), Offset(.75f, .03f))
         else listOf(Offset(.08f, .16f), Offset(.92f, .26f), Offset(.20f, .88f))
-    // Narrow portrait screens need separate colour pools, not three huge overlapping
-    // height-sized washes which average into grey lavender behind every glass plate.
-    val radius = if (referenceGlass) minOf(extent.width, extent.height) * 1.05f
-        else max(extent.width, extent.height) * if (aurora) .42f else .62f
-    val colours = listOf(Color(GlassEngineSpec.LIGHT_PINK_ARGB), Color(GlassEngineSpec.LIGHT_CYAN_ARGB),
-        Color(GlassEngineSpec.LIGHT_VIOLET_ARGB), p.primary)
+    // Narrow portrait screens need separate colour pools, not huge overlapping
+    // height-sized washes which average into grey behind every raised plate.
+    val radius = max(extent.width, extent.height) * if (aurora) .42f else .62f
+    val colours = listOf(
+        Color(GlassEngineSpec.ELECTRIC_BLUE_ARGB),
+        Color(GlassEngineSpec.CYAN_ARGB),
+        Color(GlassEngineSpec.INDIGO_ARGB),
+        p.primary
+    )
     val alpha = when {
-        referenceGlass -> .78f
-        glass && p.isDark -> if (aurora) .30f else .22f
-        glass -> if (aurora) .60f else .46f
         neu -> if (aurora) .10f else .045f
         p.isDark -> if (aurora) .16f else .07f
         else -> if (aurora) .22f else .09f

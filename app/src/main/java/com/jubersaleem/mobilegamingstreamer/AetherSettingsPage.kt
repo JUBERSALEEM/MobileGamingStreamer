@@ -60,7 +60,7 @@ private val YT_RED = Color(0xFFFF0033)
 
 /** Dot color for the studio-palette swatches (each palette's accent). */
 private fun paletteDot(palette: StudioPalette): Color = when (palette) {
-    StudioPalette.MATTE_BLACK -> Color(0xFF33353B)
+    StudioPalette.MATTE_BLACK -> Color(0xFF2563EB)
     StudioPalette.DEFAULT -> Color(0xFFC7A8F5)
     StudioPalette.SLATE -> Color(0xFFBCEAF5)
     StudioPalette.PASTEL -> Color(0xFFCDC8FF)

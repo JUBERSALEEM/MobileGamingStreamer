@@ -95,6 +95,14 @@ class GlassContrastTest {
         assertGlassTextPasses("DARK", ClayDarkPalette.withMaterial(MgsMaterial.GLASS))
 
     @Test
+    fun graphiteDefaultGlassTextMeetsAaAcrossBothModes() {
+        for (dark in listOf(false, true)) {
+            val palette = resolveStudioPalette(StudioPalette.MATTE_BLACK, dark, MgsMaterial.GLASS)
+            assertGlassTextPasses(if (dark) "GRAPHITE DARK" else "GRAPHITE LIGHT", palette)
+        }
+    }
+
+    @Test
     fun spotsStayBelowTheirFullTintSoTheBackdropReadsAsAField() {
         for (p in listOf(ClayPalette, ClayDarkPalette)) {
             assertTrue(GlassTokens.spotAlpha(p.isDark) in 0.05f..0.3f)

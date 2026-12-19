@@ -33,7 +33,7 @@ class SettingsThemeScreenshotTest {
                     AetherSettingsPage(
                         versionLabel = "Theme test", destinations = emptyList(),
                         customRecords = emptyList(), customDestinationKeys = emptyMap(),
-                        studioPalette = StudioPalette.DEFAULT,
+                        studioPalette = StudioPalette.MATTE_BLACK,
                         broadcastActive = false, broadcastStarting = false,
                         onToggleDestination = { _, _ -> }, onYouTubeSignIn = {},
                         onManageAccounts = {}, onAddCustomDestination = { _, _, _ -> },
