@@ -1,3 +1,10 @@
+## 0.5.82-dev
+- Make Matte Black the fresh-install graphite identity in light and dark modes, with blue-to-indigo actions and restrained contrast-safe cyan information accents.
+- Keep all saved palette preferences—including explicit Lavender `DEFAULT`—and retain semantic green live/success, amber warning, and red danger roles.
+- Recolor Glass and ambient backdrop fields to electric blue, cyan, and indigo with reduced wash opacity; preserve selectable wallpaper and gradient direction controls.
+- Add fresh-install, two-mode contrast, semantic-status, and production host-route screenshot regression coverage.
+- Verification uses the pinned JDK 17 / Gradle 8.13 release workflow; the development signing key is not a Google Play production key. Physical-device streaming acceptance remains pending.
+
 ## 0.5.81-dev
 - Refresh shared Clay, Glass, and Neumorphism theme surfaces with balanced, direction-aware gradients and palette-aware page backdrops.
 - Improve selected and disabled control states, preserve semantic action colors, and clamp primary gradient endpoints to maintain readable labels.

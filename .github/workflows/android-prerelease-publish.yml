@@ -105,11 +105,22 @@ jobs:
           TAG="v${VERSION_NAME}-${VARIANT}.${RUN_NUMBER}"
           APK="$(find dist/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK" && test -s "$APK" || { echo "::error::No APK in the downloaded artifact"; exit 1; }
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG already exists; refusing to overwrite it"
+            exit 1
+          else
+            TAG_LOOKUP_STATUS=$?
+            if [ "$TAG_LOOKUP_STATUS" -ne 2 ]; then
+              echo "::error::Could not determine whether tag $TAG exists (git ls-remote exit $TAG_LOOKUP_STATUS)"
+              exit 1
+            fi
+          fi
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists; refusing to overwrite it"
             exit 1
           fi
           APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          APK_SIZE_BYTES="$(stat -c%s "$APK")"
           APK_NAME="$(basename "$APK")"
           CHANGES="$(awk -v h="## ${VERSION_NAME}-dev" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md)"
           test -n "$CHANGES" || { echo "::error::CHANGELOG.md has no ${VERSION_NAME}-dev section for the release notes"; exit 1; }
@@ -125,6 +136,7 @@ jobs:
           https://github.com/${REPO}/actions/runs/${RUN_ID}
 
           APK: ${APK_NAME}
+          APK size: ${APK_SIZE_BYTES} bytes
           SHA-256: ${APK_SHA256}
 
           Signing: repository pinned development key. Updates install only over builds signed with the same key.
@@ -140,5 +152,37 @@ jobs:
             "$APK"
           TAG_SHA="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
           test "$TAG_SHA" = "$SHA" || { echo "::error::Tag $TAG points at $TAG_SHA, not $SHA"; exit 1; }
-          gh release view "$TAG" --json tagName,url,isPrerelease,targetCommitish,assets \
-            --jq '{tag: .tagName, url: .url, prerelease: .isPrerelease, assets: [.assets[].name]}'
+
+          # Independently fetch the just-published release asset and prove that
+          # GitHub serves the exact tested APK bytes, with the expected name and size.
+          VERIFY_DIR="dist/release-verification"
+          mkdir -p "$VERIFY_DIR"
+          gh release download "$TAG" --repo "$REPO" --pattern "$APK_NAME" --dir "$VERIFY_DIR"
+          DOWNLOADED_APK="$VERIFY_DIR/$APK_NAME"
+          test -s "$DOWNLOADED_APK" || { echo "::error::Published APK asset could not be downloaded"; exit 1; }
+          DOWNLOADED_SHA256="$(sha256sum "$DOWNLOADED_APK" | cut -d' ' -f1)"
+          DOWNLOADED_SIZE_BYTES="$(stat -c%s "$DOWNLOADED_APK")"
+          test "$DOWNLOADED_SHA256" = "$APK_SHA256" || { echo "::error::Downloaded release APK checksum differs from the verified build"; exit 1; }
+          test "$DOWNLOADED_SIZE_BYTES" = "$APK_SIZE_BYTES" || { echo "::error::Downloaded release APK size differs from the verified build"; exit 1; }
+
+          RELEASE_JSON="$(gh api "repos/$REPO/releases/tags/$TAG")"
+          RELEASE_TAG="$(jq -r .tag_name <<<"$RELEASE_JSON")"
+          RELEASE_URL="$(jq -r .html_url <<<"$RELEASE_JSON")"
+          IS_PRERELEASE="$(jq -r .prerelease <<<"$RELEASE_JSON")"
+          ASSET_COUNT="$(jq --arg name "$APK_NAME" '[.assets[] | select(.name == $name)] | length' <<<"$RELEASE_JSON")"
+          ASSET_SIZE_BYTES="$(jq -r --arg name "$APK_NAME" '.assets[] | select(.name == $name) | .size' <<<"$RELEASE_JSON")"
+          ASSET_URL="$(jq -r --arg name "$APK_NAME" '.assets[] | select(.name == $name) | .browser_download_url' <<<"$RELEASE_JSON")"
+          test "$RELEASE_TAG" = "$TAG" && test "$IS_PRERELEASE" = true
+          test "$ASSET_COUNT" = 1 && test "$ASSET_SIZE_BYTES" = "$APK_SIZE_BYTES"
+          test -n "$ASSET_URL" && test "$ASSET_URL" != null
+          echo "::notice title=Published GitHub Release::$RELEASE_URL"
+          echo "::notice title=Verified APK asset::$APK_NAME bytes=$ASSET_SIZE_BYTES sha256=$DOWNLOADED_SHA256 url=$ASSET_URL"
+          {
+            echo "## Published APK verification"
+            echo "- Release: $RELEASE_URL"
+            echo "- Tag target commit: $TAG_SHA"
+            echo "- APK asset: [$APK_NAME]($ASSET_URL)"
+            echo "- Downloaded size: $DOWNLOADED_SIZE_BYTES bytes"
+            echo "- SHA-256: $DOWNLOADED_SHA256"
+            echo "- Downloaded release asset is byte-identical to the tested build artifact."
+          } >> "$GITHUB_STEP_SUMMARY"

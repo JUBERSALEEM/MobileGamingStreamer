@@ -4,9 +4,9 @@ An Android-first mobile livestreaming app. The first device-validation target is
 
 ## Current development version
 
-- App version: **0.5.23-dev**
-- Android version code: **30**
-- Installable test APK: **MobileGamingStreamer-0.5.23-release.apk** (published by CI as a pre-release; pull-request runs upload an Actions artifact only)
+- App version: **0.5.82-dev**
+- Android version code: **93**
+- Installable test APK: **MobileGamingStreamer-0.5.82-release.apk** (published by CI as a pre-release; pull-request runs upload an Actions artifact only)
 - Releases page: https://github.com/JUBERSALEEM/MobileGamingStreamer/releases
 
 ## Current implementation
@@ -33,20 +33,20 @@ An Android-first mobile livestreaming app. The first device-validation target is
 ## Install the latest test APK from your phone
 
 1. Open the [GitHub Releases page](https://github.com/JUBERSALEEM/MobileGamingStreamer/releases).
-2. Select the newest entry marked **Pre-release**. Its title starts with **MobileGamingStreamer v0.5.23**.
-3. Under **Assets**, tap **MobileGamingStreamer-0.5.23-release.apk**. Do not download the source-code ZIP files.
+2. Select the newest entry marked **Pre-release**. Its title starts with **MobileGamingStreamer v0.5.82**.
+3. Under **Assets**, tap **MobileGamingStreamer-0.5.82-release.apk**. Do not download the source-code ZIP files.
 4. If GitHub displays an asset download warning, choose Download anyway, then open the downloaded APK and allow your browser/file manager to install unknown apps if Android asks.
 5. Install the APK. The development-signed package is separate from a future Play Store package and may install alongside another package variant.
 
 ## How builds and releases work
 
-- Every push to `main` or `fix/stream-key-claymorphism` builds the APK, uploads a version-labelled Actions artifact, and publishes a GitHub **pre-release** with the APK attached.
+- Pushes to `main` or `fix/stream-key-claymorphism`, and manual runs of **Android CI and APK Release**, run the release-build gates and upload a version-labelled APK artifact. That workflow does **not** create a tag or a GitHub Release; it only attaches the APK if a matching release already exists.
 - Pull-request checks build and upload an Actions artifact only. They do not publish a Release; this prevents unmerged PR code from being presented as an installable release.
-- A manual **Run workflow** from the Actions tab also builds and publishes a pre-release for the selected branch.
-- The workflow reads `versionName` and `versionCode` directly from `app/build.gradle.kts`, names the APK automatically, and extracts the matching top section from `CHANGELOG.md` for the release description. It fails if the matching changelog section is missing.
+- To publish a verified build, first complete a successful release-variant run of **Android CI and APK Release**, then dispatch **Publish pre-release from a verified build** with that run ID, its exact source SHA, and variant `release`. The publisher reuses that run's APK without rebuilding, cross-checks executed tests, creates a `v<version>-release.<run-number>` tag and pre-release, and verifies the downloadable asset's size and SHA-256 against the built APK.
+- `app/build.gradle.kts` is the source of `versionName` and `versionCode`; `StudioStatus.kt` keeps the in-app version badge in sync. The release publisher extracts the matching top section from `CHANGELOG.md` and records the exact APK size and SHA-256 in the release notes.
 - The APK is a development-signed device-testing build (pinned `androiddebugkey` identity, verified by CI against the APK certificate), not a production-signed Google Play release.
 
-If a build succeeds but no release appears, check whether the run event was **pull_request**. PR runs intentionally do not publish; use a branch push or manually run the workflow on the development branch.
+An Actions artifact is not a GitHub Release. Confirm the publisher workflow completed and the release lists the APK under **Assets**.
 
 ## Build locally
 
