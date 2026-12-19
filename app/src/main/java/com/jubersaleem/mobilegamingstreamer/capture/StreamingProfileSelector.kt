@@ -447,7 +447,8 @@ data class SessionResourceEstimate(val destinations: Int, val videoEncoderGroups
     fun summary(): String = "$destinations destination(s) · $videoEncoderGroups video encoder group(s) · " +
         "$encoderPixelsPerSecond encoded pixels/s · $totalMediaTargetKbps kbps combined media targets " +
         "($videoTargetKbps video + $audioTargetKbps audio); per-destination fanout, excludes transport overhead. " +
-        "This is configured demand, not measured capacity; a short upload sample is not destination-specific or sustained, and receiver delivery is unverified."
+        "This is configured demand; capacity, destination reachability and sustained device performance are not measured. " +
+        "A short upload sample is not destination-specific or sustained, and receiver delivery is unverified."
 }
 
 /** The whole session: every destination plus video concurrency and shared-media checks. */
@@ -933,10 +934,10 @@ object StreamingProfileSelector {
                     " A separate $it kbps per-destination video safety budget applies; it is an estimate or policy target, not a delivery guarantee."
                 }.orEmpty()
                 "Smart Auto selected ${rung.nickname()} from the full profile ladder; saved ${requestedRung.nickname()} is a preference, not a resolution or frame-rate ceiling. " +
-                    "This choice is ${evidenceLabel(chosenSource)}; sustained device performance and destination-specific upload capacity are not measured at start.$uploadNote Your saved profile is unchanged."
+                    "This choice is ${evidenceLabel(chosenSource)}; sustained device performance and destination-specific upload capacity are not yet measured at start.$uploadNote Your saved profile is unchanged."
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
                 "Smart Auto used 75% of the short upload sample as an aggregate session budget, reserved AAC for every selected output, then selected ${rung.nickname()} at $kbps kbps video per destination (ceiling $uploadSafeKbps kbps). " +
-                    "The lower of two samples is not destination-specific or sustained, and is no delivery guarantee. Your saved ${requestedRung.nickname()} is unchanged."
+                    "The lower of two samples is not destination-specific or sustained, and is not a guarantee of delivery. Your saved ${requestedRung.nickname()} is unchanged."
             } else if (mode == StreamingMode.AUTO && rung != requestedRung && requestedInitFailed) {
                 "A recorded encoder initialization failed for the exact requested ${requestedRung.nickname()} configuration. " +
                     "Smart Auto is using ${rung.nickname()} (${evidenceLabel(chosenSource)}); the saved profile is unchanged. " +

@@ -26,7 +26,9 @@ DualOutputPlan ProfileOutputQualification ProfileTransactionLineage AsiCoordinat
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence VideoTimestampEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState
 SharedEncoderSmartAuto SharedNetworkHealth SharedMediaEvidence SharedCodecSocketLineage VideoFrameLineage SharedVideoFrameLineage SessionMediaAssessment DeliveryHealth VideoLineageHealth AudioDeliveryHealth CaptureOutputHealth CaptureSessionPolicy SharedOutputReadiness StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy
-OutputAggregate StreamSessionDiagnostics StreamConnectionPolicy StreamRecoveryDriver StreamSessionGate StreamCallbackRouter ExtraOutputSlot'''.split()
+OutputAggregate OutputStatusCodec StreamSessionDiagnostics StreamConnectionPolicy StreamRecoveryDriver StreamSessionGate StreamCallbackRouter ExtraOutputSlot
+EncoderInitResultLedger DeviceCapabilityQualification MediaExecutionConfig ActiveWorkloadSummary
+RuntimePerformanceEvidence ThermalAdaptivePolicy MemoryPressurePolicy CpuGpuPressurePolicy RuntimeAdaptationCoordinator RuntimeAdaptationBridge SmartAutoLoop'''.split()
 tests = '''PreviewCpuPressureTest ProfileTransactionLineageTest ProfileOutputQualificationTest RequestedMediaEvidenceTest StartupProfileFenceTest StageCadenceIntegrationTest CaptureCadenceTrackerTest VideoTimestampEvidenceTest AudioLegDiagnosisTest CodecObservationIntegrationTest OptionalOutputGateTest IntegratedPacingLoopTest ForceRenderRetryPolicyTest AudioFreshRecoveryIntegrationTest CombinedWorkloadActuationTest ManualWorkloadIntegrationTest AudioProtectionIntegrationTest AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
 AsiCoordinatorTest AsiManualBitrateActuationTest EncoderGroupMembershipFenceTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
 EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
@@ -37,6 +39,10 @@ files += [base.parent / 'overlay/FloatingAsiModel.kt', base.parent / 'overlay/Ov
           root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAsiModelTest.kt',
           root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayRefreshPolicyTest.kt',
           base.parent / 'destinations/DestinationProfile.kt',
+          base.parent / 'destinations/RtmpProviderIdentity.kt',
+          base.parent / 'destinations/CustomDestinations.kt',
+          root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamDestination.kt',
+          root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
           root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt',
           root / 'rootencoder-encoder/src/main/java/com/pedro/encoder/video/VideoCodecLineageObserver.kt',
