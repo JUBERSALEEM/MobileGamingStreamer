@@ -33,7 +33,14 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.StartupProfileFence
+import com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions
+import com.jubersaleem.mobilegamingstreamer.capture.StartupReviewInputs
+import com.jubersaleem.mobilegamingstreamer.capture.StartupReviewOutputInput
+import com.jubersaleem.mobilegamingstreamer.capture.StartupReviewTransaction
+import com.jubersaleem.mobilegamingstreamer.capture.StartupReviewTransactionPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.StartupSessionSettings
+import com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence
 import com.jubersaleem.mobilegamingstreamer.capture.EncoderConfig
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
@@ -198,6 +205,45 @@ class MainActivity : ComponentActivity() {
     private var lastStartupUploadProbeAtElapsedMs = Long.MIN_VALUE / 2
     private val startupUploadProbe by lazy { com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityProbe() }
 
+    private data class StartupNetworkSnapshot(
+        val identity: Long?,
+        val uploadIdentity: Long?,
+        val state: StartupNetworkEvidence.State,
+        val metered: Boolean?,
+        val internet: Boolean,
+        val validated: Boolean,
+        val captive: Boolean,
+        val notMeteredCapability: Boolean
+    ) {
+        fun fingerprintState(): String = listOf(
+            state.name,
+            "metered=${metered?.toString() ?: "unknown"}",
+            "internet=$internet",
+            "validated=$validated",
+            "captive=$captive",
+            "notMetered=$notMeteredCapability"
+        ).joinToString("|")
+    }
+
+    private data class StartupSceneReviewIdentity(val name: String, val displayRevision: String)
+
+    private data class StartupReviewEnvironment(
+        val outputRefs: List<OutputRef>,
+        val requests: List<StreamRequest>,
+        val savedProfiles: Map<String, DestinationProfile>,
+        val sceneIdentities: Map<String, StartupSceneReviewIdentity>,
+        val dualActive: Boolean,
+        val conditions: StartupPreflightConditions,
+        val network: StartupNetworkSnapshot,
+        val inputs: StartupReviewInputs
+    )
+
+    private data class PreparedStartupReview(
+        val outputRefs: List<OutputRef>,
+        val guideReview: StartupGuideReview,
+        val transaction: StartupReviewTransaction
+    )
+
     // Phase 07: bounded, session-aware cache for the platform codec-list evidence.
     // The platform reader never runs per frame; the UI and selection paths read the cache,
     // which re-reads only on explicit refresh or session start.
@@ -210,56 +256,66 @@ class MainActivity : ComponentActivity() {
     private var consentedRequestedProfiles: Map<String, DestinationProfile>? = null
     private var consentedOutputProfiles: Map<String, DestinationProfile>? = null
     private var consentedSessionSettings: StartupSessionSettings? = null
+    /** The report and route the user actually confirmed; never reselect at handoff. */
+    private var pendingStartupReviewTransaction: StartupReviewTransaction? = null
+    private var acceptedStartupReviewTransaction: StartupReviewTransaction? = null
     private fun currentStartupSessionSettings() = StartupSessionSettings(
         audioMode, EncoderConfig.iframeOrDefault(iframeSeconds.toIntOrNull() ?: 0),
         visualMode.name, VisualQualityPolicy.encode(visualCustom), streamingMode.name)
     private var preflightConditionsAtMs = Long.MIN_VALUE / 2
     private var preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions()
+    private fun startupNetworkSnapshot(): StartupNetworkSnapshot {
+        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
+            catch (_: RuntimeException) { null }
+        val network = try { manager?.activeNetwork } catch (_: RuntimeException) { null }
+        val capabilities = try { network?.let { manager?.getNetworkCapabilities(it) } }
+            catch (_: RuntimeException) { null }
+        val internet = try {
+            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        } catch (_: RuntimeException) { false }
+        val validated = try {
+            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        } catch (_: RuntimeException) { false }
+        val captive = try {
+            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+        } catch (_: RuntimeException) { false }
+        val notMetered = try {
+            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        } catch (_: RuntimeException) { false }
+        val metered = try { manager?.isActiveNetworkMetered } catch (_: RuntimeException) { null }
+        val stillActive = try { network != null && manager?.activeNetwork == network } catch (_: RuntimeException) { false }
+        val identity = (try { network?.networkHandle } catch (_: RuntimeException) { null })
+            .takeIf { stillActive }
+        val state = StartupNetworkEvidence.classify(stillActive, internet, validated, captive)
+        val usableIdentity = identity.takeIf {
+            state == StartupNetworkEvidence.State.VALIDATED && notMetered && metered == false
+        }
+        return StartupNetworkSnapshot(identity, usableIdentity, state, metered, internet, validated, captive, notMetered)
+    }
+
     /** Avoid repeated ActivityManager calls during Compose recomposition. */
-    private fun startupConditions(): com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions {
+    private fun startupConditions(
+        network: StartupNetworkSnapshot = startupNetworkSnapshot()
+    ): StartupPreflightConditions {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - preflightConditionsAtMs >= 5_000) {
             preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readStartupConditions(this)
             preflightConditionsAtMs = now
         }
-        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
-            catch (_: RuntimeException) { null }
-        val activeNetwork = try { manager?.activeNetwork } catch (_: RuntimeException) { null }
-        val activeCapabilities = try { activeNetwork?.let { manager?.getNetworkCapabilities(it) } }
-            catch (_: RuntimeException) { null }
-        val activeUnmeteredValidated = try {
-            activeCapabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-                activeCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                activeCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
-                manager?.isActiveNetworkMetered == false
-        } catch (_: RuntimeException) { false }
-        val sameNetwork = try { manager?.activeNetwork == activeNetwork } catch (_: RuntimeException) { false }
-        val activeNetworkId = activeNetwork?.networkHandle.takeIf { activeUnmeteredValidated && sameNetwork }
-        val measuredUpload = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.usableEstimateBps(
-            startupUploadEvidence, activeNetworkId, now)
+        val measuredUpload = StartupUploadCapacityPolicy.usableEstimateBps(
+            startupUploadEvidence, network.uploadIdentity, now)
         return preflightConditions.copy(
             estimatedUploadBps = measuredUpload,
             conservativeWhenUploadUnknown = true
         )
     }
     private fun startStartupUploadPreflight() {
-        if (startupUploadProbeState == "CHECKING") return
+        if (streamingMode != StreamingMode.AUTO || currentLiveSelection().isEmpty() ||
+            computeGoLiveBlockReason() != null || startupUploadProbeState == "CHECKING") return
         val now = android.os.SystemClock.elapsedRealtime()
-        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
-            catch (_: RuntimeException) { null }
-        val network = try { manager?.activeNetwork } catch (_: RuntimeException) { null }
-        val rawNetworkId = try { network?.networkHandle } catch (_: RuntimeException) { null }
-        val capabilities = try { network?.let { manager?.getNetworkCapabilities(it) } }
-            catch (_: RuntimeException) { null }
-        val sameNetwork = try { manager?.activeNetwork == network } catch (_: RuntimeException) { false }
-        val networkId = rawNetworkId.takeIf { sameNetwork }
-        val unmeteredValidated = try {
-            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-                capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
-                manager?.isActiveNetworkMetered == false
-        } catch (_: RuntimeException) { false }
-        val usableNetworkId = networkId.takeIf { unmeteredValidated }
+        val network = startupNetworkSnapshot()
+        val networkId = network.identity
+        val usableNetworkId = network.uploadIdentity
         val reusable = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.usableEstimateBps(
             startupUploadEvidence, usableNetworkId, now)
         if (reusable != null) {
@@ -390,9 +446,47 @@ class MainActivity : ComponentActivity() {
         if (newFailure) startupGuideVisible = true
     }
 
+    private fun clearStartupReviewTransactions() {
+        pendingStartupReviewTransaction = null
+        acceptedStartupReviewTransaction = null
+        consentedRequestedProfiles = null
+        consentedOutputProfiles = null
+        consentedSessionSettings = null
+    }
+
+    /** A stale consent snapshot must fail closed before any external side effect. */
+    private fun ensureAcceptedStartupReviewCurrent(): Boolean {
+        val transaction = acceptedStartupReviewTransaction
+        val current = if (transaction == null) null else
+            runCatching { currentStartupReviewInputs() }.getOrNull()
+        if (transaction != null && current != null && StartupReviewTransactionPolicy.isCurrent(
+                transaction, current, android.os.SystemClock.elapsedRealtime())) return true
+
+        clearStartupReviewTransactions()
+        consentedRequestedProfiles = null
+        consentedOutputProfiles = null
+        consentedSessionSettings = null
+        provisionCancelled = true
+        provisioning = false
+        pendingLive = false
+        broadcastStarting = false
+        provisioned = null
+        startupGate.cancel()
+        status = if (transaction == null) {
+            "The confirmed review is no longer available. Review the plan again before starting."
+        } else {
+            "Stream setup changed or the review expired before startup completed. Review the plan again before starting."
+        }
+        showStartupStage("ERROR", status)
+        applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+            "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.OUTPUT_ROUTING))
+        return false
+    }
+
     private fun failStartup(message: String) {
         // Retire permission/worker ownership before showing a recoverable error.
         cancelStartupUploadPreflight()
+        clearStartupReviewTransactions()
         startupGate.cancel()
         consentedOutputProfiles = null
         consentedRequestedProfiles = null
@@ -866,6 +960,7 @@ class MainActivity : ComponentActivity() {
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
         cancelStartupUploadPreflight()
+        clearStartupReviewTransactions()
         consentedOutputProfiles = null
         consentedRequestedProfiles = null
         consentedSessionSettings = null
@@ -902,6 +997,7 @@ class MainActivity : ComponentActivity() {
         goLiveTapPending = false
         goLiveTapGeneration += 1L
         broadcastConsentSummary = null
+        clearStartupReviewTransactions()
         consentedOutputProfiles = null
         consentedRequestedProfiles = null
         consentedSessionSettings = null
@@ -993,6 +1089,7 @@ class MainActivity : ComponentActivity() {
                 if (attempt != null) RtmpBroadcastService.notifyCaptureReauthDeniedForAttempt(this, attempt)
                 return@registerForActivityResult
             }
+            clearStartupReviewTransactions()
             startupGate.cancel()
             consentedOutputProfiles = null
             consentedRequestedProfiles = null
@@ -1042,6 +1139,7 @@ class MainActivity : ComponentActivity() {
                 status = "Screen sharing permission was not granted"
                 showStartupStage("ERROR", status + ". Tap Start again and confirm Android screen sharing.")
                 CrashCapture.crumb(this, "consent denied")
+                clearStartupReviewTransactions()
                 startupGate.cancel()
                 consentedOutputProfiles = null
                 consentedRequestedProfiles = null
@@ -1073,6 +1171,7 @@ class MainActivity : ComponentActivity() {
             // P1: a STOP that raced consent sinks this completion —
             // no session may launch after the user cancelled.
             if (!startupGate.isCurrent(startupToken)) {
+                clearStartupReviewTransactions()
                 consentedOutputProfiles = null
                 consentedRequestedProfiles = null
                 consentedSessionSettings = null
@@ -1088,6 +1187,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return@registerForActivityResult
             }
+            if (!ensureAcceptedStartupReviewCurrent()) return@registerForActivityResult
             showStartupStage("VALIDATING", "Screen sharing approved. Validating destination keys and output plan.")
             CrashCapture.crumb(this, "consent granted")
             // N3/N4/Part E handoff: the YouTube leg (when selected)
@@ -1106,6 +1206,7 @@ class MainActivity : ComponentActivity() {
                 "YouTube preparation is no longer available. Tap GO LIVE for a fresh attempt."
             } else null
             if (handoffBlock != null) {
+                clearStartupReviewTransactions()
                 consentedOutputProfiles = null
                 consentedRequestedProfiles = null
                 consentedSessionSettings = null
@@ -1132,12 +1233,18 @@ class MainActivity : ComponentActivity() {
             // Phase 3: each endpoint is resolved ONCE, from the same sources
             // the primary/secondary/extra extras use, so the v2 plan can never
             // disagree with them.
-            val liveRouting = resolveDestinationPlan(
+            val reviewTransaction = acceptedStartupReviewTransaction ?: run {
+                failStartup("The confirmed review is no longer available. Review the plan again before starting.")
+                return@registerForActivityResult
+            }
+            val liveRouting = resolveReviewedDestinationPlan(
                 outputs = outputs,
-                directRtmpUrl = direct?.rtmpUrl
+                directRtmpUrl = direct?.rtmpUrl,
+                transaction = reviewTransaction
             )
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
+                clearStartupReviewTransactions()
                 consentedOutputProfiles = null
                 consentedRequestedProfiles = null
                 consentedSessionSettings = null
@@ -1158,6 +1265,7 @@ class MainActivity : ComponentActivity() {
             if (!StartupProfileFence.matchesBoth(consentedRequestedProfiles, consentedOutputProfiles,
                     liveRouting.requestedProfiles, liveSelectedProfiles) ||
                 consentedSessionSettings != currentStartupSessionSettings()) {
+                clearStartupReviewTransactions()
                 consentedOutputProfiles = null
                 consentedRequestedProfiles = null
                 consentedSessionSettings = null
@@ -1171,9 +1279,7 @@ class MainActivity : ComponentActivity() {
                     "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.OUTPUT_ROUTING))
                 return@registerForActivityResult
             }
-            consentedOutputProfiles = null
-            consentedRequestedProfiles = null
-            consentedSessionSettings = null
+            clearStartupReviewTransactions()
             val independent = routed.usesIndependentPipelines
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
             if (!independent && plan == null) {
@@ -1788,7 +1894,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 StartupGuide.next(startupStage, streamingMode) != null -> {
                                     val next = StartupGuide.next(startupStage, streamingMode)!!
-                                    if (next == "OUTPUT") startStartupUploadPreflight()
+                                    if (next == "OUTPUT") {
+                                        if (streamingMode == StreamingMode.AUTO) startStartupUploadPreflight()
+                                        else if (startupUploadProbeState == "CHECKING") cancelStartupUploadPreflight()
+                                    }
                                     showStartupStage(next, "Review each named platform. Controls save immediately; verify the selected plan before publishing.")
                                 }
                                 startupStage in listOf("ERROR", "STOPPED") -> {
@@ -1836,6 +1945,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissBroadcastConsent = {
                             broadcastConsentSummary = null
+                            clearStartupReviewTransactions()
                             startupGuideVisible = true
                             showStartupStage("OUTPUT", "Publication review was cancelled. Check outputs, then continue only when you are ready to publish.")
                         },
@@ -2264,34 +2374,79 @@ class MainActivity : ComponentActivity() {
         }
         if (goLiveTapPending || broadcastActive || broadcastStarting || provisioning) return
         if (requestMissingMicrophoneDisclosure()) return
-        val selection = currentLiveSelection()
-        val outputs = planOutputs(selection)
-        val vertical = YouTubeDualVerticalSettings.read(this)
-        val review = startupReviewPlan()
-        val setupProblem = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata) ?: review.blockReason ?: review.pictureBlock(visualMode, visualCustom)
-        if (setupProblem != null) { status = setupProblem; return }
-        val summary = BroadcastConsentText.build(
-            destinationLabels = outputs.map { it.label },
-            audioMode = audioMode,
-            youtubePrivacy = if (selection.youtube) directPrivacy else null,
-            plainRtmp = outputs.any { it.serverUrl.startsWith("rtmp://", ignoreCase = true) } ||
-                (selection.youtube && vertical.enabled && vertical.serverUrl.startsWith("rtmp://", ignoreCase = true))
-        ) + review.consentDetail(broadcastMetadata,
-            visualMode.name + " · " + VisualQualityPolicy.encode(visualCustom) + " · selection mode " + streamingMode.name +
-                " · keyframe interval " + currentStartupSessionSettings().iframeSeconds + " s")
-        // Re-confirm if configuration changed while the summary was open.
-        if (!confirmed || broadcastConsentSummary != summary) {
+        if (confirmed) {
+            val reviewed = pendingStartupReviewTransaction
+            val visibleSummary = broadcastConsentSummary
+            if (reviewed == null || visibleSummary == null) {
+                clearStartupReviewTransactions()
+                broadcastConsentSummary = null
+                status = "The reviewed plan is no longer available. Review it again before starting."
+                showStartupStage("OUTPUT", status)
+                return
+            }
+            val currentInputs = runCatching { currentStartupReviewInputs() }.getOrNull()
+            if (currentInputs == null || !StartupReviewTransactionPolicy.isCurrent(
+                    reviewed, currentInputs, android.os.SystemClock.elapsedRealtime())) {
+                clearStartupReviewTransactions()
+                broadcastConsentSummary = null
+                consentedRequestedProfiles = null
+                consentedOutputProfiles = null
+                consentedSessionSettings = null
+                status = "Stream setup changed or the review expired. Review the plan again before starting."
+                showStartupStage("OUTPUT", status)
+                return
+            }
+            val setupProblem = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata)
+            if (setupProblem != null) {
+                clearStartupReviewTransactions()
+                broadcastConsentSummary = null
+                status = setupProblem
+                showStartupStage("OUTPUT", status)
+                return
+            }
+            pendingStartupReviewTransaction = null
+            acceptedStartupReviewTransaction = reviewed
+            consentedSessionSettings = currentStartupSessionSettings()
+            consentedRequestedProfiles = reviewed.requestedProfiles
+            consentedOutputProfiles = reviewed.selectedProfiles
+            com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.freezeReviewedScenes(
+                this, reviewed.report.selections.mapNotNull { it.selected })
+            broadcastConsentSummary = null
+        } else {
+            val prepared = try {
+                buildStartupReviewTransaction()
+            } catch (_: Exception) {
+                clearStartupReviewTransactions()
+                broadcastConsentSummary = null
+                status = "Could not build a consistent startup review. Check destinations and try again."
+                showStartupStage("OUTPUT", status)
+                return
+            }
+            val selection = currentLiveSelection()
+            val vertical = YouTubeDualVerticalSettings.read(this)
+            val review = prepared.guideReview
+            val setupProblem = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata)
+                ?: review.blockReason ?: review.pictureBlock(visualMode, visualCustom)
+            if (setupProblem != null) {
+                clearStartupReviewTransactions()
+                broadcastConsentSummary = null
+                status = setupProblem
+                return
+            }
+            val summary = BroadcastConsentText.build(
+                destinationLabels = prepared.outputRefs.map { it.label },
+                audioMode = audioMode,
+                youtubePrivacy = if (selection.youtube) directPrivacy else null,
+                plainRtmp = prepared.outputRefs.any { it.serverUrl.startsWith("rtmp://", ignoreCase = true) } ||
+                    (selection.youtube && vertical.enabled && vertical.serverUrl.startsWith("rtmp://", ignoreCase = true))
+            ) + review.consentDetail(broadcastMetadata,
+                visualMode.name + " · " + VisualQualityPolicy.encode(visualCustom) + " · selection mode " + streamingMode.name +
+                    " · keyframe interval " + prepared.transaction.report.iframeSeconds + " s")
+            pendingStartupReviewTransaction = prepared.transaction
             broadcastConsentSummary = summary
             showStartupStage("REVIEW", "Review destinations, privacy, audio and publication before Android permissions.")
             return
         }
-        consentedSessionSettings = currentStartupSessionSettings()
-        consentedRequestedProfiles = review.outputs.associate { it.id to it.requested }
-        consentedOutputProfiles = review.outputs.mapNotNull { output ->
-            output.selection.selected?.let { output.id to it }
-        }.toMap()
-        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.freezeReviewedScenes(this,
-            review.outputs.mapNotNull { it.selection.selected })
         broadcastConsentSummary = null
         goLiveTapPending = true
         startupGuideVisible = true
@@ -2333,6 +2488,7 @@ class MainActivity : ComponentActivity() {
         if (requestMissingMicrophoneDisclosure()) return
         if (broadcastActive || broadcastStarting) { status = "Broadcast is already running or starting"; return }
         if (provisioning) { status = "Preparing your YouTube broadcast…"; return }
+        if (!ensureAcceptedStartupReviewCurrent()) return
         // P1: every GO LIVE mints a startup generation; STOP cancels
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
@@ -2354,6 +2510,10 @@ class MainActivity : ComponentActivity() {
             youTubeChannelMissing = isYouTubeChannelMissing()
         )
         if (gate != null) {
+            clearStartupReviewTransactions()
+            consentedRequestedProfiles = null
+            consentedOutputProfiles = null
+            consentedSessionSettings = null
             CrashCapture.crumb(this, "go-live blocked")
             val legacyDefault = selection.customIds.contains(CustomDestinationPolicy.LEGACY_ID)
             val legacyNeedsKey = legacyDefault && !hasCustomKey(CustomDestinationPolicy.LEGACY_ID)
@@ -2372,8 +2532,9 @@ class MainActivity : ComponentActivity() {
         // the Stream-page server/key for backward compatibility.
         if (selection.customIds.contains(CustomDestinationPolicy.LEGACY_ID)) {
             val normalizedServer = server.trim()
-            if (key.isBlank()) { showStreamKeyDialog = true; status = "Stream key required"; return }
+            if (key.isBlank()) { clearStartupReviewTransactions(); showStreamKeyDialog = true; status = "Stream key required"; return }
             if (!StreamUrlValidator.isValidRtmpServerUrl(normalizedServer)) {
+                clearStartupReviewTransactions()
                 status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"; return
             }
             server = normalizedServer
@@ -2382,6 +2543,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     StreamKeyVault.save(this, key)
                 } catch (error: Exception) {
+                    clearStartupReviewTransactions()
                     status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
                     return
                 }
@@ -2473,12 +2635,18 @@ class MainActivity : ComponentActivity() {
                             status = "YouTube connected — continuing GO LIVE"
                             startBroadcastFlow()
                         }
-                        is ChatDeviceAuth.State.Denied ->
+                        is ChatDeviceAuth.State.Denied -> {
+                            clearStartupReviewTransactions()
                             status = result.reason.ifBlank { "Google sign-in was cancelled" }
-                        is ChatDeviceAuth.State.Failed ->
+                        }
+                        is ChatDeviceAuth.State.Failed -> {
+                            clearStartupReviewTransactions()
                             status = result.reason.ifBlank { "Google sign-in failed" }
-                        else -> status =
-                            "Google sign-in didn't finish — tap GO LIVE to try again."
+                        }
+                        else -> {
+                            clearStartupReviewTransactions()
+                            status = "Google sign-in didn't finish — tap GO LIVE to try again."
+                        }
                     }
                 } catch (_: Exception) {
                 }
@@ -2495,6 +2663,8 @@ class MainActivity : ComponentActivity() {
      * STOP (or a newer GO LIVE) sinks this round's completion.
      */
     private fun startProvisioning(generation: Long) {
+        if (!ensureAcceptedStartupReviewCurrent()) return
+        val reviewTransaction = acceptedStartupReviewTransaction ?: return
         provisioning = true
         provisionCancelled = false
         broadcastStarting = true
@@ -2519,19 +2689,21 @@ class MainActivity : ComponentActivity() {
         // profile is authoritative (that is the whole point of Part B);
         // the global picker is only a fallback for a session that
         // somehow has no stored profile for it.
-        val youTubeSelected = planOutputs(currentLiveSelection()).any { it.isYouTube }
-        val directProfile = if (youTubeSelected) {
-            startupReviewPlan().outputs.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }?.selection?.selected
-        } else {
-            null
+        val youTubeSelected = reviewTransaction.report.selections.any {
+            it.destinationId == CustomDestinationPolicy.YOUTUBE_ID
         }
+        val directProfile = if (youTubeSelected) {
+            reviewTransaction.report.selections.firstOrNull {
+                it.destinationId == CustomDestinationPolicy.YOUTUBE_ID
+            }?.selected
+        } else null
         val declaredProfile = directProfile?.let {
             CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))
         } ?: CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
         // Dual-stream broadcasts are created with Autostart off so Studio's
         // vertical layout editor is available. The dual path then requests LIVE.
-        val dualPlanned = planOutputs(currentLiveSelection()).any {
-            it.id == YouTubeDualVerticalSettings.OUTPUT_ID
+        val dualPlanned = reviewTransaction.report.selections.any {
+            it.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID
         }
         // Reserve the other selected YouTube ingestion keys BEFORE Direct chooses an idle stream.
         // In particular Studio's vertical key may also appear in liveStreams.list.
@@ -2575,6 +2747,7 @@ class MainActivity : ComponentActivity() {
                             status = if (awaitingYouTubeGrant) {
                                 "Complete Google sign-in to connect YouTube — GO LIVE resumes automatically."
                             } else {
+                                clearStartupReviewTransactions()
                                 "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
                             }
                             // P0: the phase records that sign-in is the
@@ -2724,6 +2897,7 @@ class MainActivity : ComponentActivity() {
             }
             provisioning = false
             if (failure != null || provisioned == null) {
+                clearStartupReviewTransactions()
                 broadcastStarting = false
                 status = failure?.message ?: "YouTube provisioning failed."
                 showStartupStage("ERROR", status)
@@ -2742,6 +2916,7 @@ class MainActivity : ComponentActivity() {
                 this@MainActivity,
                 "provisioning ok reused=" + (provisioned?.reused == true)
             )
+            if (!ensureAcceptedStartupReviewCurrent()) return@runOnUiThread
             this.provisioned = provisioned
             pendingLive = true
             broadcastStarting = true
@@ -2835,7 +3010,7 @@ class MainActivity : ComponentActivity() {
     ): LiveOutputPlan? {
         val profiles = destinationProfiles()
         // Step 2: the configuration selected by the streaming mode for this GO LIVE
-        // (set by resolveDestinationPlan just before this call). Saved profiles are
+        // (set from the accepted review transaction before this call). Saved profiles are
         // the fallback only.
         val selected = liveSelectedProfiles
         val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
@@ -2867,114 +3042,59 @@ class MainActivity : ComponentActivity() {
         val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
-    /**
-     * Phase 3: build the per-destination plan (endpoints + routes).
-     *
-     * Routes are decided by [DestinationRouting], the same pure logic the
-     * tests cover, so the app and the service cannot disagree about which
-     * destinations get their own pipeline. A refusal is returned to the
-     * caller, which stops GO LIVE with the named reason.
-     */
-    private fun resolveDestinationPlan(
+    /** Build endpoints from the frozen review route without running selection or routing again. */
+    private fun resolveReviewedDestinationPlan(
         outputs: List<OutputRef>,
-        directRtmpUrl: String?
+        directRtmpUrl: String?,
+        transaction: StartupReviewTransaction
     ): LiveRouting {
         val empty = DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
-        if (outputs.isEmpty()) {
-            return LiveRouting(
-                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.NoDestinations),
-                empty
-            )
+        fun refusal(reason: DestinationRouting.Refusal) = LiveRouting(
+            DestinationRouting.Routed(emptyList(), reason), empty)
+        val reviewedIds = transaction.report.selections.map { it.destinationId }
+        if (outputs.isEmpty()) return refusal(DestinationRouting.Refusal.NoDestinations)
+        if (outputs.map { it.id } != reviewedIds || !transaction.report.startable || !transaction.routed.isStartable) {
+            return refusal(DestinationRouting.Refusal.InvalidPlan)
         }
-        val profiles = destinationProfiles()
-        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
-        val requestedRaw = outputs.map { output ->
-            val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
-            val profile = dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile(
-                orientation = if (orientation == "PORTRAIT") {
-                    OutputOrientation.PORTRAIT
-                } else {
-                    OutputOrientation.LANDSCAPE
-                },
-                quality = quality,
-                fps = fps.toIntOrNull() ?: 30
-            )
+
+        val urlsById = linkedMapOf<String, String>()
+        for (output in outputs) {
             val url = when {
                 output.isYouTube && directRtmpUrl != null -> directRtmpUrl
                 output.isYouTube -> ""
-                // The vertical feed never falls back to the generic manual URL:
-                // a missing second key stops the session by name instead.
+                // The vertical feed never falls back to the generic manual URL.
                 output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
                     YouTubeDualVerticalSettings.publishUrl(this).orEmpty()
                 else -> customOutputUrl(output).orEmpty()
             }.trim()
-            DestinationRouting.Requested(
-                destinationId = id,
-                label = output.label,
-                profile = profile,
-                endpointConfigured = url.isNotBlank()
-            ) to url
-        }
-        // Reject malformed nonblank endpoints before capability routing or the
-        // service launch. A blank URL is left to the routing check, which names
-        // the missing destination.
-        requestedRaw.firstOrNull { (_, url) ->
-            url.isNotBlank() && (url.length > DestinationPlanCodec.MAX_ENDPOINT_CHARS ||
-                !StreamUrlValidator.isValidRtmpServerUrl(url))
-        }?.let { (request, _) ->
-            return LiveRouting(
-                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidEndpoint(request.label)),
-                DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
-            )
-        }
-        val planned = outputs.zip(requestedRaw).map { (output, entry) ->
-            PlannedEndpoint(output.label, plannedRole(output), entry.second)
-        }
-        if (planned.none { it.url.isBlank() }) {
-            YouTubeDualStreamPolicy.preflight(planned)?.let { reason ->
-                CrashCapture.crumb(this, "ingest preflight refused")
-                return LiveRouting(
-                    DestinationRouting.Routed(
-                        emptyList(),
-                        DestinationRouting.Refusal.IngestConflict(reason)
-                    ),
-                    DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
-                )
+            if (url.isBlank()) return refusal(DestinationRouting.Refusal.MissingEndpoint(output.label))
+            if (url.length > DestinationPlanCodec.MAX_ENDPOINT_CHARS || !StreamUrlValidator.isValidRtmpServerUrl(url)) {
+                return refusal(DestinationRouting.Refusal.InvalidEndpoint(output.label))
             }
+            urlsById[output.id] = url
         }
-        // Step 2: the streaming mode turns each saved profile into the configuration
-        // this device advertises. A selection that cannot run stops the session with a
-        // named reason. Nothing is lowered silently: each change is shown before start.
-        val report = selectStartupProfiles(requestedRaw.map { (req, _) ->
-            StreamRequest(req.destinationId, req.label, req.profile)
-        })
-        report.refusal()?.let { (label, reason) ->
-            return LiveRouting(
-                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidProfile(label, reason)),
-                empty
-            )
+
+        val planned = outputs.map { output -> PlannedEndpoint(output.label, plannedRole(output), urlsById.getValue(output.id)) }
+        YouTubeDualStreamPolicy.preflight(planned)?.let { reason ->
+            CrashCapture.crumb(this, "ingest preflight refused")
+            return refusal(DestinationRouting.Refusal.IngestConflict(reason))
         }
-        val selectedById = report.selections.mapNotNull { s -> s.selected?.let { s.destinationId to it } }.toMap()
-        liveSelectedProfiles = selectedById
-        val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
-            report, requestedRaw.map { it.first }, liveCapabilityProbe())
-        if (!routed.isStartable) return LiveRouting(routed, empty)
-        val v2Plan = try {
+
+        val decoded = try {
             com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.handoff(
-                routed,
-                urlsById = requestedRaw.associate { (req, url) -> req.destinationId to url },
-                labelsById = requestedRaw.map { it.first }.associate { it.destinationId to it.label }
+                transaction.routed,
+                urlsById = urlsById,
+                labelsById = outputs.associate { it.id to it.label }
             )
         } catch (_: IllegalArgumentException) {
-            return LiveRouting(
-                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidPlan), empty
-            )
+            return refusal(DestinationRouting.Refusal.InvalidPlan)
         }
+        liveSelectedProfiles = transaction.selectedProfiles
         return LiveRouting(
-            routed,
-            v2Plan,
-            requestedRaw.associate { (req, _) -> req.destinationId to req.profile },
-            report.iframeSeconds
+            transaction.routed,
+            decoded,
+            transaction.requestedProfiles,
+            transaction.report.iframeSeconds
         )
     }
 
@@ -3100,6 +3220,7 @@ class MainActivity : ComponentActivity() {
             .putString(StreamingModeCodec.PREFS_KEY, StreamingModeCodec.encode(StreamingMode.CUSTOM))
             .commit()
         if (!saved) { status = "Could not save video settings. Previous settings retained."; return }
+        if (startupUploadProbeState == "CHECKING") cancelStartupUploadPreflight()
         qualityValue?.let { quality = it }
         fpsValue?.let { fps = it.toString() }
         streamBitrateMbps = profileDefaultMbps(quality, fps)
@@ -3133,6 +3254,7 @@ class MainActivity : ComponentActivity() {
                 .commit()
         }.getOrDefault(false)
         if (!saved) { status = "Could not save matching output profiles. Try again."; return }
+        if (startupUploadProbeState == "CHECKING") cancelStartupUploadPreflight()
         streamingMode = StreamingMode.CUSTOM
         liveSelectedProfiles = emptyMap()
         authGateTick += 1
@@ -3182,18 +3304,21 @@ class MainActivity : ComponentActivity() {
      * A differing profile is reported here *before* the tap, which is
      * the whole point of saving profiles independently.
      */
-    /** Both review and handoff run the same whole-session experience selection. */
-    private fun selectStartupProfiles(requests: List<StreamRequest>): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
+    /** Resolve once for review; the handoff consumes this frozen report rather than selecting again. */
+    private fun selectStartupProfiles(
+        requests: List<StreamRequest>,
+        conditions: StartupPreflightConditions = startupConditions()
+    ): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
         val now = System.currentTimeMillis()
         val sessionSettings = currentStartupSessionSettings()
-        // The same pure production resolver is used by review and the actual
-        // destination handoff. At preflight, runtime evidence is intentionally
-        // absent; only honest codec advertisement/init evidence can qualify here.
+        // This is the production review resolver. The asynchronous handoff uses
+        // its frozen report and route, not a fresh selector result. At preflight,
+        // runtime evidence is intentionally absent; only honest codec evidence qualifies.
         return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.select(
             requests = requests,
             mode = streamingMode,
             evidence = encoderEvidence,
-            conditions = startupConditions(),
+            conditions = conditions,
             records = com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now),
             nowWallMs = now,
             keyFor = { selections ->
@@ -3206,83 +3331,169 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Network validation is kept distinct from the bounded upload sample. The
-     * latter is accepted only on the same validated, unmetered default network
-     * and expires after 30 seconds; it is never described as destination capacity. */
-    private fun startupNetworkNote(): String {
-        val state = runCatching {
-            val manager = getSystemService(android.net.ConnectivityManager::class.java)
-                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
-            val network = manager.activeNetwork
-                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
-            val caps = manager.getNetworkCapabilities(network)
-                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
-            if (manager.activeNetwork != network) return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
-            com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.classify(true,
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
-        }.getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN)
-        val (networkId, meteredNow) = runCatching {
-            val manager = getSystemService(android.net.ConnectivityManager::class.java)
-                ?: return@runCatching null to false
-            val network = manager.activeNetwork ?: return@runCatching null to false
-            val caps = manager.getNetworkCapabilities(network) ?: return@runCatching null to manager.isActiveNetworkMetered
-            val metered = manager.isActiveNetworkMetered
-            val validatedUnmetered = !metered &&
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-            (network.networkHandle.takeIf { validatedUnmetered } to metered)
-        }.getOrDefault(null to false)
-        val capacityNote = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.describe(
-            startupUploadEvidence, networkId, android.os.SystemClock.elapsedRealtime(),
-            checking = startupUploadProbeState == "CHECKING", activeNetworkMetered = meteredNow)
-        return com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.describe(state) + "\n" + capacityNote
+    /** Network validation is distinct from the bounded Smart Auto upload sample. */
+    private fun startupNetworkNote(network: StartupNetworkSnapshot): String {
+        val capacityNote = if (streamingMode == StreamingMode.AUTO) {
+            StartupUploadCapacityPolicy.describe(
+                startupUploadEvidence,
+                network.uploadIdentity,
+                android.os.SystemClock.elapsedRealtime(),
+                checking = startupUploadProbeState == "CHECKING",
+                activeNetworkMetered = network.metered == true
+            )
+        } else {
+            "Upload sample is Smart Auto only and is not used in ${streamingMode.label}."
+        }
+        return StartupNetworkEvidence.describe(network.state) + "\n" + capacityNote
     }
 
-    private fun startupReviewPlan(): StartupGuideReview {
-        val outputs = planOutputs(currentLiveSelection())
+    /** Read every input once so selection and the review transaction share one snapshot. */
+    private fun readStartupReviewEnvironment(captureFingerprints: Boolean): StartupReviewEnvironment {
+        val liveSelection = currentLiveSelection()
+        val outputRefs = planOutputs(liveSelection)
         val profiles = destinationProfiles()
-        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
-        val requests = outputs.map { output ->
+        val dualActive = outputRefs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
+        val requests = outputRefs.map { output ->
             StreamRequest(output.id, output.label,
                 dualProfileOverride(output, dualActive) ?: profiles[output.id] ?: DestinationProfile())
         }
-        val report = selectStartupProfiles(requests)
-        val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
-            DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
-        } }
-        val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
-            report, requested, liveCapabilityProbe())
+        val sceneIdentities = linkedMapOf<String, StartupSceneReviewIdentity>()
+        val inputOutputs = outputRefs.zip(requests).map { (output, request) ->
+            val saved = profiles[output.id] ?: request.profile
+            val scene = runCatching {
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, request.profile.sceneId)
+            }.getOrNull()
+            sceneIdentities[output.id] = StartupSceneReviewIdentity(
+                name = scene?.name ?: "Missing scene",
+                displayRevision = scene?.hashCode()?.toUInt()?.toString(16).orEmpty()
+            )
+            StartupReviewOutputInput(
+                id = output.id,
+                label = output.label,
+                saved = saved,
+                requested = request.profile,
+                sceneFingerprint = if (captureFingerprints) {
+                    StartupReviewTransactionPolicy.sceneFingerprint(scene?.toString() ?: "<missing-scene>")
+                } else ""
+            )
+        }
+        val network = startupNetworkSnapshot()
+        val conditions = startupConditions(network)
+        val endpointFingerprints = if (captureFingerprints) outputRefs.associate { output ->
+            val endpointIdentity = if (output.isYouTube) {
+                "DIRECT_YOUTUBE_ENDPOINT_PENDING"
+            } else {
+                runCatching { customOutputUrl(output)?.trim()?.takeIf { it.isNotEmpty() } }
+                    .getOrNull() ?: "MISSING_ENDPOINT"
+            }
+            output.id to StartupReviewTransactionPolicy.endpointFingerprint(output.id, endpointIdentity)
+        } else emptyMap()
+        val uploadEvidence = startupUploadEvidence
+        val inputs = StartupReviewInputs(
+            outputs = inputOutputs,
+            streamingMode = streamingMode.name,
+            sessionSettings = currentStartupSessionSettings(),
+            broadcastMetadata = broadcastMetadata,
+            directTitle = if (liveSelection.youtube) directTitle.ifBlank { "Mobile Gaming Streamer" } else "",
+            directPrivacy = if (liveSelection.youtube) directPrivacy else "",
+            endpointFingerprints = endpointFingerprints,
+            preflightConditions = conditions,
+            encoderEvidenceGeneration = encoderEvidenceGeneration,
+            uploadEvidenceState = startupUploadProbeState + ":" + (uploadEvidence?.state?.name ?: "NONE"),
+            uploadEvidenceRateBps = uploadEvidence?.lowerSampleBps,
+            uploadEvidenceNetworkIdentity = uploadEvidence?.networkIdentity,
+            uploadEvidenceMeasuredAtElapsedMs = uploadEvidence?.measuredAtElapsedMs,
+            uploadEvidenceBytesSent = uploadEvidence?.bytesSent ?: 0,
+            uploadEvidenceSampleCount = uploadEvidence?.sampleCount ?: 0,
+            currentNetworkIdentity = network.identity,
+            currentNetworkState = network.fingerprintState()
+        )
+        return StartupReviewEnvironment(
+            outputRefs = outputRefs.toList(),
+            requests = requests.toList(),
+            savedProfiles = inputOutputs.associate { it.id to it.saved },
+            sceneIdentities = sceneIdentities.toMap(),
+            dualActive = dualActive,
+            conditions = conditions,
+            network = network,
+            inputs = inputs
+        )
+    }
+
+    private fun guideReviewFor(
+        environment: StartupReviewEnvironment,
+        report: com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport,
+        routed: DestinationRouting.Routed
+    ): StartupGuideReview {
+        val uploadChecking = streamingMode == StreamingMode.AUTO && startupUploadProbeState == "CHECKING"
         val preflightWait = when {
-            encoderProbeInFlight && startupUploadProbeState == "CHECKING" ->
+            encoderProbeInFlight && uploadChecking ->
                 "Checking encoder capability and a bounded unmetered upload sample. Review remains unavailable until both checks finish."
             encoderProbeInFlight -> "Checking the device's advertised encoder capability. Review remains unavailable until the check finishes."
-            startupUploadProbeState == "CHECKING" -> "Checking the unmetered upload path. Review remains unavailable until the check finishes."
+            uploadChecking -> "Checking the unmetered upload path. Review remains unavailable until the check finishes."
             else -> null
         }
+        val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(
+            this, environment.requests.map { it.label to it.profile })
         return StartupGuideReview(
             outputs = report.selections.map { selection ->
                 val route = routed.bound.firstOrNull { it.destinationId == selection.destinationId }?.route
-                StartupGuideOutput(selection.destinationId, selection.label,
-                    profiles[selection.destinationId] ?: selection.requested,
-                    selection.requested, selection,
-                    when (route) {
+                val scene = environment.sceneIdentities[selection.destinationId]
+                StartupGuideOutput(
+                    id = selection.destinationId,
+                    label = selection.label,
+                    saved = environment.savedProfiles[selection.destinationId] ?: selection.requested,
+                    requested = selection.requested,
+                    selection = selection,
+                    route = when (route) {
                         DestinationRouting.Route.SHARED_ENCODER -> "shared encoder"
                         DestinationRouting.Route.INDEPENDENT_PIPELINE -> "independent encoder"
                         else -> "not startable"
-                    }, dualActive && (selection.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID || selection.destinationId == CustomDestinationPolicy.YOUTUBE_ID),
-                    sceneName = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.name }.getOrNull() ?: "Missing scene",
-                    sceneFingerprint = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.hashCode()?.toUInt()?.toString(16) }.getOrNull().orEmpty())
+                    },
+                    geometryLocked = environment.dualActive &&
+                        (selection.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID ||
+                            selection.destinationId == CustomDestinationPolicy.YOUTUBE_ID),
+                    sceneName = scene?.name ?: "Missing scene",
+                    sceneFingerprint = scene?.displayRevision.orEmpty()
+                )
             },
-            blockReason = preflightWait ?: report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe()
-                ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
-            sceneBlockReason = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
+            blockReason = preflightWait ?: report.refusal()?.let { (label, reason) -> "$label: $reason" }
+                ?: routed.refusal?.describe() ?: sceneProblem,
+            sceneBlockReason = sceneProblem,
             concurrencyNote = report.concurrencyReason,
             resourceNote = report.resourceEstimate?.summary(),
-            networkNote = startupNetworkNote()
+            networkNote = startupNetworkNote(environment.network)
         )
+    }
+
+    private fun routeStartupReview(
+        report: com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport
+    ): DestinationRouting.Routed {
+        val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
+            DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
+        } }
+        return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
+            report, requested, liveCapabilityProbe())
+    }
+
+    private fun buildStartupReviewTransaction(): PreparedStartupReview {
+        val environment = readStartupReviewEnvironment(captureFingerprints = true)
+        val report = selectStartupProfiles(environment.requests, environment.conditions)
+        val routed = routeStartupReview(report)
+        val guideReview = guideReviewFor(environment, report, routed)
+        val transaction = StartupReviewTransactionPolicy.create(
+            environment.inputs, report, routed, android.os.SystemClock.elapsedRealtime())
+        return PreparedStartupReview(environment.outputRefs, guideReview, transaction)
+    }
+
+    private fun currentStartupReviewInputs(): StartupReviewInputs =
+        readStartupReviewEnvironment(captureFingerprints = true).inputs
+
+    private fun startupReviewPlan(): StartupGuideReview {
+        val environment = readStartupReviewEnvironment(captureFingerprints = false)
+        val report = selectStartupProfiles(environment.requests, environment.conditions)
+        val routed = routeStartupReview(report)
+        return guideReviewFor(environment, report, routed)
     }
 
     private fun outputPlanPreview(): String? {
@@ -3587,6 +3798,7 @@ class MainActivity : ComponentActivity() {
     // property already generates a setStreamingMode(StreamingMode) JVM setter, and
     // a same-signature function is a platform declaration clash.
     private fun saveStreamingMode(mode: StreamingMode) {
+        if (mode != StreamingMode.AUTO && startupUploadProbeState == "CHECKING") cancelStartupUploadPreflight()
         streamingMode = mode
         getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
             .edit()
@@ -4767,6 +4979,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestProjection() {
         if (capturePermissionInFlight) return
+        if (pendingLive && !ensureAcceptedStartupReviewCurrent()) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             captureRequestDeferred = true
             status = "Return to the app to choose what to share in Android's screen-capture picker."

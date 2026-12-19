@@ -36,28 +36,28 @@ class StartupPipelineWiring(unittest.TestCase):
 
     def test_session_resource_estimate_comes_from_the_selector_and_reaches_review(self):
         review = A.split('private fun startupReviewPlan()', 1)[1].split('private fun outputPlanPreview()', 1)[0]
-        self.assertIn('val report = selectStartupProfiles(requests)', review)
-        self.assertIn('resourceNote = report.resourceEstimate?.summary()', review)
+        self.assertIn('selectStartupProfiles(environment.requests, environment.conditions)', review)
+        self.assertIn('resourceNote = report.resourceEstimate?.summary()', A)
         self.assertIn('state.startupReview.resourceNote?.let', UI)
         guide = (P / 'StartupGuide.kt').read_text()
         self.assertIn('resourceNote?.let { append("\\nSession resource estimate: ")', guide)
-        handoff = A.split('private fun resolveDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
-        self.assertIn('selectStartupProfiles(', handoff)
-        self.assertIn('StartupSelectionPipeline.route(', handoff)
+        handoff = A.split('private fun resolveReviewedDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
+        self.assertIn('transaction.routed', handoff)
         self.assertIn('StartupSelectionPipeline.handoff(', handoff)
+        self.assertNotIn('selectStartupProfiles(', handoff)
+        self.assertNotIn('StartupSelectionPipeline.route(', handoff)
         production = (P / 'capture/StartupOutputPipeline.kt').read_text()
         self.assertIn('DestinationPlanCodec.build(routed.bound.map', production)
 
     def test_network_snapshot_is_read_without_publishing_and_reaches_review(self):
-        reader = A.split('private fun startupNetworkNote()', 1)[1].split('private fun startupReviewPlan()', 1)[0]
-        self.assertIn('manager.activeNetwork', reader)
-        self.assertIn('manager.getNetworkCapabilities(network)', reader)
-        self.assertIn('if (manager.activeNetwork != network)', reader)
-        self.assertIn('getOrDefault(', reader)
+        reader = A.split('private fun startupNetworkSnapshot()', 1)[1].split('private fun startupConditions(', 1)[0]
+        self.assertIn('manager?.activeNetwork', reader)
+        self.assertIn('manager?.getNetworkCapabilities(it)', reader)
+        self.assertIn('manager?.activeNetwork == network', reader)
+        self.assertIn('StartupNetworkEvidence.classify', reader)
         self.assertNotIn('openConnection', reader)
         self.assertNotIn('socket', reader.lower())
-        review = A.split('private fun startupReviewPlan()', 1)[1].split('private fun outputPlanPreview()', 1)[0]
-        self.assertIn('networkNote = startupNetworkNote()', review)
+        self.assertIn('networkNote = startupNetworkNote(environment.network)', A)
         self.assertIn('state.startupReview.networkNote?.let', UI)
         self.assertIn('resourceNote?.let', (P / 'StartupGuide.kt').read_text())
         self.assertIn('networkNote?.let', (P / 'StartupGuide.kt').read_text())
@@ -115,12 +115,17 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('DONE · REVIEW PUBLICATION', UI)
 
     def test_review_reuses_router_and_selection_and_acknowledges_actual_preparation(self):
-        self.assertIn('val report = selectStartupProfiles(requests)', A)
-        self.assertIn('val report = selectStartupProfiles(requestedRaw.map', A)
-        selector = A.split('private fun selectStartupProfiles(', 1)[1].split('private fun startupReviewPlan()', 1)[0]
+        self.assertIn('selectStartupProfiles(environment.requests, environment.conditions)', A)
+        self.assertIn('private fun routeStartupReview(', A)
+        selector = A.split('private fun selectStartupProfiles(', 1)[1].split('private fun startupNetworkNote(', 1)[0]
         self.assertIn('StartupSelectionPipeline.select(', selector)
         self.assertIn('startupConditions()', selector)
         self.assertIn('AdaptiveWorkloadStore.records(this, now)', selector)
+        handoff = A.split('private fun resolveReviewedDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
+        self.assertIn('transaction.routed', handoff)
+        self.assertIn('StartupSelectionPipeline.handoff(', handoff)
+        self.assertNotIn('selectStartupProfiles(', handoff)
+        self.assertNotIn('StartupSelectionPipeline.route(', handoff)
         production = (P / 'capture/StartupOutputPipeline.kt').read_text()
         self.assertIn('ExperienceDrivenStartup.select(', production)
         self.assertIn('CapabilityConfirmationPolicy.confirm(', production)
@@ -133,6 +138,18 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('recordPreparedEncoders(preparedLabels', S)
         self.assertIn('recordPreparedEncoders("Picture: STANDARD', S)
         self.assertIn('.remove(StartupPipeline.ENCODER_REPORT)', S)
+
+    def test_consent_transaction_is_fenced_and_handoff_does_not_reselect(self):
+        acknowledge = A.split('private fun acknowledgeGoLiveTap(', 1)[1].split('private fun requestMissingMicrophoneDisclosure()', 1)[0]
+        self.assertIn('buildStartupReviewTransaction()', acknowledge)
+        self.assertIn('StartupReviewTransactionPolicy.isCurrent(', acknowledge)
+        self.assertIn('acceptedStartupReviewTransaction = reviewed', acknowledge)
+        self.assertIn('MAX_REVIEW_AGE_MS', (P / 'capture/StartupReviewTransaction.kt').read_text())
+        self.assertIn('if (!ensureAcceptedStartupReviewCurrent()) return', A)
+        handoff = A.split('private fun resolveReviewedDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
+        self.assertIn('transaction.routed', handoff)
+        self.assertIn('transaction.report.iframeSeconds', handoff)
+        self.assertNotIn('selectStartupProfiles(', handoff)
 
     def test_vertical_default_is_seeded_before_migration_is_persisted(self):
         profiles = A.split('private fun destinationProfiles():', 1)[1].split('private fun resolveOutputPlan', 1)[0]

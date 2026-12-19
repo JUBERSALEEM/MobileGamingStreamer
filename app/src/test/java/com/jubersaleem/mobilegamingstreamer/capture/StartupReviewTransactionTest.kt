@@ -1,0 +1,140 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import com.jubersaleem.mobilegamingstreamer.BroadcastMetadata
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StartupReviewTransactionTest {
+    private val profile = DestinationProfile(quality = "720p", fps = 30, sceneId = "scene-a")
+
+    private fun inputs(): StartupReviewInputs = StartupReviewInputs(
+        outputs = listOf(StartupReviewOutputInput(
+            id = "output-a",
+            label = "Primary",
+            saved = profile,
+            requested = profile,
+            sceneFingerprint = StartupReviewTransactionPolicy.sceneFingerprint("scene revision one")
+        )),
+        streamingMode = StreamingMode.AUTO.name,
+        sessionSettings = StartupSessionSettings("BALANCED", 2, "STANDARD", "default", "AUTO"),
+        broadcastMetadata = BroadcastMetadata(title = "Reviewed title", description = "Description"),
+        directTitle = "Reviewed title",
+        directPrivacy = "public",
+        endpointFingerprints = mapOf(
+            "output-a" to StartupReviewTransactionPolicy.endpointFingerprint(
+                "output-a", "rtmp://server.example/live/very-private-stream-key"
+            )
+        ),
+        preflightConditions = StartupPreflightConditions(estimatedUploadBps = 5_000_000),
+        encoderEvidenceGeneration = 8L,
+        uploadEvidenceState = "COMPLETE:MEASURED",
+        uploadEvidenceRateBps = 6_000_000,
+        uploadEvidenceNetworkIdentity = 71L,
+        uploadEvidenceMeasuredAtElapsedMs = 10_000L,
+        uploadEvidenceBytesSent = StartupUploadCapacityPolicy.MAX_TOTAL_BYTES,
+        uploadEvidenceSampleCount = StartupUploadCapacityPolicy.SAMPLE_COUNT,
+        currentNetworkIdentity = 71L,
+        currentNetworkState = "VALIDATED|metered=false|internet=true|validated=true|captive=false|notMetered=true"
+    )
+
+    private fun report(): StreamingSelectionReport = StreamingSelectionReport(
+        selections = listOf(StreamingSelection(
+            destinationId = "output-a",
+            label = "Primary",
+            mode = StreamingMode.AUTO,
+            requested = profile,
+            selected = profile,
+            requestedText = "720p30",
+            selectedText = "720p30",
+            state = CapabilityState.SUPPORTED,
+            reason = "Advertised"
+        )),
+        concurrency = null,
+        concurrencyReason = null,
+        iframeSeconds = 2
+    )
+
+    private fun routed(): DestinationRouting.Routed = DestinationRouting.route(listOf(
+        DestinationRouting.Requested("output-a", "Primary", profile, endpointConfigured = true)
+    ))
+
+    @Test fun reviewIsCurrentOnlyForIdenticalInputsAndWithinMonotonicLifetime() {
+        val now = 10_000L
+        val current = inputs()
+        val transaction = StartupReviewTransactionPolicy.create(current, report(), routed(), now)
+
+        assertTrue(StartupReviewTransactionPolicy.isCurrent(transaction, current, now))
+        assertTrue(StartupReviewTransactionPolicy.isCurrent(
+            transaction, current, now + StartupReviewTransactionPolicy.MAX_REVIEW_AGE_MS
+        ))
+        assertFalse(StartupReviewTransactionPolicy.isCurrent(
+            transaction, current, now + StartupReviewTransactionPolicy.MAX_REVIEW_AGE_MS + 1L
+        ))
+        assertFalse(StartupReviewTransactionPolicy.isCurrent(transaction, current, now - 1L))
+    }
+
+    @Test fun selectionInputsMetadataNetworkAndEvidenceChangesInvalidateConsent() {
+        val current = inputs()
+        val transaction = StartupReviewTransactionPolicy.create(current, report(), routed(), 10_000L)
+        val output = current.outputs.single()
+        val changes = listOf(
+            current.copy(streamingMode = StreamingMode.CUSTOM.name),
+            current.copy(sessionSettings = current.sessionSettings.copy(audioMode = "MIC")),
+            current.copy(broadcastMetadata = current.broadcastMetadata.copy(title = "Changed title")),
+            current.copy(directPrivacy = "private"),
+            current.copy(outputs = listOf(output.copy(saved = profile.copy(fps = 60)))),
+            current.copy(outputs = listOf(output.copy(sceneFingerprint = "different-scene"))),
+            current.copy(endpointFingerprints = mapOf("output-a" to "different-endpoint-fingerprint")),
+            current.copy(preflightConditions = current.preflightConditions.copy(estimatedUploadBps = null)),
+            current.copy(encoderEvidenceGeneration = current.encoderEvidenceGeneration + 1L),
+            current.copy(uploadEvidenceRateBps = 4_000_000),
+            current.copy(uploadEvidenceNetworkIdentity = 72L),
+            current.copy(currentNetworkIdentity = 72L),
+            current.copy(currentNetworkState = "INTERNET_UNVALIDATED")
+        )
+
+        changes.forEach { changed ->
+            assertFalse(StartupReviewTransactionPolicy.isCurrent(transaction, changed, 10_001L))
+        }
+    }
+
+    @Test fun endpointAndSceneFingerprintsAreOpaqueAndChangeWhenTheirInputsChange() {
+        val endpoint = "rtmp://server.example/live/very-private-stream-key"
+        val endpointFingerprint = StartupReviewTransactionPolicy.endpointFingerprint("output-a", endpoint)
+        assertNotEquals(endpoint, endpointFingerprint)
+        assertFalse(endpointFingerprint.contains("very-private-stream-key"))
+        assertNotEquals(endpointFingerprint,
+            StartupReviewTransactionPolicy.endpointFingerprint("output-a", endpoint + "-changed"))
+        assertNotEquals(
+            StartupReviewTransactionPolicy.sceneFingerprint("scene revision one"),
+            StartupReviewTransactionPolicy.sceneFingerprint("scene revision two")
+        )
+    }
+
+    @Test fun transactionFreezesItsReportAndRouteCollections() {
+        val outputRows = inputs().outputs.toMutableList()
+        val selections = report().selections.toMutableList()
+        val bound = routed().bound.toMutableList()
+        val transaction = StartupReviewTransactionPolicy.create(
+            inputs().copy(outputs = outputRows),
+            report().copy(selections = selections),
+            routed().copy(bound = bound),
+            1L
+        )
+
+        outputRows.clear()
+        selections.clear()
+        bound.clear()
+        assertEquals(listOf("output-a"), transaction.report.selections.map { it.destinationId })
+        assertEquals(listOf("output-a"), transaction.routed.bound.map { it.destinationId })
+        assertEquals(mapOf("output-a" to profile), transaction.selectedProfiles)
+        assertEquals(mapOf("output-a" to profile), transaction.requestedProfiles)
+        assertTrue(transaction.transactionFingerprint.isNotBlank())
+        assertTrue(runCatching { (transaction.report.selections as MutableList<*>).clear() }.isFailure)
+        assertTrue(runCatching { (transaction.routed.bound as MutableList<*>).clear() }.isFailure)
+    }
+}

@@ -34,9 +34,10 @@ class UploadCapacityPreflightWiring(unittest.TestCase):
 
     def test_probe_does_not_use_the_default_or_a_metered_network_estimate(self):
         self.assertIn("usableEstimateBps(", MAIN)
-        self.assertIn("activeUnmeteredValidated", MAIN)
-        conditions = MAIN.split("private fun startupConditions()", 1)[1].split("private fun startStartupUploadPreflight()", 1)[0]
+        self.assertIn("state == StartupNetworkEvidence.State.VALIDATED && notMetered && metered == false", MAIN)
+        conditions = MAIN.split("private fun startupConditions(", 1)[1].split("private fun startStartupUploadPreflight()", 1)[0]
         self.assertIn("estimatedUploadBps = measuredUpload", conditions)
+        self.assertIn("network.uploadIdentity", conditions)
         self.assertIn("conservativeWhenUploadUnknown = true", conditions)
         self.assertNotIn("linkUpstreamBandwidthKbps", MAIN)
         self.assertNotIn("downstreamBandwidthKbps", MAIN)
@@ -46,12 +47,15 @@ class UploadCapacityPreflightWiring(unittest.TestCase):
     def test_automatic_review_waits_for_preflight_and_shows_unknown_honestly(self):
         self.assertIn('startupUploadProbeState = "CHECKING"', MAIN)
         guide_next = MAIN.split("StartupGuide.next(startupStage, streamingMode) != null", 1)[1].split("onBackStartupGuide", 1)[0]
-        self.assertIn('if (next == "OUTPUT") startStartupUploadPreflight()', guide_next)
+        self.assertIn('if (next == "OUTPUT") {', guide_next)
+        self.assertIn('if (streamingMode == StreamingMode.AUTO) startStartupUploadPreflight()', guide_next)
+        probe_start = MAIN.split("private fun startStartupUploadPreflight()", 1)[1].split("private fun cancelStartupUploadPreflight()", 1)[0]
+        self.assertIn("streamingMode != StreamingMode.AUTO", probe_start)
         self.assertIn("Review remains unavailable until both checks finish", MAIN)
         self.assertIn("StartupUploadCapacityPolicy.describe(", MAIN)
         self.assertIn("not a measurement or guarantee", POLICY)
         self.assertIn("destination-specific or sustained capacity", POLICY)
-        self.assertIn("Preflight may send at most 256 KiB", UI)
+        self.assertIn("Smart Auto may send at most 256 KiB", UI)
         self.assertIn("If capacity is UNKNOWN", UI)
 
     def test_measured_budget_is_aggregate_and_audio_is_reserved_before_splitting(self):

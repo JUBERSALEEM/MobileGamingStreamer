@@ -50,7 +50,7 @@ class MultistreamSetup(unittest.TestCase):
         self.assertIn('for (output in extraOutputs)', (P / 'capture/MultiRtmpStream.kt').read_text())
     def test_handoff_revalidates_and_never_substitutes_another_custom_endpoint(self):
         self.assertIn("val handoffBlock = LiveSelectionPolicy.blockReason(", A)
-        resolve = A.split("private fun resolveDestinationPlan(", 1)[1].split("val planned =", 1)[0]
+        resolve = A.split("private fun resolveReviewedDestinationPlan(", 1)[1].split("val planned =", 1)[0]
         self.assertIn("else -> customOutputUrl(output).orEmpty()", resolve)
         self.assertNotIn("customOutputUrl(output) ?: manualUrl", resolve)
     def test_no_false_success_settings_toast(self):

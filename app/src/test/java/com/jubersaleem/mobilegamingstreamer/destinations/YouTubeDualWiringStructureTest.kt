@@ -31,21 +31,25 @@ class YouTubeDualWiringStructureTest {
     }
 
     @Test
-    fun preflightRunsBeforeRoutingAndRefusesByName() {
+    fun reviewRouteIsFrozenAndIngestPreflightStillPrecedesFinalHandoff() {
         val activity = src("MainActivity.kt")
-        val preflight = activity.indexOf("YouTubeDualStreamPolicy.preflight(planned)")
-        val route = activity.indexOf("StartupSelectionPipeline.route(", startIndex = preflight)
-        assertTrue("preflight call missing", preflight > 0)
-        assertTrue("preflight must come before routing", route > preflight)
+        val route = activity.indexOf("private fun routeStartupReview(")
+        val handoffStart = activity.indexOf("private fun resolveReviewedDestinationPlan(")
+        val preflight = activity.indexOf("YouTubeDualStreamPolicy.preflight(planned)", handoffStart)
+        val handoff = activity.indexOf("StartupSelectionPipeline.handoff(", handoffStart)
+        assertTrue("review route missing", route > 0)
+        assertTrue("review route must be frozen before final handoff", handoffStart > route)
+        assertTrue("ingest preflight missing", preflight > handoffStart)
+        assertTrue("ingest preflight must precede final wire handoff", handoff > preflight)
         assertTrue(activity.contains("DestinationRouting.Refusal.IngestConflict(reason)"))
     }
 
     @Test
     fun verticalNeverFallsBackToManualUrl() {
         val activity = src("MainActivity.kt")
-        val start = activity.indexOf("private fun resolveDestinationPlan(")
+        val start = activity.indexOf("private fun resolveReviewedDestinationPlan(")
         assertTrue(start > 0)
-        val body = activity.substring(start, activity.indexOf("private fun customOutputUrl", start))
+        val body = activity.substring(start, activity.indexOf("private fun liveCapabilityProbe", start))
         val verticalBranch = body.indexOf("output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->")
         val customBranch = body.indexOf("else -> customOutputUrl(output).orEmpty()")
         assertTrue("vertical URL branch missing", verticalBranch > 0)

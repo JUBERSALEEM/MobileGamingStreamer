@@ -77,7 +77,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                             "Smart Auto searches the full profile ladder against encoder evidence and verified safety limits. A short, unmetered-only upload sample may inform the aggregate bitrate budget; it is not destination-specific or sustained. Saved resolution/FPS stay unchanged, and explicit bitrate limits still apply."
                             else "Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",
                             color=p.muted,fontSize=12.compactSp)
-                        Text("Preflight may send at most 256 KiB of generated test bytes to Cloudflare on a validated, unmetered network. It never uploads stream keys, screen, or audio; skip/timeout keeps capacity UNKNOWN.",
+                        if(state.streamingMode == StreamingMode.AUTO) Text("Smart Auto may send at most 256 KiB of generated test bytes to Cloudflare on a validated, unmetered network. It never uploads stream keys, screen, or audio; skip/timeout keeps capacity UNKNOWN.",
                             color=p.muted,fontSize=11.compactSp)
                         Text(state.startupDetail,color=p.text,fontSize=12.compactSp)
                         problem?.let { Text(it,color=p.danger,fontSize=12.compactSp) }
