@@ -45,12 +45,15 @@ class StudioPaletteTest {
         "danger" to p.danger
     )
 
-    private fun studios(): List<StudioPalette> = StudioPalette.values().toList()
+    /** Configurable families with a StudioSpec; DEFAULT and MATTE_BLACK have dedicated contracts below. */
+    private fun specBackedPalettes(): List<StudioPalette> = StudioPalette.values().filter { it.spec != null }
+
+    private fun allStudioPalettes(): List<StudioPalette> = StudioPalette.values().toList()
 
     @Test
-    fun everyStudioInkReachesAaOnEveryBackdrop() {
+    fun everySpecBackedStudioInkReachesAaOnEveryBackdrop() {
         val failures = mutableListOf<String>()
-        for (choice in studios()) {
+        for (choice in specBackedPalettes()) {
             val p = choice.palette(darkTheme = true)
             for ((inkName, ink) in inks(p)) {
                 for ((backName, back) in backdrops(p)) {
@@ -64,7 +67,7 @@ class StudioPaletteTest {
 
     @Test
     fun accentButtonLabelReachesAaOnTheAccentFill() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             val p = choice.palette(darkTheme = false)
             val r = ratio(p.onPrimary, p.primary)
             assertTrue("${choice.name} label on accent = ${"%.2f".format(r)}", r >= 4.5)
@@ -87,7 +90,7 @@ class StudioPaletteTest {
 
     @Test
     fun everyColourFamilyFollowsTheModeSetting() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             assertTrue(choice.name, choice.palette(true).isDark)
             assertTrue(choice.name, !choice.palette(false).isDark)
         }
@@ -95,7 +98,7 @@ class StudioPaletteTest {
 
     @Test
     fun allColourFamiliesHaveLightSurfaces() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             assertTrue(choice.name, choice.palette(darkTheme = false).surface.luminance() > .45f)
         }
     }
@@ -135,7 +138,7 @@ class StudioPaletteTest {
 
     @Test
     fun studioPalettesAreDistinctFromEachOther() {
-        val texts = studios().map { it.palette(darkTheme = true).primary }
+        val texts = allStudioPalettes().map { it.palette(darkTheme = true).primary }
         assertEquals(texts.size, texts.toSet().size)
         assertNotEquals(ClayPalette.primary, ClayDarkPalette.primary)
     }
