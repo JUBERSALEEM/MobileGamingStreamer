@@ -424,7 +424,7 @@ data class OutputLayoutDestination(
 /** Plain-language description of each streaming mode. Describes behaviour, never codec internals. */
 fun modeDescription(mode: StreamingMode): String = when (mode) {
     StreamingMode.AUTO ->
-        "Searches the full profile ladder against available encoder evidence, then applies explicit bitrate budgets and Android safety limits. Saved resolution and frame rate are preferences, not ceilings. Unknown upload uses the conservative 720p30 startup policy; any upload estimate is only a safety budget. Current sustained gameplay performance and receiver delivery are not measured at start; live safety controls can adjust workload."
+        "Searches the full profile ladder against encoder evidence, explicit bitrate budgets and Android safety limits. Saved resolution/FPS are preferences, not ceilings. GO LIVE may use a short unmetered upload sample for an aggregate bitrate budget; the slower of two samples and 25% headroom are used. This is not destination-specific or sustained. Unknown upload uses the stated 720p30 policy target, not a measurement; live safety controls can adjust workload."
     StreamingMode.HIGH_QUALITY ->
         "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
             "for that setting. 2K60 is used only when this device advertises it."

@@ -808,7 +808,8 @@ class StreamingProfileSelectorTest {
         assertEquals("720p", uploadLimited.selected!!.quality)
         assertEquals(30, uploadLimited.selected.fps)
         assertEquals(2_872, uploadLimited.selected.videoBitrateKbps)
-        assertTrue(uploadLimited.reason.contains("75% upload safety margin"))
+        assertTrue(uploadLimited.reason.contains("75% of the short upload sample"))
+        assertTrue(uploadLimited.reason.contains("aggregate session budget"))
 
         // Critical battery temp >= 45.0°C (455 deci-C) caps AUTO at 720p30
         val hotBattery = StreamingProfileSelector.selectAll(

@@ -58,7 +58,7 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                 }
             }
             Text(if (mode == StreamingMode.AUTO)
-                "Smart Auto searches the available profile ladder against encoder evidence and explicit safety limits. Saved resolution and frame rate are preferences; unknown upload follows a conservative startup policy. This starting choice does not measure current sustained performance, upload capacity, or receiver playback. Each platform keeps its reviewed profile."
+                "Smart Auto searches the full profile ladder against encoder evidence and safety limits. On GO LIVE, a short upload sample may inform the aggregate bitrate budget (unmetered networks only); it is not destination-specific or sustained. Unknown capacity keeps a stated 720p30 policy target, not a measurement. Each platform keeps its saved profile."
                 else "Quality follows the selected mode and encoder support. Network reachability is not upload capacity, and receiver playback is not verified here. Each platform keeps its reviewed profile.",
                 color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
             ClayButton("CUSTOMIZE ORIENTATION, RESOLUTION & FRAME RATE", onCustomize,

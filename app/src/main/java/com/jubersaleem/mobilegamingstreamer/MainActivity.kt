@@ -188,6 +188,15 @@ class MainActivity : ComponentActivity() {
     private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
     /** Latest completed background platform query; missing evidence is UNKNOWN. */
     private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
+    private var encoderProbeInFlight by mutableStateOf(false)
+    private var encoderEvidenceGeneration = 0L
+    /** A transient unmetered-only upload sample; never persisted or logged. */
+    private var startupUploadProbeState by mutableStateOf("NOT_STARTED")
+    private var startupUploadEvidence by mutableStateOf<com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.Evidence?>(null)
+    private var startupUploadProbeGeneration = 0L
+    private var lastStartupUploadProbeNetworkId: Long? = null
+    private var lastStartupUploadProbeAtElapsedMs = Long.MIN_VALUE / 2
+    private val startupUploadProbe by lazy { com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityProbe() }
 
     // Phase 07: bounded, session-aware cache for the platform codec-list evidence.
     // The platform reader never runs per frame; the UI and selection paths read the cache,
@@ -213,8 +222,88 @@ class MainActivity : ComponentActivity() {
             preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readStartupConditions(this)
             preflightConditionsAtMs = now
         }
-        return preflightConditions
+        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
+            catch (_: RuntimeException) { null }
+        val activeNetwork = try { manager?.activeNetwork } catch (_: RuntimeException) { null }
+        val activeCapabilities = try { activeNetwork?.let { manager?.getNetworkCapabilities(it) } }
+            catch (_: RuntimeException) { null }
+        val activeUnmeteredValidated = try {
+            activeCapabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                activeCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                activeCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                manager?.isActiveNetworkMetered == false
+        } catch (_: RuntimeException) { false }
+        val sameNetwork = try { manager?.activeNetwork == activeNetwork } catch (_: RuntimeException) { false }
+        val activeNetworkId = activeNetwork?.networkHandle.takeIf { activeUnmeteredValidated && sameNetwork }
+        val measuredUpload = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.usableEstimateBps(
+            startupUploadEvidence, activeNetworkId, now)
+        return preflightConditions.copy(
+            estimatedUploadBps = measuredUpload,
+            conservativeWhenUploadUnknown = true
+        )
     }
+    private fun startStartupUploadPreflight() {
+        if (startupUploadProbeState == "CHECKING") return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val manager = try { getSystemService(android.net.ConnectivityManager::class.java) }
+            catch (_: RuntimeException) { null }
+        val network = try { manager?.activeNetwork } catch (_: RuntimeException) { null }
+        val rawNetworkId = try { network?.networkHandle } catch (_: RuntimeException) { null }
+        val capabilities = try { network?.let { manager?.getNetworkCapabilities(it) } }
+            catch (_: RuntimeException) { null }
+        val sameNetwork = try { manager?.activeNetwork == network } catch (_: RuntimeException) { false }
+        val networkId = rawNetworkId.takeIf { sameNetwork }
+        val unmeteredValidated = try {
+            capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                manager?.isActiveNetworkMetered == false
+        } catch (_: RuntimeException) { false }
+        val usableNetworkId = networkId.takeIf { unmeteredValidated }
+        val reusable = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.usableEstimateBps(
+            startupUploadEvidence, usableNetworkId, now)
+        if (reusable != null) {
+            startupUploadProbeState = "COMPLETE"
+            return
+        }
+        val priorAge = now - lastStartupUploadProbeAtElapsedMs
+        if (networkId != null && lastStartupUploadProbeNetworkId == networkId &&
+            priorAge in 0..com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.MAX_AGE_MS) {
+            // Do not repeat a small test merely because the user reopened the
+            // guide. A recent failed/unknown result remains UNKNOWN, with no
+            // additional data sent on this network.
+            startupUploadProbeState = "COMPLETE"
+            return
+        }
+        startupUploadProbeState = "CHECKING"
+        startupUploadEvidence = null
+        lastStartupUploadProbeNetworkId = networkId
+        lastStartupUploadProbeAtElapsedMs = now
+        val ticket = ++startupUploadProbeGeneration
+        startupUploadProbe.start(this) { result ->
+            try {
+                runOnUiThread {
+                    if (ticket == startupUploadProbeGeneration && !isFinishing && !isDestroyed) {
+                        startupUploadEvidence = result
+                        startupUploadProbeState = "COMPLETE"
+                        // The review is Compose state: after completion it is recomputed
+                        // from this result, including the UNKNOWN fallback when no safe
+                        // measurement was available.
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun cancelStartupUploadPreflight() {
+        startupUploadProbeGeneration += 1L
+        startupUploadProbe.cancel()
+        if (startupUploadProbeState == "CHECKING") {
+            startupUploadEvidence = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.unknown()
+            startupUploadProbeState = "CANCELLED"
+        }
+    }
+
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
     // Honest per-combo states for labels. UNKNOWN until the probe reports.
@@ -303,6 +392,7 @@ class MainActivity : ComponentActivity() {
 
     private fun failStartup(message: String) {
         // Retire permission/worker ownership before showing a recoverable error.
+        cancelStartupUploadPreflight()
         startupGate.cancel()
         consentedOutputProfiles = null
         consentedRequestedProfiles = null
@@ -775,6 +865,7 @@ class MainActivity : ComponentActivity() {
         // A provisioning round must never outlive the activity: cancel
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
+        cancelStartupUploadPreflight()
         consentedOutputProfiles = null
         consentedRequestedProfiles = null
         consentedSessionSettings = null
@@ -823,6 +914,7 @@ class MainActivity : ComponentActivity() {
         pendingReauth = false
         pendingReauthAttempt = null
         startupGate.cancel()
+        cancelStartupUploadPreflight()
         provisionCancelled = true
         try {
             provisionThread?.interrupt()
@@ -1680,7 +1772,11 @@ class MainActivity : ComponentActivity() {
                                 showStartupStage("DESTINATIONS", "Turn on each platform you intend to publish to. Add or edit destinations on Stream if anything is missing.")
                             }
                         },
-                        onDismissStartupGuide = { startupGuideVisible = false },
+                        onDismissStartupGuide = {
+                            if (broadcastConsentSummary == null && !pendingLive && !provisioning && !broadcastActive)
+                                cancelStartupUploadPreflight()
+                            startupGuideVisible = false
+                        },
                         onContinueStartupGuide = {
                             when {
                                 startupStage == "OUTPUT" -> {
@@ -1692,6 +1788,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 StartupGuide.next(startupStage, streamingMode) != null -> {
                                     val next = StartupGuide.next(startupStage, streamingMode)!!
+                                    if (next == "OUTPUT") startStartupUploadPreflight()
                                     showStartupStage(next, "Review each named platform. Controls save immediately; verify the selected plan before publishing.")
                                 }
                                 startupStage in listOf("ERROR", "STOPPED") -> {
@@ -3109,9 +3206,9 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** No traffic is sent and no advertised link speed is treated as usable
-     * upload capacity. If the default network changes during the query, or a
-     * platform answer is unavailable, the review remains UNKNOWN. */
+    /** Network validation is kept distinct from the bounded upload sample. The
+     * latter is accepted only on the same validated, unmetered default network
+     * and expires after 30 seconds; it is never described as destination capacity. */
     private fun startupNetworkNote(): String {
         val state = runCatching {
             val manager = getSystemService(android.net.ConnectivityManager::class.java)
@@ -3126,7 +3223,22 @@ class MainActivity : ComponentActivity() {
                 caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
                 caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
         }.getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN)
-        return com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.describe(state)
+        val (networkId, meteredNow) = runCatching {
+            val manager = getSystemService(android.net.ConnectivityManager::class.java)
+                ?: return@runCatching null to false
+            val network = manager.activeNetwork ?: return@runCatching null to false
+            val caps = manager.getNetworkCapabilities(network) ?: return@runCatching null to manager.isActiveNetworkMetered
+            val metered = manager.isActiveNetworkMetered
+            val validatedUnmetered = !metered &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            (network.networkHandle.takeIf { validatedUnmetered } to metered)
+        }.getOrDefault(null to false)
+        val capacityNote = com.jubersaleem.mobilegamingstreamer.capture.StartupUploadCapacityPolicy.describe(
+            startupUploadEvidence, networkId, android.os.SystemClock.elapsedRealtime(),
+            checking = startupUploadProbeState == "CHECKING", activeNetworkMetered = meteredNow)
+        return com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.describe(state) + "\n" + capacityNote
     }
 
     private fun startupReviewPlan(): StartupGuideReview {
@@ -3143,6 +3255,13 @@ class MainActivity : ComponentActivity() {
         } }
         val routed = com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
             report, requested, liveCapabilityProbe())
+        val preflightWait = when {
+            encoderProbeInFlight && startupUploadProbeState == "CHECKING" ->
+                "Checking encoder capability and a bounded unmetered upload sample. Review remains unavailable until both checks finish."
+            encoderProbeInFlight -> "Checking the device's advertised encoder capability. Review remains unavailable until the check finishes."
+            startupUploadProbeState == "CHECKING" -> "Checking the unmetered upload path. Review remains unavailable until the check finishes."
+            else -> null
+        }
         return StartupGuideReview(
             outputs = report.selections.map { selection ->
                 val route = routed.bound.firstOrNull { it.destinationId == selection.destinationId }?.route
@@ -3157,7 +3276,7 @@ class MainActivity : ComponentActivity() {
                     sceneName = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.name }.getOrNull() ?: "Missing scene",
                     sceneFingerprint = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.hashCode()?.toUInt()?.toString(16) }.getOrNull().orEmpty())
             },
-            blockReason = report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe()
+            blockReason = preflightWait ?: report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe()
                 ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             sceneBlockReason = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             concurrencyNote = report.concurrencyReason,
@@ -4725,6 +4844,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshEncoderSupport() {
         val portrait = orientation == "PORTRAIT"
         val ticket = ++encoderProbeGeneration
+        encoderProbeInFlight = true
         Thread({
             val evidence = capabilityCache.evidence(portrait, forceRefresh = true)
             val states = try { EncoderCapabilityProbe.probeStates(portrait, evidence) }
@@ -4735,6 +4855,8 @@ class MainActivity : ComponentActivity() {
                         encoderEvidence = evidence
                         profileStates = states
                         profileSupport = states.mapValues { it.value != CapabilityState.UNSUPPORTED }
+                        encoderProbeInFlight = false
+                        encoderEvidenceGeneration += 1L
                     }
                 }
             } catch (_: Exception) { }

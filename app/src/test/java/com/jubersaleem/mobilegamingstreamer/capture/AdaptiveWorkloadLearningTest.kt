@@ -340,7 +340,7 @@ class AdaptiveWorkloadLearningTest {
         )
         assertEquals(named, selection.selected!!.encoderName)
         assertFalse(selection.reason.contains("unhealthy runtime window"))
-        assertTrue(selection.reason.contains("sustained performance and upload capacity are not yet measured"))
+        assertTrue(selection.reason.contains("sustained device performance and destination-specific upload capacity are not measured"))
     }
 
     @Test fun interruptedOrChangedContextsNeverTeachAStaleProfile() {

@@ -22,7 +22,8 @@ internal object StartupNetworkEvidence {
             State.CAPTIVE_PORTAL -> "Android reports a captive portal on the default network"
             State.NO_INTERNET_CAPABILITY -> "Android reports no internet capability on the default network"
         }
-        return "$report at the last review refresh. This is not a destination connection test; " +
-            "sustained upload capacity and receiver playback are not measured. Network state can change before publication."
+        return "$report at the last review refresh. This is not a destination connection test. " +
+            "A short upload sample, when available, is not destination-specific or sustained; receiver playback is not measured. " +
+            "Network state can change before publication."
     }
 }

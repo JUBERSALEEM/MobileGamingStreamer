@@ -254,7 +254,7 @@ https://github.com/JUBERSALEEM/MobileGamingStreamer/issues
 """
 
 const val PrivacyText = """
-Last updated: 25 November 2026
+Last updated: 15 December 2026
 
 Developer: Juber Saleem
 App: Mobile Gaming Streamer
@@ -267,6 +267,7 @@ This policy describes the current development build. It must be reviewed and kep
 • Microphone audio: if you choose a microphone or mixed audio mode, the app uses the microphone after Android permission is granted. Audio may include your voice and nearby sounds.
 • Internal playback audio: if you choose game or mixed audio, the app requests Android playback capture. Android and the game can restrict which audio is capturable; teammate voice chat is not guaranteed to be included.
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
+• Smart Auto upload preflight: after you select destinations and proceed to review GO LIVE, the app may send at most two 128 KiB blocks of generated test bytes (256 KiB total) to Cloudflare’s public speed-test upload endpoint, and only on a validated unmetered network. It does not send a stream key, destination URL, account identifier, screen image or audio. Cloudflare receives the network connection, including its IP address, under its own policies. The result is kept in memory for at most 30 seconds and is used only as a short path estimate; your selected RTMP destination may perform differently. Metered, changed, timed-out or unvalidated networks send no accepted measurement and remain UNKNOWN.
 • Optional overlay: if enabled, the floating control displays stream status and controls over other apps.
 • Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It subscribes to window-state events, but its event handler ignores them. It remains enabled until you turn it off in Android Settings; it does not itself start a broadcast. Compatibility is subject to Android, device and game audio-sharing restrictions. When you accept its in-app disclosure, the disclosure version and acceptance time are saved locally; this does not grant Android permissions.
 • Optional YouTube integration: if you link YouTube in Settings → Accounts & Integrations, the app requests youtube.readonly and youtube authorization. It uses YouTube APIs to identify your channel, create or reuse and bind broadcasts/ingestion streams, request LIVE and COMPLETE transitions for your streaming session, read viewer/view/like counts and live timing, and read or send live-chat messages when enabled. Broadcast title, visibility, messages you send and selected broadcast settings are submitted to YouTube. A Public broadcast can be watched by other people. Google stores the authorization grant; the app holds access tokens in on-device memory and does not persist them in app preferences or on a developer server. Google/YouTube processes data under its terms and privacy policy.
@@ -285,7 +286,7 @@ The current development build does not require an account and does not include d
 • Accessibility service: microphone concurrency support during gameplay as described above.
 • Display over other apps: optional floating controls.
 • Notifications: persistent broadcast status and stop control.
-• Internet: connect to your selected RTMP/RTMPS destination and reach the YouTube/Twitch chat APIs when linked.
+• Internet: connect to your selected RTMP/RTMPS destination, reach the YouTube/Twitch chat APIs when linked, and optionally run the disclosed unmetered-only Smart Auto upload preflight against Cloudflare.
 
 5. Sharing and retention
 Audiovisual content is sent to the destination you choose. The destination provider's collection, retention, access and deletion practices are controlled by that provider. The app does not operate a separate stream archive or developer-operated analytics backend in this build. Android may retain system diagnostics according to device settings.

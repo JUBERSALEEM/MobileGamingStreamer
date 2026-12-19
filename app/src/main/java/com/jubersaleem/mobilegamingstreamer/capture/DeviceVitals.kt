@@ -71,7 +71,8 @@ object DeviceVitals {
             batteryPercent = battery.first,
             batteryTempDeciC = battery.second,
             powerSaveMode = powerSave,
-            // No trustworthy upload test endpoint is configured. Do not treat link speed as capacity.
+            // No OS link-speed field is trusted as capacity. MainActivity may merge a
+            // fresh bounded probe result; absent one, AUTO uses the disclosed UNKNOWN fallback.
             conservativeWhenUploadUnknown = true
         )
     }

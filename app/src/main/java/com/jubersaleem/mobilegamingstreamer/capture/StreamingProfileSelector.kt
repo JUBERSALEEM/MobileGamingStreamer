@@ -447,7 +447,7 @@ data class SessionResourceEstimate(val destinations: Int, val videoEncoderGroups
     fun summary(): String = "$destinations destination(s) · $videoEncoderGroups video encoder group(s) · " +
         "$encoderPixelsPerSecond encoded pixels/s · $totalMediaTargetKbps kbps combined media targets " +
         "($videoTargetKbps video + $audioTargetKbps audio); per-destination fanout, excludes transport overhead. " +
-        "Upload capacity, destination reachability and sustained device performance are not measured."
+        "This is configured demand, not measured capacity; a short upload sample is not destination-specific or sustained, and receiver delivery is unverified."
 }
 
 /** The whole session: every destination plus video concurrency and shared-media checks. */
@@ -933,14 +933,14 @@ object StreamingProfileSelector {
                     " A separate $it kbps per-destination video safety budget applies; it is an estimate or policy target, not a delivery guarantee."
                 }.orEmpty()
                 "Smart Auto selected ${rung.nickname()} from the full profile ladder; saved ${requestedRung.nickname()} is a preference, not a resolution or frame-rate ceiling. " +
-                    "This choice is ${evidenceLabel(chosenSource)}; sustained performance and upload capacity are not yet measured at start.$uploadNote Your saved profile is unchanged."
+                    "This choice is ${evidenceLabel(chosenSource)}; sustained device performance and destination-specific upload capacity are not measured at start.$uploadNote Your saved profile is unchanged."
             } else if (uploadSafeKbps != null && (rung != requestedRung || kbps < requestedKbps)) {
-                "Smart Auto applied a 75% upload safety margin after reserving audio ($uploadSafeKbps kbps video ceiling) and selected ${rung.nickname()} at $kbps kbps. " +
-                    "Capacity is an estimate, not a guarantee of sustained delivery. Your saved ${requestedRung.nickname()} is unchanged."
+                "Smart Auto used 75% of the short upload sample as an aggregate session budget, reserved AAC for every selected output, then selected ${rung.nickname()} at $kbps kbps video per destination (ceiling $uploadSafeKbps kbps). " +
+                    "The lower of two samples is not destination-specific or sustained, and is no delivery guarantee. Your saved ${requestedRung.nickname()} is unchanged."
             } else if (mode == StreamingMode.AUTO && rung != requestedRung && requestedInitFailed) {
                 "A recorded encoder initialization failed for the exact requested ${requestedRung.nickname()} configuration. " +
                     "Smart Auto is using ${rung.nickname()} (${evidenceLabel(chosenSource)}); the saved profile is unchanged. " +
-                    "Sustained performance and upload capacity are not yet measured."
+                    "Sustained device performance and destination-specific upload capacity are not measured at startup."
             } else if (perfPointSteppedDown) {
                 "${requestedRung.nickname()} exceeds this encoder's advertised real-time performance points. " +
                     "Using ${rung.nickname()}, ${evidenceLabel(chosenSource)}; sustained performance is not yet measured. Your saved ${requestedRung.nickname()} is unchanged."
@@ -1045,16 +1045,16 @@ object StreamingProfileSelector {
                 // eligibility is never described as runtime-proven.
                 if (source == EvidenceSource.ADVERTISED && chosenRuntime != null) {
                     "Your device advertises $pick for one stream, but an unhealthy runtime window at this exact configuration was observed — this is not runtime-proven. " +
-                        "Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
+                        "Encoder initialization is checked when you go live; sustained device performance and destination-specific upload capacity are not measured at startup."
                 } else when (source) {
                     EvidenceSource.RUNTIME_PROVEN ->
                         "$pick is runtime-proven on this device: real encoded frames produced over the observed window. Encoder initialization and sustained device performance are still checked when you go live."
                     EvidenceSource.SUSTAINED ->
-                        "$pick has sustained local runtime evidence on this device — real encoded output held over the observed sustained window. Sustained device performance and upload capacity are not yet measured."
+                        "$pick has sustained local runtime evidence on this device — real encoded output held over the observed sustained window. Current sustained device performance, destination-specific upload capacity and receiver delivery are not measured."
                     EvidenceSource.INIT_VERIFIED ->
                         "$pick is init-verified on this device: a real encoder initialized it. No runtime window has been observed yet; sustained performance is not yet measured."
                     else ->
-                        "Your device advertises $pick for one stream. Encoder initialization is checked when you go live; sustained performance and upload capacity are not yet measured."
+                        "Your device advertises $pick for one stream. Encoder initialization is checked when you go live; sustained device performance and destination-specific upload capacity are not measured at startup."
                 }
             } else {
                 "$pick is not verified on this device: nothing reports it either way. " +
@@ -1066,7 +1066,7 @@ object StreamingProfileSelector {
             val evidenceText = if (state == CapabilityState.SUPPORTED) evidenceLabel(source)
                 else "unverified"
             return "Smart Auto selected $pick from the full profile ladder; saved $req is a preference, not a resolution or frame-rate ceiling. " +
-                "This choice is $evidenceText; sustained performance and upload capacity are not yet measured at start. Your saved profile is unchanged."
+                "This choice is $evidenceText; sustained device performance and destination-specific upload capacity are not measured at start. Your saved profile is unchanged."
         }
         val why = when {
             mode == StreamingMode.PERFORMANCE -> "Performance mode keeps 30 fps and up to 1080p for steady pacing."

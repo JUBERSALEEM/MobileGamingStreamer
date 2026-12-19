@@ -74,9 +74,11 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                         color=p.muted,fontSize=11.compactSp,lineHeight=17.compactLineSp)
                     if(setup) {
                         Text(if(state.streamingMode == StreamingMode.AUTO)
-                            "Smart Auto searches the full profile ladder against available encoder evidence, then honors explicit bitrate budgets and verified safety limits. Current sustained gameplay performance, upload capacity, destination delivery, and receiver playback are not freshly measured at start. Saved resolution and frame rate are preferences; explicit bitrate limits still apply."
+                            "Smart Auto searches the full profile ladder against encoder evidence and verified safety limits. A short, unmetered-only upload sample may inform the aggregate bitrate budget; it is not destination-specific or sustained. Saved resolution/FPS stay unchanged, and explicit bitrate limits still apply."
                             else "Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",
                             color=p.muted,fontSize=12.compactSp)
+                        Text("Preflight may send at most 256 KiB of generated test bytes to Cloudflare on a validated, unmetered network. It never uploads stream keys, screen, or audio; skip/timeout keeps capacity UNKNOWN.",
+                            color=p.muted,fontSize=11.compactSp)
                         Text(state.startupDetail,color=p.text,fontSize=12.compactSp)
                         problem?.let { Text(it,color=p.danger,fontSize=12.compactSp) }
                         when(stage) {
@@ -123,7 +125,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
                                 Text(if(state.streamingMode == StreamingMode.AUTO)
-                                    "Smart Auto uses the advertised codec ladder and explicit safety constraints to select a starting profile. Unknown upload is not treated as a measured network failure, but it still applies the conservative 720p30 startup policy. Review every change; the encoder is prepared only after consent."
+                                    "Smart Auto uses the production selector with fresh encoder evidence and any usable short upload sample. If capacity is UNKNOWN, the 720p30 policy target is not a measurement or guarantee. Review the aggregate demand below; the encoder is prepared only after consent."
                                     else "This mode uses saved values as its stated preference or ceiling. Review saved and selected values below; the encoder is prepared after consent.",
                                     color=p.muted,fontSize=12.compactSp)
                                 if(stage=="ORIENTATION") {

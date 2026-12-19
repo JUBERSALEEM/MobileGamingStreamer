@@ -58,7 +58,7 @@ class StartupGuideTest {
         StartupNetworkEvidence.State.entries.forEach { state ->
             val note = StartupNetworkEvidence.describe(state)
             assertTrue(note.contains("not a destination connection test"))
-            assertTrue(note.contains("upload capacity and receiver playback are not measured"))
+            assertTrue(note.contains("receiver playback is not measured"))
             assertTrue(note.contains("can change before publication"))
         }
         val unknown = StartupGuideReview(networkNote = StartupNetworkEvidence.describe(StartupNetworkEvidence.State.UNKNOWN))
