@@ -23,7 +23,6 @@ import com.pedro.common.VideoCodec
 import com.pedro.common.base.BaseSender
 import com.pedro.common.frame.MediaFrame
 import com.pedro.common.onMainThread
-import com.pedro.common.validMessage
 import com.pedro.rtmp.flv.BasePacket
 import com.pedro.rtmp.flv.FlvPacket
 import com.pedro.rtmp.flv.FlvType
@@ -175,11 +174,11 @@ class RtmpSender(
       if (error != null) {
         if (error is java.util.concurrent.CancellationException || !deliveryStats.isCurrent(generation)) return
         deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)
+        val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
         onMainThread {
-          if (deliveryStats.isCurrent(generation))
-            connectChecker.onConnectionFailed("Error send packet, ${error.validMessage()}")
+          if (deliveryStats.isCurrent(generation)) connectChecker.onConnectionFailed(message)
         }
-        Log.e(TAG, "send error: ", error)
+        Log.e(TAG, "RTMP send failure: $message")
         running = false
         return
       }

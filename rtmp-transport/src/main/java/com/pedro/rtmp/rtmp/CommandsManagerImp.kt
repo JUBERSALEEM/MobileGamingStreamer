@@ -71,7 +71,7 @@ class CommandsManagerImp: CommandsManager() {
     connect.writeHeader(socket)
     connect.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, "connect")
-    Log.i(TAG, "send $connect")
+    Log.i(TAG, "send connect command")
   }
 
   override suspend fun createStreamImp(socket: RtmpSocket) {
@@ -83,7 +83,7 @@ class CommandsManagerImp: CommandsManager() {
     releaseStream.writeHeader(socket)
     releaseStream.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, "releaseStream")
-    Log.i(TAG, "send $releaseStream")
+    Log.i(TAG, "send releaseStream command")
 
     val fcPublish = Command("FCPublish", ++commandId, getCurrentTimestamp(), streamId,
         BasicHeader(ChunkType.TYPE_0, ChunkStreamId.OVER_STREAM.mark))
@@ -93,7 +93,7 @@ class CommandsManagerImp: CommandsManager() {
     fcPublish.writeHeader(socket)
     fcPublish.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, "FCPublish")
-    Log.i(TAG, "send $fcPublish")
+    Log.i(TAG, "send FCPublish command")
 
     val createStream = Command("createStream", ++commandId, getCurrentTimestamp(), streamId,
         BasicHeader(ChunkType.TYPE_0, ChunkStreamId.OVER_CONNECTION.mark))
@@ -102,7 +102,7 @@ class CommandsManagerImp: CommandsManager() {
     createStream.writeHeader(socket)
     createStream.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, "createStream")
-    Log.i(TAG, "send $createStream")
+    Log.i(TAG, "send createStream command")
   }
 
   override suspend fun sendMetadataImp(socket: RtmpSocket) {
@@ -146,7 +146,7 @@ class CommandsManagerImp: CommandsManager() {
 
     metadata.writeHeader(socket)
     metadata.writeBody(socket, config.writeChunkSize)
-    Log.i(TAG, "send $metadata")
+    Log.i(TAG, "send metadata command")
   }
 
   override suspend fun sendPublishImp(socket: RtmpSocket) {
@@ -160,7 +160,7 @@ class CommandsManagerImp: CommandsManager() {
     publish.writeHeader(socket)
     publish.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, name)
-    Log.i(TAG, "send $publish")
+    Log.i(TAG, "send publish command")
   }
 
   override suspend fun sendCloseImp(socket: RtmpSocket) {
@@ -171,6 +171,6 @@ class CommandsManagerImp: CommandsManager() {
     closeStream.writeHeader(socket)
     closeStream.writeBody(socket, config.writeChunkSize)
     sessionHistory.setPacket(commandId, name)
-    Log.i(TAG, "send $closeStream")
+    Log.i(TAG, "send closeStream command")
   }
 }

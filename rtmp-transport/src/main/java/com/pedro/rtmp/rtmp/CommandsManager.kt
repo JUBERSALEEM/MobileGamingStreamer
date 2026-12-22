@@ -110,7 +110,7 @@ abstract class CommandsManager {
         chunkSize.writeHeader(socket)
         chunkSize.writeBody(socket, config.writeChunkSize)
         socket.flush()
-        Log.i(TAG, "send $chunkSize")
+        Log.i(TAG, "send configured chunk size")
       } else {
         Log.i(TAG, "using default write chunk size ${RtmpConfig.DEFAULT_CHUNK_SIZE}")
       }
@@ -137,7 +137,7 @@ abstract class CommandsManager {
   suspend fun readMessageResponse(socket: RtmpSocket): RtmpMessage {
     val message = RtmpMessage.getRtmpMessage(socket, config.readChunkSize, sessionHistory)
     sessionHistory.setReadHeader(message.header)
-    Log.i(TAG, "read $message")
+    Log.i(TAG, "read RTMP ${message.getType()} message")
     bytesRead += message.header.getPacketLength()
     return message
   }
@@ -204,7 +204,7 @@ abstract class CommandsManager {
         acknowledgement.writeHeader(socket)
         acknowledgement.writeBody(socket, config.writeChunkSize)
         socket.flush()
-        Log.i(TAG, "send $acknowledgement")
+        Log.i(TAG, "send acknowledgement")
       }
     }
   }

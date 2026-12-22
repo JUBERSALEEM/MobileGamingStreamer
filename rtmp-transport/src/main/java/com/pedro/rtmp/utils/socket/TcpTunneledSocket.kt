@@ -115,7 +115,7 @@ class TcpTunneledSocket(private val host: String, private val port: Int, private
     } else {
       url.openConnection() as HttpURLConnection
     }
-    Log.i(TAG, "open: $url")
+    Log.i(TAG, "open RTMP HTTP tunnel request")
     socket.requestMethod = "POST"
     headers.forEach { (key, value) ->
       socket.addRequestProperty(key, value)
@@ -153,9 +153,10 @@ class TcpTunneledSocket(private val host: String, private val port: Int, private
         requestWrite("idle/$connectionId/${index.get()}", secured, byteArrayOf(0x00))
         connected = true
         Log.i(TAG, "Connection success")
-      } catch (e: IOException) {
-        Log.e(TAG, "Connection failed: ${e.message}")
+      } catch (error: IOException) {
         connected = false
+        Log.e(TAG, "RTMP HTTP tunnel connection failed")
+        throw error
       }
     }
   }
@@ -168,8 +169,8 @@ class TcpTunneledSocket(private val host: String, private val port: Int, private
         try {
           requestWrite("close/$connectionId", secured, byteArrayOf(0x00))
           Log.i(TAG, "Close success")
-        } catch (e: IOException) {
-          Log.e(TAG, "Close request failed: ${e.message}")
+        } catch (_: IOException) {
+          Log.e(TAG, "RTMP HTTP tunnel close request failed")
         } finally {
           index.set(0)
           connectionId = ""

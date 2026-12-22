@@ -18,6 +18,27 @@ class DeliveryStatsTest {
     assertFalse(reportReadFailure(java.util.concurrent.CancellationException(), false, true, stats) { notified++ })
     assertEquals(1, notified)
   }
+  @Test fun connectionStagesAreGenerationFencedAndMediaWriteRequiresPublishAcceptance() {
+    var now = 10L
+    val stats = DeliveryStats { now }
+    stats.reset()
+    val oldGeneration = stats.generation()
+    stats.stageIfCurrent(oldGeneration, DeliveryStats.Stage.ENDPOINT_VALIDATED)
+    stats.stageIfCurrent(oldGeneration, DeliveryStats.Stage.PUBLISH_REQUEST_SENT)
+    successfulPacketWrite(stats, true) { 100L }
+    assertEquals(DeliveryStats.Stage.PUBLISH_REQUEST_SENT, stats.readinessSnapshot().stage)
+
+    now = 20L
+    stats.stageIfCurrent(oldGeneration, DeliveryStats.Stage.PUBLISH_ACCEPTED)
+    successfulPacketWrite(stats, true) { 100L }
+    assertEquals(DeliveryStats.Stage.MEDIA_WRITE, stats.readinessSnapshot().stage)
+    assertEquals(20L, stats.readinessSnapshot().stageMs)
+
+    stats.reset()
+    stats.stageIfCurrent(oldGeneration, DeliveryStats.Stage.TLS_VERIFIED)
+    assertEquals(DeliveryStats.Stage.IDLE, stats.readinessSnapshot().stage)
+  }
+
   @Test fun queuedOldServerEventCannotPromoteANewConnection() {
     val stats = DeliveryStats { 1L }; stats.reset(); val old = stats.generation()
     var live = false

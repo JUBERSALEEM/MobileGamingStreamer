@@ -20,7 +20,6 @@ import android.media.MediaCodec
 import android.util.Log
 import com.pedro.common.AudioCodec
 import com.pedro.common.ConnectChecker
-import com.pedro.common.ConnectionFailed
 import com.pedro.common.TimeUtils
 import com.pedro.common.UrlParser
 import com.pedro.common.VideoCodec
@@ -29,7 +28,6 @@ import com.pedro.common.onMainThread
 import com.pedro.common.socket.base.SocketType
 import com.pedro.common.socket.base.StreamSocket
 import com.pedro.common.toMediaFrameInfo
-import com.pedro.common.validMessage
 import com.pedro.rtmp.rtmp.message.Abort
 import com.pedro.rtmp.rtmp.message.Acknowledgement
 import com.pedro.rtmp.rtmp.message.Aggregate
@@ -54,7 +52,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
-import java.net.URISyntaxException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.TrustManager
@@ -83,6 +80,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     private set
 
   private var url: String? = null
+  private var sessionRequiresTlsScheme: String? = null
   private var tlsEnabled = false
   private var certificates: TrustManager? = null
   private var tunneled = false
@@ -108,7 +106,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   val bytesSend: Long
     get() = rtmpSender.getBytesSend()
   var socketType = SocketType.JAVA
-  var tlsHostVerification = false
+  /** Legacy control retained for API compatibility; RTMPS verification is always enforced. */
+  var tlsHostVerification = true
   var socketTimeout = StreamSocket.DEFAULT_TIMEOUT
   // EOF/read failure after publish must never silently leave the app LIVE.
   var shouldFailOnRead = true
@@ -200,8 +199,12 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   fun shouldRetry(reason: String): Boolean {
-    val validReason = doingRetry && !reason.contains("Endpoint malformed")
-    return validReason && reTries > 0
+    val terminal = listOf(
+      "ENDPOINT_INVALID",
+      "TLS_DOWNGRADE_BLOCKED",
+      "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED"
+    ).any { reason.contains(it) }
+    return doingRetry && !terminal && reTries > 0
   }
 
   fun setAudioInfo(sampleRate: Int, isStereo: Boolean) {
@@ -235,19 +238,24 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   fun connect(url: String?, isRetry: Boolean) {
-    if (!isRetry) doingRetry = true
+    if (!isRetry) {
+      doingRetry = true
+      sessionRequiresTlsScheme = null
+    }
     if (!isStreaming || isRetry) {
       deliveryStats.reset()
       val generation = deliveryStats.generation()
       isStreaming = true
+      publishPermitted = false
+      tlsEnabled = false
+      tunneled = false
+      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.IDLE)
 
       job = scope.launch {
         if (url == null) {
           isStreaming = false
           onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed(
-              "Endpoint malformed, should be: rtmp://ip:port/appname/streamname"
-            )
+            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
           }
           return@launch
         }
@@ -256,30 +264,50 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           connectChecker.onConnectionStarted(url)
         }
 
-        val urlParser = try {
-          UrlParser.parse(url, validSchemes)
-        } catch (_: URISyntaxException) {
+        val endpoint = RtmpEndpointPolicy.parse(url, allowTunneled = true)
+        if (endpoint == null) {
           isStreaming = false
           onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed(
-              "Endpoint malformed, should be: rtmp://ip:port/appname/streamname")
+            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
+          }
+          return@launch
+        }
+        deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.ENDPOINT_VALIDATED)
+        val originalScheme = sessionRequiresTlsScheme
+        if (originalScheme == null) {
+          sessionRequiresTlsScheme = endpoint.scheme
+        } else if (!RtmpEndpointPolicy.permitsReconnect(originalScheme, endpoint.scheme)) {
+          isStreaming = false
+          onCurrentMainThread(generation) {
+            connectChecker.onConnectionFailed("RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)")
+          }
+          return@launch
+        } else if (endpoint.isSecure && !originalScheme.endsWith('s')) {
+          // Once a retry has moved a session to TLS, later retries may not fall back to cleartext.
+          sessionRequiresTlsScheme = endpoint.scheme
+        }
+        val urlParser = try {
+          UrlParser.parse(endpoint.normalizedUrl, validSchemes)
+        } catch (_: Exception) {
+          isStreaming = false
+          onCurrentMainThread(generation) {
+            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
           }
           return@launch
         }
 
-        tunneled = urlParser.scheme.startsWith("rtmpt")
-        tlsEnabled = urlParser.scheme.endsWith("s")
-        commandsManager.host = urlParser.host
+        tunneled = endpoint.isTunneled
+        tlsEnabled = endpoint.isSecure
+        commandsManager.host = endpoint.host
         val defaultPort = if (tlsEnabled) 443 else if (tunneled) 80 else 1935
-        commandsManager.port = urlParser.port ?: defaultPort
+        commandsManager.port = endpoint.port ?: defaultPort
         commandsManager.appName = urlParser.getAppName()
         commandsManager.streamName = urlParser.getStreamName()
         commandsManager.tcUrl = urlParser.getTcUrl()
         if (commandsManager.appName.isEmpty()) {
           isStreaming = false
           onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed(
-              "Endpoint malformed, should be: rtmp://ip:port/appname/streamname")
+            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
           }
           return@launch
         }
@@ -289,18 +317,13 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
         if (user != null && password != null) setAuthorization(user, password)
 
         val error = runCatching {
-          if (!establishConnection()) {
-            onCurrentMainThread(generation) {
-              connectChecker.onConnectionFailed("Handshake failed")
-            }
-            return@launch
-          }
-          val socket = this@RtmpClient.socket ?: throw IOException("Invalid socket, Connection failed")
+          establishConnection(generation)
+          val socket = this@RtmpClient.socket ?: throw IOException("RTMP socket unavailable")
           commandsManager.sendChunkSize(socket)
           commandsManager.sendConnect("", socket)
-          //read packets until you did success connection to server and you are ready to send packets
+          deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
+          // Read until the server accepts publish or this generation is retired.
           while (scope.isActive && deliveryStats.isCurrent(generation) && !publishPermitted) {
-            //Handle all command received and send response for it.
             handleMessages(generation)
           }
           if (!deliveryStats.isCurrent(generation)) return@launch
@@ -308,13 +331,15 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
             pingTs.set(TimeUtils.getCurrentTimeMicro())
             commandsManager.sendPing(socket)
           }
-          //read packet because maybe server want send you something while streaming
           handleServerPackets(generation)
         }.exceptionOrNull()
         if (error != null) {
-          Log.e(TAG, "connection error", error)
+          if (error is java.util.concurrent.CancellationException ||
+            !deliveryStats.isCurrent(generation) || !isStreaming) return@launch
+          val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
+          Log.e(TAG, "RTMP connection failure: $message")
           onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("Error configure stream, ${error.validMessage()}")
+            connectChecker.onConnectionFailed(message)
           }
           return@launch
         }
@@ -338,9 +363,9 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
         }
       }.exceptionOrNull()
       if (error != null && reportReadFailure(error,
-          ConnectionFailed.parse(error.validMessage()) == ConnectionFailed.TIMEOUT,
-          shouldFailOnRead, deliveryStats, generation) {
-          onCurrentMainThread(generation) { connectChecker.onConnectionFailed(error.validMessage()) }
+          RtmpConnectionFailure.isTimeout(error), shouldFailOnRead, deliveryStats, generation) {
+          val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
+          onCurrentMainThread(generation) { connectChecker.onConnectionFailed(message) }
         } && deliveryStats.isCurrent(generation)) scope.cancel()
     }
   }
@@ -357,21 +382,25 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   @Throws(IOException::class)
-  private suspend fun establishConnection(): Boolean {
+  private suspend fun establishConnection(generation: Long) {
+    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.SOCKET_CONNECTING)
     val socket = if (tunneled) {
       TcpTunneledSocket(commandsManager.host, commandsManager.port, tlsEnabled)
     } else {
-      TcpSocket(socketType, commandsManager.host, commandsManager.port, tlsEnabled, socketTimeout, tlsHostVerification, certificates)
+      TcpSocket(socketType, commandsManager.host, commandsManager.port, tlsEnabled,
+        socketTimeout, tlsHostVerification, certificates)
     }
     this.socket = socket
     socket.connect()
-    if (!socket.isConnected()) return false
+    if (!socket.isConnected()) throw IOException("RTMP transport did not connect")
+    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TRANSPORT_ESTABLISHED)
+    if (tlsEnabled) deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TLS_VERIFIED)
     val timestamp = TimeUtils.getCurrentTimeMillis() / 1000
     val handshake = Handshake()
-    if (!handshake.sendHandshake(socket)) return false
+    if (!handshake.sendHandshake(socket)) throw IOException("RTMP handshake failed")
+    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.RTMP_HANDSHAKE_COMPLETE)
     commandsManager.timestamp = timestamp.toInt()
     commandsManager.startTs = TimeUtils.getCurrentTimeNano() / 1000
-    return true
   }
 
   /**
@@ -438,18 +467,22 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           "_result" -> {
             when (commandName) {
               "connect" -> {
+                deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_ACCEPTED)
                 if (commandsManager.onAuth) {
                   onCurrentMainThread(generation) { connectChecker.onAuthSuccess() }
                   commandsManager.onAuth = false
+                  deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.AUTHENTICATED)
                 }
                 commandsManager.createStream(socket)
               }
               "createStream" -> {
                 try {
                   commandsManager.streamId = command.getStreamId()
+                  deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.STREAM_CREATED)
                   commandsManager.sendPublish(socket)
-                } catch (e: Exception) {
-                  Log.e(TAG, "error parsing _result createStream", e)
+                  deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.PUBLISH_REQUEST_SENT)
+                } catch (_: Exception) {
+                  Log.e(TAG, "failed to parse createStream response")
                 }
               }
             }
@@ -468,8 +501,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                     ((description.contains("challenge=") && description.contains("salt=")) //adobe response
                       || description.contains("nonce="))) { //llnw response
                     closeConnection()
-                    establishConnection()
-                    socket = this.socket ?: throw IOException("Invalid socket, Connection failed")
+                    establishConnection(generation)
+                    socket = this.socket ?: throw IOException("RTMP socket unavailable")
                     commandsManager.onAuth = true
                     if (description.contains("challenge=") && description.contains("salt=")) { //create adobe auth
                       val salt = AuthUtil.getSalt(description)
@@ -478,22 +511,26 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                       commandsManager.sendConnect(AuthUtil.getAdobeAuthUserResult(commandsManager.user
                           ?: "", commandsManager.password ?: "",
                           salt, challenge, opaque), socket)
+                      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
                     } else if (description.contains("nonce=")) { //create llnw auth
                       val nonce = AuthUtil.getNonce(description)
                       commandsManager.sendConnect(AuthUtil.getLlnwAuthUserResult(commandsManager.user
                           ?: "", commandsManager.password ?: "",
                           nonce, commandsManager.appName), socket)
+                      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
                     }
                   } else if (description.contains("code=403")) {
                     if (description.contains("authmod=adobe")) {
                       closeConnection()
-                      establishConnection()
-                      socket = this.socket ?: throw IOException("Invalid socket, Connection failed")
+                      establishConnection(generation)
+                      socket = this.socket ?: throw IOException("RTMP socket unavailable")
                       Log.i(TAG, "sending auth mode adobe")
                       commandsManager.sendConnect("?authmod=adobe&user=${commandsManager.user}", socket)
+                      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
                     } else if (description.contains("authmod=llnw")) {
                       Log.i(TAG, "sending auth mode llnw")
                       commandsManager.sendConnect("?authmod=llnw&user=${commandsManager.user}", socket)
+                      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
                     }
                   } else {
                     onCurrentMainThread(generation) {
@@ -503,22 +540,23 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                 }
                 //We can ignore this errors. Some servers fail if this stream is not in use or don't implement this methods.
                 "releaseStream", "FCPublish" -> {
-                  Log.e(TAG, "$commandName failed: $description")
+                  Log.e(TAG, "server rejected an optional RTMP command")
                 }
                 else -> {
                   onCurrentMainThread(generation) {
-                    connectChecker.onConnectionFailed(description)
+                    connectChecker.onConnectionFailed("RTMP server rejected a command")
                   }
                 }
               }
-            } catch (e: Exception) {
-              Log.e(TAG, "error parsing _error command", e)
+            } catch (_: Exception) {
+              Log.e(TAG, "failed to parse server error response")
             }
           }
           "onStatus" -> {
             try {
               when (val code = command.getCode()) {
                 "NetStream.Publish.Start" -> {
+                  deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.PUBLISH_ACCEPTED)
                   deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.PUBLISH_ACCEPTED)
                   commandsManager.sendMetadata(socket)
                   onCurrentMainThread(generation) {
@@ -534,21 +572,21 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                 "NetStream.Failed", "NetStream.Unpublish.Success", "NetStream.Play.UnpublishNotify" -> {
                   PublishStatus.failure(code)?.let { deliveryStats.eventIfCurrent(generation, it) }
                   onCurrentMainThread(generation) {
-                    connectChecker.onConnectionFailed("onStatus: $code")
+                    connectChecker.onConnectionFailed("RTMP server rejected ($code)")
                   }
                 }
                 else -> {
-                  val message = "onStatus $code response received from ${commandName ?: "unknown command"}"
+                  val message = "RTMP server sent an unrecognized status"
                   Log.i(TAG, message)
                   ignoredCommandReceived?.let { onCurrentMainThread(generation) { it.invoke(message) } }
                 }
               }
-            } catch (e: Exception) {
-              Log.e(TAG, "error parsing onStatus command", e)
+            } catch (_: Exception) {
+              Log.e(TAG, "failed to parse server status response")
             }
           }
           else -> {
-            val message = "unknown ${command.name} response received from ${commandName ?: "unknown command"}"
+            val message = "RTMP server sent an unsupported command"
             Log.i(TAG, message)
             ignoredCommandReceived?.let { onCurrentMainThread(generation) { it.invoke(message) } }
           }

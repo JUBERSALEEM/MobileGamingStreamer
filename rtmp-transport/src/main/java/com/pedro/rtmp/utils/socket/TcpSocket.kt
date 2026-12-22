@@ -34,7 +34,13 @@ class TcpSocket(
   certificates: TrustManager?
 ): RtmpSocket() {
 
-  private val socket = StreamSocket.createTcpSocket(type, host, port, secured, timeout, hostVerification, certificates)
+  private val socket = if (secured && type == SocketType.JAVA) {
+    VerifiedTlsTcpStreamSocket(host, port, timeout, certificates)
+  } else {
+    // A secure endpoint must never inherit a caller's disabled host-check flag.
+    StreamSocket.createTcpSocket(type, host, port, secured, timeout,
+      hostVerification = secured || hostVerification, certificates = certificates)
+  }
 
   override suspend fun flush(isPacket: Boolean) {
     socket.flush()

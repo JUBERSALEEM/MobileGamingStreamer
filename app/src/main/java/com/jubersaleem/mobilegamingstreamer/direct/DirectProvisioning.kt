@@ -237,7 +237,7 @@ object DirectProvisioning {
             }
         }
 
-        val address = stream.ingestionAddress.trimEnd('/')
+        val address = stream.ingestionAddress
         val key = stream.streamKey.trim()
         if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(address) || key.isEmpty()) {
             return Outcome.Failed(
@@ -250,9 +250,16 @@ object DirectProvisioning {
                 spent
             )
         }
+        val publishUrl = com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.publishUrl(address, key)
+            ?: return Outcome.Failed(
+                DirectErrors.fromApi(YouTubeChatApi.ApiError(
+                    200, "bad_ingestion", "YouTube answered without a usable RTMP endpoint."
+                )),
+                spent
+            )
         return Outcome.Ok(
             Provisioned(
-                rtmpUrl = address + "/" + key,
+                rtmpUrl = publishUrl,
                 streamKey = key,
                 broadcastId = broadcast.id,
                 // Shared-ID by API definition (liveBroadcast IS its

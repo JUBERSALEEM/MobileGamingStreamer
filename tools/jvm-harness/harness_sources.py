@@ -25,6 +25,12 @@ def build(root: Path):
               tb / 'StartupReviewTransactionTest.kt']
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderConfig.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/BitratePolicy.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderGroupPlan.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingProfileSelector.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceCapabilityQualification.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderHealthMonitor.kt', base / 'EncoderInitResultLedger.kt']
     tests += [tb / 'DeviceCapabilityQualificationTest.kt', tb / 'EncoderHealthMonitorTest.kt', tb / 'EncoderInitResultLedgerTest.kt']
+    main += [root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicy.kt',
+             root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpConnectionFailure.kt',
+             root / 'rtmp-transport/src/main/java/com/pedro/rtmp/utils/socket/TlsCertificateValidationException.kt']
+    tests += [root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicyTest.kt',
+              root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/RtmpConnectionFailureTest.kt',
+              root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidatorTest.kt']
     main += [base / 'DestinationDeliveryIsolation.kt', base / 'MediaExecutionConfig.kt',
              base / 'OutputStatusCodec.kt', base / 'StreamSessionDiagnostics.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt',
@@ -32,6 +38,7 @@ def build(root: Path):
              base / 'StreamConnectionPolicy.kt', base / 'DestinationRouting.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomDestinations.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/RtmpProviderIdentity.kt',
+             root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualStream.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/MultiOutputCompatibility.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/LiveOutputPlan.kt',
              root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/LiveOutputPlanCodec.kt',
@@ -40,6 +47,7 @@ def build(root: Path):
     tests += [tb / 'DestinationDeliveryIsolationTest.kt', tb / 'Phase08IsolationTest.kt',
               tb / 'OutputStatusCodecTest.kt',
               root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/RtmpProviderIdentityTest.kt',
+              root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualStreamTest.kt',
               root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationPlanBoundsTest.kt',
               root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomRtmpWiringStructureTest.kt']
     main += [root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ActiveWorkloadSummary.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/AdmissionDecision.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionAdmission.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/WorkloadSummaryBuilder.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionStartGate.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/JoinReservationRegistry.kt', root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/WorkloadAggregate.kt']

@@ -4194,11 +4194,11 @@ class MainActivity : ComponentActivity() {
         // its stored server + vault slot.
         if (output.id == CustomDestinationPolicy.LEGACY_ID) {
             if (key.isBlank()) return null
-            return server.trim().trimEnd('/') + "/" + key.trim()
+            return StreamUrlValidator.publishUrl(server, key)
         }
         val key = readCustomKey(output.id)?.trim().orEmpty()
         if (key.isEmpty()) return null
-        return output.serverUrl.trim().trimEnd('/') + "/" + key
+        return StreamUrlValidator.publishUrl(output.serverUrl, key)
     }
 
     /** Explicit destination save: validated server to prefs, key per the remember toggle. */

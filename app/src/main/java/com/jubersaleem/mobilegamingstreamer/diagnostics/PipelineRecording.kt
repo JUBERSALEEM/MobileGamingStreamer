@@ -160,6 +160,7 @@ internal object PipelineRecording {
             outputs.put(JSONObject().put("slot", value.slot)
             .put("transport", value.delivery?.let { d -> JSONObject()
                 .put("generation", d.generation).put("event", d.event.name).put("eventMonotonicMs", d.eventMs)
+                .put("connectionStage", d.stage.name).put("connectionStageMonotonicMs", d.stageMs)
                 .put("videoPacketsWritten", d.videoPackets).put("audioPacketsWritten", d.audioPackets)
                 .put("videoBytesWritten", d.videoBytes).put("audioBytesWritten", d.audioBytes)
                 .putNullable("lastVideoWrittenMonotonicMs", d.lastVideoMs).putNullable("lastAudioWrittenMonotonicMs", d.lastAudioMs)

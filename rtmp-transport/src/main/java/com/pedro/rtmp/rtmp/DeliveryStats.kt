@@ -3,6 +3,12 @@ package com.pedro.rtmp.rtmp
 /** Per-client fixed-schema observations; no endpoint, payload, description or credentials. */
 class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
   enum class Event { IDLE, CONNECTING, PUBLISH_ACCEPTED, SERVER_REJECTED, SERVER_UNPUBLISHED, SERVER_CLOSED, READ_FAILED, WRITE_FAILED, DISCONNECTED }
+  /** Last verified local connection milestone; never a receiver/playback claim. */
+  enum class Stage {
+    IDLE, ENDPOINT_VALIDATED, SOCKET_CONNECTING, TRANSPORT_ESTABLISHED, TLS_VERIFIED,
+    RTMP_HANDSHAKE_COMPLETE, CONNECT_REQUEST_SENT, CONNECT_ACCEPTED, AUTHENTICATED,
+    STREAM_CREATED, PUBLISH_REQUEST_SENT, PUBLISH_ACCEPTED, MEDIA_WRITE
+  }
   data class Rate(val packets: Int = 0, val fps: Double = 0.0, val bitrateBps: Double = 0.0,
     val intervalMeanMs: Double? = null, val intervalJitterMs: Double? = null, val truncated: Boolean = false)
   data class Snapshot(val generation: Long, val event: Event, val eventMs: Long,
@@ -12,10 +18,13 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     val failure: Event? = null, val failureMs: Long? = null,
     /** Source codec timestamps on actual data writes, not RTMP millisecond timestamps or receiver evidence. */
     val lastVideoMediaPtsUs: Long? = null, val lastVideoMediaMs: Long? = null,
-    val lastAudioMediaPtsUs: Long? = null, val lastAudioMediaMs: Long? = null)
+    val lastAudioMediaPtsUs: Long? = null, val lastAudioMediaMs: Long? = null,
+    val stage: Stage = Stage.IDLE, val stageMs: Long = 0L)
   private var gen = 0L
   private var currentEvent = Event.IDLE
   private var currentEventMs = 0L
+  private var currentStage = Stage.IDLE
+  private var currentStageMs = 0L
   private var videoPackets = 0L
   private var audioPackets = 0L
   private var videoBytes = 0L
@@ -54,7 +63,9 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     lastVideoMediaPtsUs = if (lastVideoMediaPtsUs >= 0L) lastVideoMediaPtsUs else null,
     lastVideoMediaMs = if (lastVideoMediaMs >= 0L) lastVideoMediaMs else null,
     lastAudioMediaPtsUs = if (lastAudioMediaPtsUs >= 0L) lastAudioMediaPtsUs else null,
-    lastAudioMediaMs = if (lastAudioMediaMs >= 0L) lastAudioMediaMs else null
+    lastAudioMediaMs = if (lastAudioMediaMs >= 0L) lastAudioMediaMs else null,
+    stage = currentStage,
+    stageMs = currentStageMs
   ).also { cachedReadiness = it }
   @Synchronized fun eventIfCurrent(generation: Long, event: Event) {
     if (gen == generation) event(event)
@@ -64,6 +75,13 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     if (gen == generation) written(video, bytes, config, keyframe, mediaPtsUs)
   }
   @Synchronized fun generation(): Long = gen
+  @Synchronized fun stageIfCurrent(generation: Long, stage: Stage) {
+    if (gen != generation || currentStage == stage) return
+    currentStage = stage
+    currentStageMs = clockMs()
+    cachedReadiness = null
+  }
+  @Synchronized fun currentStage(): Stage = currentStage
   /** Cheap current-generation state without scanning rate-history rings. */
   @Synchronized fun readinessSnapshot(): Snapshot = buildReadiness()
   @Synchronized fun isCurrent(generation: Long): Boolean = gen == generation
@@ -75,6 +93,8 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     gen += 1L
     currentEvent = Event.CONNECTING
     currentEventMs = epoch
+    currentStage = Stage.IDLE
+    currentStageMs = epoch
     videoPackets = 0L; audioPackets = 0L; videoBytes = 0L; audioBytes = 0L
     lastVideoMs = -1L; lastAudioMs = -1L
     avcConfig = false; keyframe = false
@@ -121,6 +141,10 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
         lastAudioMediaPtsUs = validPts
         lastAudioMediaMs = now
       }
+    }
+    if (currentStage == Stage.PUBLISH_ACCEPTED || currentStage == Stage.MEDIA_WRITE) {
+      currentStage = Stage.MEDIA_WRITE
+      currentStageMs = now
     }
     cachedReadiness = null
   }

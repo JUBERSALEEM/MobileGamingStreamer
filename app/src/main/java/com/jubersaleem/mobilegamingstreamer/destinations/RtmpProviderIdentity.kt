@@ -1,6 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.destinations
 
-import java.net.URI
+import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 import java.util.Locale
 
 /** Stable platform identity; the UI uses vector marks and [badge] is legacy compact text. */
@@ -71,17 +71,10 @@ object RtmpProviderResolver {
         domains.any { domain -> host == domain || host.endsWith(".$domain") }
     }?.first ?: RtmpProviderIdentity.GENERIC_RTMP
 
-    private fun rtmpHost(serverUrl: String?): String? {
-        val raw = serverUrl?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        val uri = try {
-            URI(raw)
-        } catch (_: Exception) {
-            return null
-        }
-        val scheme = uri.scheme
-        if (scheme == null || !(scheme.equals("rtmp", ignoreCase = true) ||
-                scheme.equals("rtmps", ignoreCase = true)) || uri.rawUserInfo != null) return null
-        return uri.host?.trimEnd('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
-    }
+    private fun rtmpHost(serverUrl: String?): String? =
+        StreamUrlValidator.parseRtmpServerUrl(serverUrl.orEmpty())
+            ?.host
+            ?.trimEnd('.')
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotBlank() }
 }
