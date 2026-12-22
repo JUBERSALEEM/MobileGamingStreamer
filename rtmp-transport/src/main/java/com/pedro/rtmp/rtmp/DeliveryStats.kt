@@ -75,6 +75,14 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     if (gen == generation) written(video, bytes, config, keyframe, mediaPtsUs)
   }
   @Synchronized fun generation(): Long = gen
+  /** Retire the current transport generation immediately so queued callbacks and writes are stale. */
+  @Synchronized fun retire(): Long {
+    gen += 1L
+    currentEvent = Event.DISCONNECTED
+    currentEventMs = clockMs()
+    cachedReadiness = null
+    return gen
+  }
   @Synchronized fun stageIfCurrent(generation: Long, stage: Stage) {
     if (gen != generation || currentStage == stage) return
     currentStage = stage

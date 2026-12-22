@@ -210,24 +210,44 @@ abstract class CommandsManager {
   }
 
   @Throws(IOException::class)
-  suspend fun sendVideoPacket(flvPacket: FlvPacket, socket: RtmpSocket): Int {
+  suspend fun sendVideoPacket(
+    flvPacket: FlvPacket,
+    socket: RtmpSocket,
+    onWritten: suspend (Int) -> Unit = {}
+  ): Int {
     writeSync.withLock {
-      val video = Video(flvPacket, streamId)
-      video.writeHeader(socket)
-      video.writeBody(socket, config.writeChunkSize)
-      socket.flush(true)
-      return video.header.getPacketLength() //get packet size with header included to calculate bps
+      socket.beginPacketWrite()
+      try {
+        val video = Video(flvPacket, streamId)
+        video.writeHeader(socket)
+        video.writeBody(socket, config.writeChunkSize)
+        val packetBytes = video.header.getPacketLength()
+        socket.flushPacket(packetBytes, onWritten)
+        return packetBytes // RTMP message length including its header
+      } finally {
+        socket.endPacketWrite()
+      }
     }
   }
 
   @Throws(IOException::class)
-  suspend fun sendAudioPacket(flvPacket: FlvPacket, socket: RtmpSocket): Int {
+  suspend fun sendAudioPacket(
+    flvPacket: FlvPacket,
+    socket: RtmpSocket,
+    onWritten: suspend (Int) -> Unit = {}
+  ): Int {
     writeSync.withLock {
-      val audio = Audio(flvPacket, streamId)
-      audio.writeHeader(socket)
-      audio.writeBody(socket, config.writeChunkSize)
-      socket.flush(true)
-      return audio.header.getPacketLength() //get packet size with header included to calculate bps
+      socket.beginPacketWrite()
+      try {
+        val audio = Audio(flvPacket, streamId)
+        audio.writeHeader(socket)
+        audio.writeBody(socket, config.writeChunkSize)
+        val packetBytes = audio.header.getPacketLength()
+        socket.flushPacket(packetBytes, onWritten)
+        return packetBytes // RTMP message length including its header
+      } finally {
+        socket.endPacketWrite()
+      }
     }
   }
 
@@ -237,14 +257,25 @@ abstract class CommandsManager {
   abstract suspend fun sendPublishImp(socket: RtmpSocket)
   abstract suspend fun sendCloseImp(socket: RtmpSocket)
 
-  fun reset() {
+  /** Reset per-connection protocol state; optionally erase destination credentials and endpoint fields. */
+  fun reset(clearCredentials: Boolean = false) {
     startTs = 0
     timestamp = 0
     streamId = 0
     commandId = 0
+    onAuth = false
     config.readChunkSize = RtmpConfig.DEFAULT_CHUNK_SIZE
     sessionHistory.reset()
     lastAcknowledgementSequence = 0
     bytesRead = 0
+    if (clearCredentials) {
+      user = null
+      password = null
+      host = ""
+      port = 1935
+      appName = ""
+      streamName = ""
+      tcUrl = ""
+    }
   }
 }

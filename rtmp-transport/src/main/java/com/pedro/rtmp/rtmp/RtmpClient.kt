@@ -40,17 +40,22 @@ import com.pedro.rtmp.rtmp.message.control.Type
 import com.pedro.rtmp.rtmp.message.control.UserControl
 import com.pedro.rtmp.utils.AuthUtil
 import com.pedro.rtmp.utils.socket.RtmpSocket
+import com.pedro.rtmp.utils.socket.RtmpTunnelWriteException
 import com.pedro.rtmp.utils.socket.TcpSocket
 import com.pedro.rtmp.utils.socket.TcpTunneledSocket
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
@@ -66,12 +71,29 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
 
   private val validSchemes = arrayOf("rtmp", "rtmps", "rtmpt", "rtmpts")
 
-  private var socket: RtmpSocket? = null
+  private val lifecycleLock = Any()
+  private val socketLock = Any()
+  private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  @Volatile private var socket: RtmpSocket? = null
+  @Volatile private var socketGeneration = -1L
   private var scope = CoroutineScope(Dispatchers.IO)
-  private var scopeRetry = CoroutineScope(Dispatchers.IO)
   private var scopePing = CoroutineScope(Dispatchers.IO)
   private var job: Job? = null
   private var jobRetry: Job? = null
+  private var disconnectJob: Job? = null
+  @Volatile private var disconnecting = false
+  @Volatile private var shutdownRequested = false
+  private data class Authorization(val user: String, val password: String)
+  private data class DisconnectState(
+    val generation: Long,
+    val wasStreaming: Boolean,
+    val connectionJob: Job?,
+    val retryJob: Job?,
+    val currentSocket: RtmpSocket?,
+    val connectionScope: CoroutineScope,
+    val pingScope: CoroutineScope
+  )
+  private var pendingAuthorization: Authorization? = null
   private val commandsManager = CommandsManagerImp()
   private val rtmpSender = RtmpSender(connectChecker, commandsManager)
 
@@ -85,11 +107,11 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   private var certificates: TrustManager? = null
   private var tunneled = false
 
-  private var doingRetry = false
+  @Volatile private var doingRetry = false
   private var numRetry = 0
   private var reTries = 0
   private var checkServerAlive = false
-  private var publishPermitted = false
+  @Volatile private var publishPermitted = false
   private var ignoredCommandReceived: ((String) -> Unit)? = null
 
   val droppedAudioFrames: Long
@@ -109,7 +131,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   /** Legacy control retained for API compatibility; RTMPS verification is always enforced. */
   var tlsHostVerification = true
   var socketTimeout = StreamSocket.DEFAULT_TIMEOUT
-  // EOF/read failure after publish must never silently leave the app LIVE.
+  // Controls read-failure notifications only; transport write failures are always terminal.
   var shouldFailOnRead = true
   val deliveryStats: DeliveryStats get() = rtmpSender.deliveryStats
   var shouldSendPings = false
@@ -189,13 +211,19 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     commandsManager.customMetadata = metadata
   }
 
+  /** Stage credentials for the next fresh connection; retries retain only that session's copy. */
   fun setAuthorization(user: String?, password: String?) {
-    commandsManager.setAuth(user, password)
+    val authorization = if (user != null && password != null) Authorization(user, password) else null
+    synchronized(lifecycleLock) {
+      pendingAuthorization = authorization
+    }
   }
 
   fun setReTries(reTries: Int) {
-    numRetry = reTries
-    this.reTries = reTries
+    synchronized(lifecycleLock) {
+      numRetry = reTries.coerceAtLeast(0)
+      this.reTries = numRetry
+    }
   }
 
   fun shouldRetry(reason: String): Boolean {
@@ -204,7 +232,9 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
       "TLS_DOWNGRADE_BLOCKED",
       "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED"
     ).any { reason.contains(it) }
-    return doingRetry && !terminal && reTries > 0
+    return synchronized(lifecycleLock) {
+      doingRetry && !terminal && reTries > 0 && !shutdownRequested && !disconnecting
+    }
   }
 
   fun setAudioInfo(sampleRate: Int, isStereo: Boolean) {
@@ -229,7 +259,14 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     commandsManager.flashVersion = flashVersion
   }
 
+  private fun isCurrentAttempt(generation: Long): Boolean =
+    !shutdownRequested && !disconnecting && isStreaming && deliveryStats.isCurrent(generation)
+
   private suspend fun onCurrentMainThread(generation: Long, action: () -> Unit) {
+    onMainThread { if (isCurrentAttempt(generation)) action() }
+  }
+
+  private suspend fun onGenerationMainThread(generation: Long, action: () -> Unit) {
     onMainThread { if (deliveryStats.isCurrent(generation)) action() }
   }
 
@@ -238,135 +275,173 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   fun connect(url: String?, isRetry: Boolean) {
-    if (!isRetry) {
-      doingRetry = true
-      sessionRequiresTlsScheme = null
-    }
-    if (!isStreaming || isRetry) {
+    val startingJob = synchronized(lifecycleLock) {
+      if (disconnecting) return
+      if (isRetry) {
+        if (shutdownRequested || !doingRetry || isStreaming || job?.isActive == true) return
+        // A reconnect is a new RTMP protocol session but keeps this client's
+        // active credentials and TLS requirement for downgrade enforcement.
+        commandsManager.reset(clearCredentials = false)
+      } else {
+        if (isStreaming || job?.isActive == true) return
+        shutdownRequested = false
+        doingRetry = true
+        reTries = numRetry
+        sessionRequiresTlsScheme = null
+        commandsManager.reset(clearCredentials = true)
+        val authorization = pendingAuthorization
+        pendingAuthorization = null
+        commandsManager.setAuth(authorization?.user, authorization?.password)
+      }
+
+      if (!scope.isActive) scope = CoroutineScope(Dispatchers.IO)
       deliveryStats.reset()
       val generation = deliveryStats.generation()
       isStreaming = true
       publishPermitted = false
       tlsEnabled = false
       tunneled = false
+      rtmpSender.socket = null
       deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.IDLE)
+      scope.launch(start = CoroutineStart.LAZY) {
+        runConnection(url, isRetry, generation)
+      }.also { job = it }
+    }
+    startingJob.start()
+  }
 
-      job = scope.launch {
-        if (url == null) {
-          isStreaming = false
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
-          }
-          return@launch
-        }
-        this@RtmpClient.url = url
-        onCurrentMainThread(generation) {
-          connectChecker.onConnectionStarted(url)
-        }
+  private suspend fun runConnection(url: String?, isRetry: Boolean, generation: Long) {
+    if (!isCurrentAttempt(generation)) return
+    if (url == null) {
+      failEndpoint(generation, "RTMP endpoint rejected (ENDPOINT_INVALID)")
+      return
+    }
+    this.url = url
+    // ConnectChecker's legacy argument is named URL; never pass it a publish key,
+    // custom query, credentials, or any caller-controlled URL component.
+    onCurrentMainThread(generation) { connectChecker.onConnectionStarted("RTMP endpoint") }
 
-        val endpoint = RtmpEndpointPolicy.parse(url, allowTunneled = true)
-        if (endpoint == null) {
-          isStreaming = false
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
-          }
-          return@launch
-        }
-        deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.ENDPOINT_VALIDATED)
-        val originalScheme = sessionRequiresTlsScheme
-        if (originalScheme == null) {
-          sessionRequiresTlsScheme = endpoint.scheme
-        } else if (!RtmpEndpointPolicy.permitsReconnect(originalScheme, endpoint.scheme)) {
-          isStreaming = false
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)")
-          }
-          return@launch
-        } else if (endpoint.isSecure && !originalScheme.endsWith('s')) {
+    val endpoint = RtmpEndpointPolicy.parse(url, allowTunneled = true)
+    if (endpoint == null) {
+      failEndpoint(generation, "RTMP endpoint rejected (ENDPOINT_INVALID)")
+      return
+    }
+    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.ENDPOINT_VALIDATED)
+    val retryPermitted = synchronized(lifecycleLock) {
+      if (!isCurrentAttempt(generation)) return@synchronized false
+      val requiredScheme = sessionRequiresTlsScheme
+      if (requiredScheme == null) {
+        sessionRequiresTlsScheme = endpoint.scheme
+        true
+      } else if (!RtmpEndpointPolicy.permitsReconnect(requiredScheme, endpoint.scheme)) {
+        false
+      } else {
+        if (endpoint.isSecure && !requiredScheme.endsWith('s')) {
           // Once a retry has moved a session to TLS, later retries may not fall back to cleartext.
           sessionRequiresTlsScheme = endpoint.scheme
         }
-        val urlParser = try {
-          UrlParser.parse(endpoint.normalizedUrl, validSchemes)
-        } catch (_: Exception) {
-          isStreaming = false
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
-          }
-          return@launch
-        }
-
-        tunneled = endpoint.isTunneled
-        tlsEnabled = endpoint.isSecure
-        commandsManager.host = endpoint.host
-        val defaultPort = if (tlsEnabled) 443 else if (tunneled) 80 else 1935
-        commandsManager.port = endpoint.port ?: defaultPort
-        commandsManager.appName = urlParser.getAppName()
-        commandsManager.streamName = urlParser.getStreamName()
-        commandsManager.tcUrl = urlParser.getTcUrl()
-        if (commandsManager.appName.isEmpty()) {
-          isStreaming = false
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed("RTMP endpoint rejected (ENDPOINT_INVALID)")
-          }
-          return@launch
-        }
-
-        val user = urlParser.getAuthUser()
-        val password = urlParser.getAuthPassword()
-        if (user != null && password != null) setAuthorization(user, password)
-
-        val error = runCatching {
-          establishConnection(generation)
-          val socket = this@RtmpClient.socket ?: throw IOException("RTMP socket unavailable")
-          commandsManager.sendChunkSize(socket)
-          commandsManager.sendConnect("", socket)
-          deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
-          // Read until the server accepts publish or this generation is retired.
-          while (scope.isActive && deliveryStats.isCurrent(generation) && !publishPermitted) {
-            handleMessages(generation)
-          }
-          if (!deliveryStats.isCurrent(generation)) return@launch
-          if (shouldSendPings) {
-            pingTs.set(TimeUtils.getCurrentTimeMicro())
-            commandsManager.sendPing(socket)
-          }
-          handleServerPackets(generation)
-        }.exceptionOrNull()
-        if (error != null) {
-          if (error is java.util.concurrent.CancellationException ||
-            !deliveryStats.isCurrent(generation) || !isStreaming) return@launch
-          val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
-          Log.e(TAG, "RTMP connection failure: $message")
-          onCurrentMainThread(generation) {
-            connectChecker.onConnectionFailed(message)
-          }
-          return@launch
-        }
+        true
       }
+    }
+    if (!retryPermitted) {
+      failEndpoint(generation, "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)")
+      return
+    }
+
+    val urlParser = try {
+      UrlParser.parse(endpoint.normalizedUrl, validSchemes)
+    } catch (_: Exception) {
+      failEndpoint(generation, "RTMP endpoint rejected (ENDPOINT_INVALID)")
+      return
+    }
+
+    tunneled = endpoint.isTunneled
+    tlsEnabled = endpoint.isSecure
+    commandsManager.host = endpoint.host
+    val defaultPort = if (tlsEnabled) 443 else if (tunneled) 80 else 1935
+    commandsManager.port = endpoint.port ?: defaultPort
+    commandsManager.appName = urlParser.getAppName()
+    commandsManager.streamName = urlParser.getStreamName()
+    commandsManager.tcUrl = urlParser.getTcUrl()
+    if (commandsManager.appName.isEmpty()) {
+      failEndpoint(generation, "RTMP endpoint rejected (ENDPOINT_INVALID)")
+      return
+    }
+
+    try {
+      establishConnection(generation)
+      val activeSocket = ownedSocket(generation)
+      commandsManager.sendChunkSize(activeSocket)
+      commandsManager.sendConnect("", activeSocket)
+      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
+      while (isCurrentAttempt(generation) && !publishPermitted) {
+        handleMessages(generation)
+      }
+      if (!isCurrentAttempt(generation)) return
+      if (shouldSendPings) {
+        pingTs.set(TimeUtils.getCurrentTimeMicro())
+        commandsManager.sendPing(ownedSocket(generation))
+      }
+      handleServerPackets(generation)
+    } catch (error: Exception) {
+      if (error is java.util.concurrent.CancellationException || !isCurrentAttempt(generation)) return
+      val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
+      closeOwnedSocket(generation)
+      rtmpSender.socket = null
+      Log.e(TAG, "RTMP connection failure: $message")
+      onCurrentMainThread(generation) { connectChecker.onConnectionFailed(message) }
     }
   }
 
+  private suspend fun failEndpoint(generation: Long, message: String) {
+    val failed = synchronized(lifecycleLock) {
+      if (!deliveryStats.isCurrent(generation) || shutdownRequested || disconnecting) return
+      isStreaming = false
+      publishPermitted = false
+      commandsManager.reset(clearCredentials = true)
+      true
+    }
+    if (failed) onGenerationMainThread(generation) { connectChecker.onConnectionFailed(message) }
+  }
+
   private suspend fun handleServerPackets(generation: Long) {
-    while (scope.isActive && deliveryStats.isCurrent(generation) && isStreaming) {
+    while (scope.isActive && isCurrentAttempt(generation)) {
       val error = runCatching {
-        if (isAlive()) {
-          // Direct sockets block in the read. The tunnel branch previously
-          // spun without a suspension after publish, consuming an IO core.
-          // No HTTP idle requests or synthetic delivery evidence are generated.
-          if (!tunneled) handleMessages(generation) else delay(250.milliseconds)
+        if (isAlive(generation)) {
+          // The RTMPT idle request is the transport's receive path as well as
+          // its bounded wait; processing it prevents both a spin loop and
+          // missed server-side close/unpublish messages.
+          handleMessages(generation)
         } else {
+          deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.READ_FAILED)
           onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed("No response from server")
           }
-          if (deliveryStats.isCurrent(generation)) scope.cancel()
+          closeOwnedSocket(generation)
+          rtmpSender.socket = null
+          scope.cancel()
         }
       }.exceptionOrNull()
-      if (error != null && reportReadFailure(error,
-          RtmpConnectionFailure.isTimeout(error), shouldFailOnRead, deliveryStats, generation) {
+      if (error != null && isCurrentAttempt(generation)) {
+        if (error is RtmpTunnelWriteException) {
+          deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)
           val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
-          onCurrentMainThread(generation) { connectChecker.onConnectionFailed(message) }
-        } && deliveryStats.isCurrent(generation)) scope.cancel()
+          onCurrentMainThread(generation) {
+            connectChecker.onConnectionFailed(message)
+          }
+          closeOwnedSocket(generation)
+          rtmpSender.socket = null
+          scope.cancel()
+        } else if (reportReadFailure(error,
+            RtmpConnectionFailure.isTimeout(error), shouldFailOnRead, deliveryStats, generation) {
+            val message = RtmpConnectionFailure.safeMessage(error, deliveryStats.currentStage())
+            onCurrentMainThread(generation) { connectChecker.onConnectionFailed(message) }
+          } && isCurrentAttempt(generation)) {
+          closeOwnedSocket(generation)
+          rtmpSender.socket = null
+          scope.cancel()
+        }
+      }
     }
   }
 
@@ -374,33 +449,86 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     Send a heartbeat to know if server is alive using Echo Protocol.
     Your firewall could block it.
    */
-  private fun isAlive(): Boolean {
-    val connected = socket?.isConnected() ?: false
+  private fun isAlive(generation: Long): Boolean {
+    val current = ownedSocketOrNull(generation) ?: return false
+    val connected = current.isConnected()
     if (!checkServerAlive) return connected
-    val reachable = socket?.isReachable() ?: false
+    val reachable = current.isReachable()
     return if (connected && !reachable) false else connected
+  }
+
+  private fun ownsSocket(generation: Long, candidate: RtmpSocket): Boolean = synchronized(socketLock) {
+    socketGeneration == generation && socket === candidate && isCurrentAttempt(generation)
+  }
+
+  private fun ownedSocketOrNull(generation: Long): RtmpSocket? {
+    if (!isCurrentAttempt(generation)) return null
+    return synchronized(socketLock) {
+      if (socketGeneration == generation && isCurrentAttempt(generation)) socket else null
+    }
+  }
+
+  private fun ownedSocket(generation: Long): RtmpSocket = ownedSocketOrNull(generation)
+    ?: throw java.util.concurrent.CancellationException("RTMP connection attempt was retired")
+
+  private fun installSocket(generation: Long, candidate: RtmpSocket): Boolean = synchronized(socketLock) {
+    if (!isCurrentAttempt(generation) || socket != null) false else {
+      socket = candidate
+      socketGeneration = generation
+      true
+    }
+  }
+
+  private suspend fun closeOwnedSocket(generation: Long) {
+    val current = synchronized(socketLock) {
+      if (socketGeneration != generation) null else socket.also {
+        socket = null
+        socketGeneration = -1L
+      }
+    }
+    current?.close()
   }
 
   @Throws(IOException::class)
   private suspend fun establishConnection(generation: Long) {
+    if (!isCurrentAttempt(generation)) throw java.util.concurrent.CancellationException()
     deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.SOCKET_CONNECTING)
-    val socket = if (tunneled) {
-      TcpTunneledSocket(commandsManager.host, commandsManager.port, tlsEnabled)
+    val candidate = if (tunneled) {
+      TcpTunneledSocket(commandsManager.host, commandsManager.port, tlsEnabled, certificates)
     } else {
       TcpSocket(socketType, commandsManager.host, commandsManager.port, tlsEnabled,
         socketTimeout, tlsHostVerification, certificates)
     }
-    this.socket = socket
-    socket.connect()
-    if (!socket.isConnected()) throw IOException("RTMP transport did not connect")
-    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TRANSPORT_ESTABLISHED)
-    if (tlsEnabled) deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TLS_VERIFIED)
-    val timestamp = TimeUtils.getCurrentTimeMillis() / 1000
-    val handshake = Handshake()
-    if (!handshake.sendHandshake(socket)) throw IOException("RTMP handshake failed")
-    deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.RTMP_HANDSHAKE_COMPLETE)
-    commandsManager.timestamp = timestamp.toInt()
-    commandsManager.startTs = TimeUtils.getCurrentTimeNano() / 1000
+    if (!installSocket(generation, candidate)) {
+      candidate.close()
+      throw java.util.concurrent.CancellationException("RTMP connection attempt was superseded")
+    }
+    try {
+      // The socket is registered before DNS/TCP/TLS so shutdown can close the
+      // exact connection attempt while those blocking operations are pending.
+      candidate.connect()
+      if (!ownsSocket(generation, candidate)) throw java.util.concurrent.CancellationException()
+      if (!candidate.isConnected()) throw IOException("RTMP transport did not connect")
+      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TRANSPORT_ESTABLISHED)
+      if (tlsEnabled) deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.TLS_VERIFIED)
+      val timestamp = TimeUtils.getCurrentTimeMillis() / 1000
+      val handshake = Handshake()
+      if (!handshake.sendHandshake(candidate)) throw IOException("RTMP handshake failed")
+      if (!ownsSocket(generation, candidate)) throw java.util.concurrent.CancellationException()
+      deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.RTMP_HANDSHAKE_COMPLETE)
+      commandsManager.timestamp = timestamp.toInt()
+      commandsManager.startTs = TimeUtils.getCurrentTimeNano() / 1000
+    } catch (error: Exception) {
+      val owned = synchronized(socketLock) {
+        if (socketGeneration == generation && socket === candidate) {
+          socket = null
+          socketGeneration = -1L
+          true
+        } else false
+      }
+      if (owned) candidate.close()
+      throw error
+    }
   }
 
   /**
@@ -408,11 +536,12 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
    */
   @Throws(IOException::class)
   private suspend fun handleMessages(generation: Long) {
-    var socket = this.socket ?: throw IOException("Invalid socket, Connection failed")
+    var socket = ownedSocket(generation)
 
     val message = commandsManager.readMessageResponse(socket)
-    if (!deliveryStats.isCurrent(generation)) return
+    if (!isCurrentAttempt(generation)) return
     commandsManager.checkAndSendAcknowledgement(socket)
+    if (!isCurrentAttempt(generation)) return
     when (message.getType()) {
       MessageType.SET_CHUNK_SIZE -> {
         val setChunkSize = message as SetChunkSize
@@ -446,11 +575,12 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
             Log.i(TAG, "pong received: ${userControl.event.data}")
             if (shouldSendPings) {
               rtt = (TimeUtils.getCurrentTimeMicro() - pingTs.get()).toInt()
+              val pingSocket = socket
               scopePing.launch {
                 delay(1000.milliseconds)
-                if (isStreaming) {
+                if (ownsSocket(generation, pingSocket)) {
                   pingTs.set(TimeUtils.getCurrentTimeMicro())
-                  commandsManager.sendPing(socket)
+                  commandsManager.sendPing(pingSocket)
                 }
               }
             }
@@ -473,6 +603,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   commandsManager.onAuth = false
                   deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.AUTHENTICATED)
                 }
+                if (!isCurrentAttempt(generation)) return
                 commandsManager.createStream(socket)
               }
               "createStream" -> {
@@ -500,9 +631,10 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   } else if ((commandsManager.user != null && commandsManager.password != null) &&
                     ((description.contains("challenge=") && description.contains("salt=")) //adobe response
                       || description.contains("nonce="))) { //llnw response
-                    closeConnection()
+                    closeOwnedSocket(generation)
+                    commandsManager.reset(clearCredentials = false)
                     establishConnection(generation)
-                    socket = this.socket ?: throw IOException("RTMP socket unavailable")
+                    socket = ownedSocket(generation)
                     commandsManager.onAuth = true
                     if (description.contains("challenge=") && description.contains("salt=")) { //create adobe auth
                       val salt = AuthUtil.getSalt(description)
@@ -521,9 +653,10 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                     }
                   } else if (description.contains("code=403")) {
                     if (description.contains("authmod=adobe")) {
-                      closeConnection()
+                      closeOwnedSocket(generation)
+                      commandsManager.reset(clearCredentials = false)
                       establishConnection(generation)
-                      socket = this.socket ?: throw IOException("RTMP socket unavailable")
+                      socket = ownedSocket(generation)
                       Log.i(TAG, "sending auth mode adobe")
                       commandsManager.sendConnect("?authmod=adobe&user=${commandsManager.user}", socket)
                       deliveryStats.stageIfCurrent(generation, DeliveryStats.Stage.CONNECT_REQUEST_SENT)
@@ -548,7 +681,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   }
                 }
               }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+              if (error is java.util.concurrent.CancellationException) throw error
               Log.e(TAG, "failed to parse server error response")
             }
           }
@@ -562,8 +696,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   onCurrentMainThread(generation) {
                     connectChecker.onConnectionSuccess()
                   }
-                  if (!deliveryStats.isCurrent(generation)) return
-                  rtmpSender.socket = socket
+                  if (!isCurrentAttempt(generation)) return
+                  rtmpSender.socket = ownedSocket(generation)
                   rtmpSender.start()
                   publishPermitted = true
                 }
@@ -581,7 +715,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   ignoredCommandReceived?.let { onCurrentMainThread(generation) { it.invoke(message) } }
                 }
               }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+              if (error is java.util.concurrent.CancellationException) throw error
               Log.e(TAG, "failed to parse server status response")
             }
           }
@@ -599,59 +734,130 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     }
   }
 
-  private suspend fun closeConnection() {
-    socket?.close()
-    commandsManager.reset()
+  private fun beginDisconnectLocked(clear: Boolean): DisconnectState? {
+    if (disconnecting) return null
+    disconnecting = true
+    if (clear) {
+      shutdownRequested = true
+      doingRetry = false
+    }
+    val wasStreaming = isStreaming
+    isStreaming = false
+    publishPermitted = false
+    val retiredGeneration = deliveryStats.retire()
+    val connectionJob = job.also { job = null }
+    connectionJob?.cancel()
+    val currentSocket = synchronized(socketLock) {
+      socket.also {
+        socket = null
+        socketGeneration = -1L
+      }
+    }
+    rtmpSender.socket = null
+    val retryJob = if (clear) jobRetry.also { jobRetry = null } else null
+    retryJob?.cancel()
+    return DisconnectState(retiredGeneration, wasStreaming, connectionJob, retryJob,
+      currentSocket, scope, scopePing)
+  }
+
+  private suspend fun performDisconnect(state: DisconnectState, requestedClear: Boolean) {
+    val cleanupOwner = currentCoroutineContext()[Job]
+    withContext(NonCancellable) {
+      var clearAtStop = requestedClear || shutdownRequested
+      var shouldNotify = false
+      try {
+        // Close first: it releases blocking connect/read/write calls before any
+        // joins. Each socket instance is detached and owned by this generation.
+        try { state.currentSocket?.close() } catch (_: Exception) { }
+        state.connectionScope.cancel()
+        state.pingScope.cancel()
+        state.connectionJob?.cancelAndJoin()
+        state.retryJob?.let { retry ->
+          if (retry !== currentCoroutineContext()[Job]) retry.cancelAndJoin()
+        }
+        clearAtStop = requestedClear || shutdownRequested
+        if (state.wasStreaming) runCatching { rtmpSender.stop(clearAtStop) }
+        else if (clearAtStop) rtmpSender.clearCache()
+      } finally {
+        synchronized(lifecycleLock) {
+          val finalClear = requestedClear || shutdownRequested
+          if (finalClear && !clearAtStop) rtmpSender.clearCache()
+          commandsManager.reset(clearCredentials = finalClear)
+          if (finalClear) {
+            reTries = numRetry
+            doingRetry = false
+            shouldNotify = true
+          }
+          if (scope === state.connectionScope) scope = CoroutineScope(Dispatchers.IO)
+          if (scopePing === state.pingScope) scopePing = CoroutineScope(Dispatchers.IO)
+          publishPermitted = false
+          isStreaming = false
+          disconnecting = false
+          if (disconnectJob === cleanupOwner) disconnectJob = null
+          rtt = 0
+        }
+        deliveryStats.eventIfCurrent(state.generation, DeliveryStats.Event.DISCONNECTED)
+      }
+      if (shouldNotify) {
+        runCatching {
+          onMainThread {
+            if (deliveryStats.isCurrent(state.generation) && shutdownRequested) connectChecker.onDisconnect()
+          }
+        }
+      }
+    }
   }
 
   @JvmOverloads
   fun reConnect(delay: Long, backupUrl: String? = null) {
-    jobRetry = scopeRetry.launch {
+    val reconnectJob = synchronized(lifecycleLock) {
+      if (!doingRetry || shutdownRequested || disconnecting || reTries <= 0 || jobRetry?.isActive == true) return
       reTries--
-      disconnect(false)
-      delay(delay.milliseconds)
       val reconnectUrl = backupUrl ?: url
-      connect(reconnectUrl, true)
+      lifecycleScope.launch(start = CoroutineStart.LAZY) {
+        val retryOwner = currentCoroutineContext()[Job]
+        try {
+          disconnect(clear = false)
+          delay(delay.coerceAtLeast(0L).milliseconds)
+          if (synchronized(lifecycleLock) { shutdownRequested || !doingRetry }) return@launch
+          connect(reconnectUrl, true)
+        } finally {
+          synchronized(lifecycleLock) {
+            if (jobRetry === retryOwner) jobRetry = null
+          }
+        }
+      }.also { jobRetry = it }
     }
+    reconnectJob.start()
   }
 
   fun disconnect() {
-    CoroutineScope(Dispatchers.IO).launch {
-      disconnect(true)
+    val cleanupJob = synchronized(lifecycleLock) {
+      if (shutdownRequested && !isStreaming && !disconnecting && disconnectJob?.isActive != true) return
+      shutdownRequested = true
+      doingRetry = false
+      if (disconnecting) {
+        jobRetry?.cancel()
+        return
+      }
+      val state = beginDisconnectLocked(clear = true) ?: return
+      lifecycleScope.launch(start = CoroutineStart.LAZY) {
+        performDisconnect(state, requestedClear = true)
+      }.also { disconnectJob = it }
     }
+    cleanupJob.start()
   }
 
   private suspend fun disconnect(clear: Boolean) {
-    val generation = deliveryStats.generation()
-    if (isStreaming) rtmpSender.stop(clear)
-    runCatching {
-      withTimeoutOrNull(100.milliseconds) {
-        socket?.let { commandsManager.sendClose(it) }
+    val state = synchronized(lifecycleLock) {
+      if (disconnecting) return
+      if (clear) {
+        shutdownRequested = true
+        doingRetry = false
       }
-    }
-    closeConnection()
-    if (clear) {
-      reTries = numRetry
-      doingRetry = false
-      isStreaming = false
-      onCurrentMainThread(generation) {
-        deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.DISCONNECTED)
-        connectChecker.onDisconnect()
-      }
-      jobRetry?.cancelAndJoin()
-      jobRetry = null
-      scopeRetry.cancel()
-      scopeRetry = CoroutineScope(Dispatchers.IO)
-      scopePing.cancel()
-      scopePing = CoroutineScope(Dispatchers.IO)
-    }
-    job?.cancelAndJoin()
-    job = null
-    scope.cancel()
-    scope = CoroutineScope(Dispatchers.IO)
-    publishPermitted = false
-    commandsManager.reset()
-    rtt = 0
+      beginDisconnectLocked(clear)
+    } ?: return
+    performDisconnect(state, requestedClear = clear)
   }
 
   /** Direct surface pipeline only: its video timestamps are unique and monotonic. */

@@ -134,37 +134,38 @@ class RtmpSender(
             // Once admitted, the permit owns the whole packetization, including
             // sequence header and every following socket write. A new format may
             // be installed concurrently, but must not truncate this publication.
-            var size = 0L
             if (flvPacket.type == FlvType.VIDEO) {
-              videoFramesSent.incrementAndGet()
-              socket?.let { socket ->
+              socket?.let { activeSocket ->
                 val avc = flvPacket.buffer.firstOrNull()?.toInt()?.and(15) == 7
                 val packetType = flvPacket.buffer.getOrNull(1)?.toInt()
-                size = successfulPacketWrite(deliveryStats, true, avc && packetType == 0,
-                  avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1, generation,
-                  mediaPtsUs = if (avc && packetType == 1) mediaFrame?.info?.timestamp else null) {
-                  commandsManager.sendVideoPacket(flvPacket, socket).toLong()
-                }
-                if (isEnableLogs) {
-                  Log.i(TAG, "wrote Video packet, size $size")
+                commandsManager.sendVideoPacket(flvPacket, activeSocket) { packetBytes ->
+                  val size = successfulPacketWrite(deliveryStats, true, avc && packetType == 0,
+                    avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1, generation,
+                    mediaPtsUs = if (avc && packetType == 1) mediaFrame?.info?.timestamp else null) {
+                    packetBytes.toLong()
+                  }
+                  videoFramesSent.incrementAndGet()
+                  bytesSend.addAndGet(size)
+                  bytesSendPerSecond.addAndGet(size)
+                  if (isEnableLogs) Log.i(TAG, "wrote Video packet, size $size")
                 }
               }
             } else {
-              audioFramesSent.incrementAndGet()
-              socket?.let { socket ->
+              socket?.let { activeSocket ->
                 val aac = flvPacket.buffer.firstOrNull()?.toInt()?.and(0xf0) == 0xa0
                 val raw = flvPacket.buffer.getOrNull(1)?.toInt() == 1
-                size = successfulPacketWrite(deliveryStats, false, generation = generation,
-                  mediaPtsUs = if (aac && raw) mediaFrame?.info?.timestamp else null) {
-                  commandsManager.sendAudioPacket(flvPacket, socket).toLong()
-                }
-                if (isEnableLogs) {
-                  Log.i(TAG, "wrote Audio packet, size $size")
+                commandsManager.sendAudioPacket(flvPacket, activeSocket) { packetBytes ->
+                  val size = successfulPacketWrite(deliveryStats, false, generation = generation,
+                    mediaPtsUs = if (aac && raw) mediaFrame?.info?.timestamp else null) {
+                    packetBytes.toLong()
+                  }
+                  audioFramesSent.incrementAndGet()
+                  bytesSend.addAndGet(size)
+                  bytesSendPerSecond.addAndGet(size)
+                  if (isEnableLogs) Log.i(TAG, "wrote Audio packet, size $size")
                 }
               }
             }
-            bytesSend.addAndGet(size)
-            bytesSendPerSecond.addAndGet(size)
           }
           } finally {
             if (owned != null) videoOwnership.endPublication()

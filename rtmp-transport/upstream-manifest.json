@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RTMP patch: terminal status, generation-gated callbacks, media-write evidence and direct-pipeline packetizer revision and publication fencing.",
+  "purpose": "RTMP transport hardening: generation-owned lifecycle, bounded media-write evidence, strict endpoint policy, verified direct/tunneled TLS, and buffered RTMPT(S) delivery.",
   "files": [
     {
       "path": "com/pedro/rtmp/amf/AmfBoolean.kt",
@@ -222,12 +222,12 @@
     {
       "path": "com/pedro/rtmp/rtmp/CommandsManager.kt",
       "upstreamSha256": "089f5ae100fa61d26998cc4f00fa3b658413839d1b72284148978edec6453ce8",
-      "localSha256": "089f5ae100fa61d26998cc4f00fa3b658413839d1b72284148978edec6453ce8"
+      "localSha256": "ce0ac2979087d4571380553a967c50f2095e2f1da7be7784d31011abb980ec7f"
     },
     {
       "path": "com/pedro/rtmp/rtmp/CommandsManagerImp.kt",
       "upstreamSha256": "0304a8b56ef68f34f6fa0f9d67ee6e3099b43799fb397a56d57d609827800d2f",
-      "localSha256": "0304a8b56ef68f34f6fa0f9d67ee6e3099b43799fb397a56d57d609827800d2f"
+      "localSha256": "b883b19b4450a34b69a547c90a212f58ded964b45e8961d642089ca7f2966118"
     },
     {
       "path": "com/pedro/rtmp/rtmp/Handshake.kt",
@@ -237,12 +237,12 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
       "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
-      "localSha256": "98fefcb3f4e7c6596f3386397e62bcd5cf0ee65cc49a69b3d7e4a5f2cc79d7ed"
+      "localSha256": "53e4b25e931d6d645cf94ee7ff02570c09a75b7ab14e12cf32346a1d036b65f7"
     },
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
       "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
-      "localSha256": "14773522d2e5446e729f2ce3860cb2c9d55e36f6a7c21634d3209e9d412214d5"
+      "localSha256": "ed8a93105914c0818b0fba03905aafbe97c6f4993b7a2727690ad96d78931c91"
     },
     {
       "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",
@@ -372,17 +372,17 @@
     {
       "path": "com/pedro/rtmp/utils/socket/RtmpSocket.kt",
       "upstreamSha256": "00e775cfbc21072686b17a148b5339b4ced6d091f756c9731d6e548aa3a43751",
-      "localSha256": "00e775cfbc21072686b17a148b5339b4ced6d091f756c9731d6e548aa3a43751"
+      "localSha256": "df51bd37da47acf4c3f014a030cf464fcc9724988311d3239476ab78acd5a9e2"
     },
     {
       "path": "com/pedro/rtmp/utils/socket/TcpSocket.kt",
       "upstreamSha256": "21a19316fe0074ee84ae094fb3363d5c703d00b60f3ee76eda6f4bac0b1e35a8",
-      "localSha256": "21a19316fe0074ee84ae094fb3363d5c703d00b60f3ee76eda6f4bac0b1e35a8"
+      "localSha256": "e32bc1873abb1a4c34931d6324a8a0a5a36a02b9228ffaa22d18d7d04b3eb461"
     },
     {
       "path": "com/pedro/rtmp/utils/socket/TcpTunneledSocket.kt",
       "upstreamSha256": "90b0f72019cd25f7d8dedddb20632fc15e23a81230eb8c0234025515b0059fba",
-      "localSha256": "90b0f72019cd25f7d8dedddb20632fc15e23a81230eb8c0234025515b0059fba"
+      "localSha256": "a20be4364956e618c14f55afe4f2f88fdb63edabddf0250cf0d7b4ce20c26de2"
     }
   ]
 }
