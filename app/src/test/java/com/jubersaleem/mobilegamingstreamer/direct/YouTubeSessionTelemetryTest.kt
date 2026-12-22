@@ -14,11 +14,11 @@ import org.junit.Test
  * Reliability & quota-optimization task: the session telemetry policies.
  * TEST TYPE: UNIT — pure Kotlin executed on the JVM.
  *
- * Covers: stats polling modes (60s / 120s battery saver / manual),
+ * Covers: stats polling modes (5 min / 10 min battery saver / manual),
  * failure backoff ≥ 60s, quota-exhaustion slow retry, bounded Studio
  * broadcast discovery (delayed availability, multiple active broadcasts,
  * deterministic pick, retry limits), per-cause failure actions, and the
- * session quota ledger (actual requests × documented costs).
+ * session quota ledger (accepted reservations × documented local estimates).
  */
 class YouTubeSessionTelemetryTest {
     @Test fun automaticStatsFitTwentyFourHoursWithoutConsumingTheControlBudget() {
@@ -191,7 +191,7 @@ class YouTubeSessionTelemetryTest {
     // ---- Session quota ledger ----
 
     @Test
-    fun theLedgerCountsActualRequestsWithOfficialCosts() {
+    fun theLedgerCountsAttemptReservationsWithDocumentedEstimates() {
         val ledger = YouTubeSessionTelemetry.SessionLedger()
         val now = 1_000L
         ledger.record("videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST, true, now)
@@ -207,7 +207,7 @@ class YouTubeSessionTelemetryTest {
         assertEquals(3, stats.units)
         assertEquals(now + 2, stats.lastFailureMs)
         assertEquals(now + 1, stats.lastSuccessMs)
-        assertEquals("YouTube API: 9 units this session", ledger.toDisplay())
+        assertEquals("YouTube API estimate: ~9 units this session", ledger.toDisplay())
     }
 
     @Test
@@ -215,14 +215,14 @@ class YouTubeSessionTelemetryTest {
         val ledger = YouTubeSessionTelemetry.SessionLedger()
         assertEquals(0, ledger.totalUnits())
         assertEquals(0, ledger.totalRequests())
-        assertEquals("YouTube API: 0 units this session", ledger.toDisplay())
+        assertEquals("YouTube API estimate: ~0 units this session", ledger.toDisplay())
         assertNull(ledger.stat("videos.list"))
     }
 
     @Test
     fun theDocumentedCostsMatchTheOfficialQuotaTable() {
-        // Official YouTube Data API quota costs (Quota Calculator,
-        // 2026-11 revision): list-style reads cost 1 unit,
+        // Documented YouTube Data API costs (current Quota Calculator,
+        // checked 2026-12-15): list-style reads cost 1 unit,
         // liveChatMessages.list costs 5, and every Live Streaming
         // write — streams.insert, broadcasts.insert/bind/transition —
         // costs ONE unit (the historical 50-unit pricing is retired);

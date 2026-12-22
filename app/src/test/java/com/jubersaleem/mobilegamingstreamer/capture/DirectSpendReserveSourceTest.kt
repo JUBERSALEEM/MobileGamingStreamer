@@ -13,7 +13,7 @@ import org.junit.Test
  *  - external-end detection rides the combined videos.list response
  *    (actualEndTime) — the dedicated per-cycle lifecycle poll is
  *    retired;
- *  - every successful Direct spend is counted for the per-session report.
+ *  - every accepted Direct reservation is counted for the local per-session estimate.
  */
 class DirectSpendReserveSourceTest {
 

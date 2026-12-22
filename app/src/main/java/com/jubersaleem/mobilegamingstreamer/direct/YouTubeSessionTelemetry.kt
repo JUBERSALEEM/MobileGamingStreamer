@@ -9,16 +9,18 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
  * Design rules pinned here:
  *  - Stats polling: ONE combined videos.list per poll (DirectStats),
  *    user-selectable cadence — 5 min NORMAL (default), 10 min BATTERY
- *    SAVER, MANUAL (user-triggered only). Failures back off ≥ 60 s;
- *    quota exhaustion slows to a bounded 5-minute retry and marks the
- *    data stale instead of burning units that cannot succeed.
+ *    SAVER, MANUAL (user-triggered only). Three soft failures back off
+ *    to 10 minutes; quota exhaustion slows to a bounded 5-minute retry
+ *    and marks data stale to limit repeated attempts.
  *  - Broadcast discovery (Studio-managed RTMP mode): when the session
  *    did NOT provision a broadcast, the active broadcast is discovered
  *    with a BOUNDED retry (60 s apart, max 5 attempts) — never polled
  *    per stats interval. Deterministic pick among multiple active
  *    broadcasts. A missing liveChatId never blocks stats.
- *  - The session quota ledger counts ACTUAL requests with the official
- *    documented costs; OAuth token mints/refreshes (Play services) are
+ *  - The session quota ledger records accepted local reservations for
+ *    attempted requests using documented cost estimates; ambiguous
+ *    transports are retained and marked unknown. It is not a Google
+ *    usage receipt. OAuth token mints/refreshes (Play services) are
  *    NOT YouTube Data API quota and are never counted.
  *
  * RTMP independence: every policy here only paces/skips API work — no
@@ -190,18 +192,19 @@ object YouTubeSessionTelemetry {
     // ---- Session quota ledger ----
 
     /**
-     * Session-level accounting of ACTUAL YouTube Data API requests, with
-     * the official documented unit costs. Displayed as
-     * "YouTube API: N units this session". OAuth token mints/refreshes
+     * Session-level accounting of accepted local reservations for
+     * attempted YouTube Data API requests, using documented unit-cost
+     * estimates. Displayed as "YouTube API estimate: ~N units this session"; this
+     * is not a Google project-usage receipt. OAuth token mints/refreshes
      * ride Play services and cost NO Data API quota — never counted.
      */
     class SessionLedger {
         /**
-         * Official documented costs (units per request; Quota
-         * Calculator, 2026-11 revision): the Live Streaming write
-         * methods cost ONE unit each — the historical 50-unit pricing
-         * is retired. videos.update / thumbnails.set keep their
-         * separate 50.
+         * Documented cost estimates (units per request; current Google
+         * for Developers Quota Calculator checked 2026-12-15): Live
+         * Streaming control methods cost ONE unit each, chat list costs
+         * five, and chat insert costs twenty. videos.update /
+         * thumbnails.set keep their separate 50.
          */
         object Costs {
             const val CHANNELS_LIST = 1
@@ -223,14 +226,14 @@ object YouTubeSessionTelemetry {
             val units: Int = 0,
             val lastSuccessMs: Long = 0L,
             val lastFailureMs: Long = 0L,
-            /** What triggered the last request (e.g. "stats_poll"). */
+            /** Caller-provided tag for the last reservation (e.g. result or source). */
             val lastCause: String = ""
         )
 
         private val lock = Any()
         private val methods = LinkedHashMap<String, MethodStat>()
 
-        /** Record ONE actual request (success or failure — both cost units). */
+        /** Record one accepted local reservation for an attempted request. */
         fun record(
             method: String,
             cost: Int,
@@ -262,7 +265,7 @@ object YouTubeSessionTelemetry {
         fun stat(method: String): MethodStat? = synchronized(lock) { methods[method] }
 
         /** The small dashboard line. */
-        fun toDisplay(): String = "YouTube API: ${totalUnits()} units this session"
+        fun toDisplay(): String = "YouTube API estimate: ~${totalUnits()} units this session"
 
         fun snapshot(): Map<String, MethodStat> = synchronized(lock) { methods.toMap() }
     }

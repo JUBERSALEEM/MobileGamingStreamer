@@ -8,7 +8,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  * [HttpTransport]; JVM-testable with fakes).
  *
  * One GO LIVE with a YouTube destination provisions exactly one
- * bound broadcast + stream, spending as little quota as possible:
+ * bound broadcast + stream, reserving as few local cost estimates as possible:
  *
  * 1. `liveStreams.list` (1 unit) → reuse an idle stream when one
  *    exists, else `liveStreams.insert` (1).
@@ -56,7 +56,7 @@ object DirectProvisioning {
         val broadcastTitle: String,
         /** True when an existing broadcast/stream pair was reused. */
         val reused: Boolean,
-        /** Quota units this provisioning spent. */
+        /** Local estimate units reserved for provisioning attempts. */
         val quotaSpent: Int,
         /**
          * The CDN declaration sent to YouTube for this session's
@@ -80,13 +80,10 @@ object DirectProvisioning {
     /**
      * Provision one bound endpoint.
      *
-     * @param refund P4 settlement: returns [cost] units of a
-     * reservation the API provably never processed (see
-     * [QuotaAccounting.settle]); transport-ambiguous and processed
-     * failures keep their charge. Sits BEFORE [spend] so the
-     * required guardrail keeps the trailing-lambda slot.
-     * @param spend guardrail: return true to authorize spending
-     * [cost] units (persist the ledger first); false aborts BEFORE
+     * Attempted-call reservations are conservative: API reason strings
+     * and transport failures do not establish a billing refund.
+     * @param spend guardrail: return true after reserving [cost] local
+     * estimate units (persist the ledger first); false aborts BEFORE
      * the matching network call.
      */
     fun provision(
@@ -106,7 +103,6 @@ object DirectProvisioning {
         profile: CdnProfile = CdnProfile.of("1080p", 30),
         /** Passed to a newly inserted broadcast only. Reused broadcasts keep their stored setting. */
         enableAutoStart: Boolean = true,
-        refund: (cost: Int) -> Unit = {},
         /** null retains legacy reuse; an explicit description requires matching reviewed metadata. */
         description: String? = null,
         /** In-memory only: keys already reserved by other selected YouTube outputs. Never log. */
@@ -124,13 +120,9 @@ object DirectProvisioning {
         val streams = when (val listed = YouTubeDirectApi.listStreams(transport, accessToken)) {
             is YouTubeChatApi.ApiOutcome.Ok -> listed.value
             is YouTubeChatApi.ApiOutcome.Error -> {
-                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
-                    spent -= YouTubeDirectApi.COST_LIST
-                }
                 return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
             }
             YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
@@ -158,16 +150,9 @@ object DirectProvisioning {
                             spent
                         )
                     is YouTubeChatApi.ApiOutcome.Error -> {
-                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
-                            spent -= YouTubeDirectApi.COST_INSERT
-                        }
                         return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
                     }
                     YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                        settleRefund(
-                            YouTubeChatApi.ApiOutcome.TransportFailed,
-                            YouTubeDirectApi.COST_INSERT, refund
-                        )
                         return Outcome.Failed(DirectErrors.transport(), spent)
                     }
                 }
@@ -185,13 +170,9 @@ object DirectProvisioning {
         ) {
             is YouTubeChatApi.ApiOutcome.Ok -> listed.value
             is YouTubeChatApi.ApiOutcome.Error -> {
-                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
-                    spent -= YouTubeDirectApi.COST_LIST
-                }
                 return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
             }
             YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
@@ -221,16 +202,9 @@ object DirectProvisioning {
                             spent
                         )
                     is YouTubeChatApi.ApiOutcome.Error -> {
-                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
-                            spent -= YouTubeDirectApi.COST_INSERT
-                        }
                         return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
                     }
                     YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                        settleRefund(
-                            YouTubeChatApi.ApiOutcome.TransportFailed,
-                            YouTubeDirectApi.COST_INSERT, refund
-                        )
                         return Outcome.Failed(DirectErrors.transport(), spent)
                     }
                 }
@@ -249,9 +223,6 @@ object DirectProvisioning {
             when (bound) {
                 is YouTubeChatApi.ApiOutcome.Ok -> Unit
                 is YouTubeChatApi.ApiOutcome.Error -> {
-                    if (settleRefund(bound, YouTubeDirectApi.COST_BIND, refund)) {
-                        spent -= YouTubeDirectApi.COST_BIND
-                    }
                     // Tag the step: a failed bind is a specific,
                     // diagnosable stage ("BIND_FAILED"), not a generic
                     // rejected request.
@@ -261,10 +232,6 @@ object DirectProvisioning {
                     )
                 }
                 YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                    settleRefund(
-                        YouTubeChatApi.ApiOutcome.TransportFailed,
-                        YouTubeDirectApi.COST_BIND, refund
-                    )
                     return Outcome.Failed(DirectErrors.transport(), spent)
                 }
             }
@@ -299,25 +266,6 @@ object DirectProvisioning {
                 declaredProfile = if (reused) null else profile
             )
         )
-    }
-
-    /**
-     * P4 settle one failed call: refund the reservation when the API
-     * provably never processed it. Returns true when a refund was
-     * issued (the caller nets it out of the reported spend).
-     */
-    private fun settleRefund(
-        outcome: YouTubeChatApi.ApiOutcome<*>,
-        cost: Int,
-        refund: (cost: Int) -> Unit
-    ): Boolean {
-        if (QuotaAccounting.settle(outcome) != QuotaAccounting.Settlement.REFUND) return false
-        return try {
-            refund(cost)
-            true
-        } catch (_: Exception) {
-            false
-        }
     }
 
     /**

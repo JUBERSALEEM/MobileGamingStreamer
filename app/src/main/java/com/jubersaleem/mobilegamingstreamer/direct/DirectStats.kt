@@ -8,7 +8,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 
 /**
- * N6 genuine YouTube live stats (1 quota unit per poll).
+ * N6 genuine YouTube live stats (1 documented local estimate per videos.list attempt).
  *
  * Reads `videos.list(part=liveStreamingDetails,statistics)` for the
  * session's video id and reports the two numbers YouTube actually
@@ -34,7 +34,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  * spend from the Direct guardrail before every call.
  */
 object DirectStats {
-    /** Crawl pace: 1 unit/minute keeps a 2h session under 130 units. */
+    /** Normal cadence: 1 local estimate per five-minute videos.list attempt. */
     const val POLL_INTERVAL_MS = 300_000L
     const val COST = 1
 
@@ -69,52 +69,50 @@ object DirectStats {
 
     sealed interface Outcome {
         data class Ok(val stats: Stats) : Outcome
-        /** Soft: keep the last reading, show the stale age. */
-        data class Unavailable(val failure: DirectErrors.Failure) : Outcome
+        /**
+         * Soft: keep the last reading. [responseReceived] distinguishes
+         * an observed HTTP answer from an ambiguous transport failure;
+         * neither is a Google quota receipt.
+         */
+        data class Unavailable(
+            val failure: DirectErrors.Failure,
+            val responseReceived: Boolean = false
+        ) : Outcome
     }
 
-    /**
-     * @param refund P4 settlement (see [DirectProvisioning.provision]):
-     * returns the unit when the API provably never processed the
-     * poll. Sits before [spend] so the guardrail keeps the
-     * trailing-lambda slot.
-     */
+    /** Reserve before the request; attempted calls are never refunded from reason strings. */
     fun fetch(
         transport: HttpTransport,
         accessToken: String,
         videoId: String,
-        refund: (cost: Int) -> Unit = {},
         spend: (cost: Int) -> Boolean
     ): Outcome {
         if (videoId.isBlank()) {
-            return Outcome.Unavailable(DirectErrors.transport())
+            return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false)
         }
         if (!spend(COST)) {
-            return Outcome.Unavailable(DirectErrors.quotaGuardrail())
+            return Outcome.Unavailable(DirectErrors.quotaGuardrail(), responseReceived = false)
         }
-        val result = transport.get(
-            YouTubeChatApi.API_BASE + "/videos" +
-                "?part=liveStreamingDetails,statistics" +
-                "&id=" + YouTubeChatApi.urlEncode(videoId),
-            mapOf("Authorization" to "Bearer $accessToken")
-        ) ?: return Outcome.Unavailable(DirectErrors.transport())
+        val result = try {
+            transport.get(
+                YouTubeChatApi.API_BASE + "/videos" +
+                    "?part=liveStreamingDetails,statistics" +
+                    "&id=" + YouTubeChatApi.urlEncode(videoId),
+                mapOf("Authorization" to "Bearer $accessToken")
+            )
+        } catch (_: Exception) {
+            null
+        } ?: return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false)
         if (result.code != 200) {
             val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list", YouTubeChatApi.transportMetaOf(result))
-            if (QuotaAccounting.settle(YouTubeChatApi.ApiOutcome.Error(error)) ==
-                QuotaAccounting.Settlement.REFUND
-            ) {
-                try {
-                    refund(COST)
-                } catch (_: Exception) {
-                }
-            }
-            return Outcome.Unavailable(DirectErrors.fromApi(error))
+            return Outcome.Unavailable(DirectErrors.fromApi(error), responseReceived = true)
         }
         val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
             ?: return Outcome.Unavailable(
                 DirectErrors.fromApi(
                     YouTubeChatApi.ApiError(result.code, "empty_response", "No video in the answer.")
-                )
+                ),
+                responseReceived = true
             )
         return Outcome.Ok(statsFromItem(item, transport.wallMs()))
     }

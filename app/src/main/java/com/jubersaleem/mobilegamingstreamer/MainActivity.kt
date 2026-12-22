@@ -2978,7 +2978,7 @@ class MainActivity : ComponentActivity() {
                         reserveRetry = { directSpend(YouTubeDirectApi.COST_LIST) }
                     ), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
-                    refund = ::directRefund, spend = ::directSpend,
+                    spend = ::directSpend,
                     // One startup authority for both single and dual output: the service
                     // verifies exact-bound ingest, requests the legal lifecycle transition,
                     // and confirms it with a read. Do not race YouTube auto-start against it.
@@ -3132,21 +3132,6 @@ class MainActivity : ComponentActivity() {
             true
         } catch (_: Exception) {
             false
-        }
-    }
-
-    /** P4 refund (activity side; provisioning settles through this). */
-    private fun directRefund(cost: Int) {
-        try {
-            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
-            prefs.edit().putString(
-                DirectQuota.KEY_LEDGER,
-                DirectQuota.refund(
-                    prefs.getString(DirectQuota.KEY_LEDGER, null),
-                    System.currentTimeMillis(), cost
-                )
-            ).apply()
-        } catch (_: Exception) {
         }
     }
 

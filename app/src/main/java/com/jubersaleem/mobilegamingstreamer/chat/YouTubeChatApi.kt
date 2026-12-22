@@ -11,15 +11,17 @@ import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
  * request builders + response parsers over an injectable [HttpTransport —
  * production uses HttpURLConnection, tests use fakes. No Android.
  *
- * Quota (default project bucket: 10,000 units/day, midnight PT):
+ * Quota estimates (Google's current Quota Calculator, checked
+ * 2026-12-15; default project bucket: 10,000 units/day, midnight PT):
  * - liveBroadcasts.list = 1 unit (liveChatId resolve, once per link)
- * - liveChatMessages.list = 5 units per poll
+ * - liveChatMessages.list = 5 units per REST page request
+ * - liveChatMessages.streamList = 5 units per stream-open request (not per pushed message)
  * - liveChatMessages.insert = 20 units per send
- * Polling honors the server's pollingIntervalMillis with a [MIN_POLL_MS]
- * floor; every spend goes through the caller's [ChatQuotaLedger], and a
- * quotaExceeded error is terminal-for-the-day (the API is authoritative
- * over the ledger). Sustained 24/7 chat needs a quota extension from
- * Google — documented, not hidden.
+ * REST polling honors server pollingIntervalMillis with a [MIN_POLL_MS]
+ * floor; every local reservation goes through [ChatQuotaLedger], and a
+ * quotaExceeded error is terminal-for-the-day (Google is authoritative
+ * over the device estimate). Sustained 24/7 REST polling needs a quota
+ * extension — documented, not hidden.
  *
  * Auth: Google's Android authorization guide (`AuthorizationClient`,
  * Play services) — a backendless app never holds a refresh token;
@@ -62,6 +64,7 @@ object YouTubeChatApi {
         API_BASE = DEFAULT_API_BASE
     }
     const val COST_BROADCAST_LIST = 1
+    /** Current documented estimate for one liveChatMessages.list page or streamList open. */
     const val COST_CHAT_LIST = 5
     const val COST_CHAT_INSERT = 20
     const val COST_CHANNEL_LIST = 1
@@ -69,13 +72,13 @@ object YouTubeChatApi {
     // ---- Chat freshness (quota-optimization task) ----
 
     /**
-     * User-selectable message-poll cadence floor. The default is 20 s:
+     * REST-fallback polling cadence floor. The default is 20 s:
      * 180 pages/hour at 5 units per chat.list page ≈ 900 units/hour,
-     * so a six-hour session lands near 5,400 units, inside the
-     * coordinated budget. 30 s and 60 s are selectable; the legacy 5 s
-     * server floor remains ONLY as an explicitly selected
-     * compatibility option because it alone can spend 36,000+ units
-     * in six hours.
+     * or about 5,400 units across six hours. The 30 s and 60 s options
+     * reduce that estimate; the legacy 5 s floor remains ONLY as an
+     * explicitly selected compatibility option. These intervals do not
+     * pace the Android default gRPC streamList transport, whose local
+     * reservation is per stream open/reopen, not per pushed message.
      */
     const val FRESHNESS_DEFAULT_MS = 20_000L
     const val FRESHNESS_SLOWER_MS = 30_000L
@@ -112,10 +115,12 @@ object YouTubeChatApi {
      * midnight Pacific, shared with the Direct control plane. This
      * partition leaves 600 for control (DirectQuota.CONTROL_CAP), 400
      * for viewer stats (DirectQuota.STATS_CAP) and 600 headroom for
-     * calls outside the partitions. At the 20 s default freshness a
-     * six-hour session needs about 5,400 poll units plus sends; the
-     * 5 s compatibility option halts polling locally after about
-     * 2 h 20 m (labelled honestly in the UI), and a real
+     * calls outside the partitions. The Android app uses server-pushed
+     * streamList by default: it reserves 5 units per open/reopen, not
+     * per message or freshness tick. With one stream connection, a
+     * six-hour session uses about 5 chat units before sends. REST list
+     * fallback at 20 s freshness estimates about 5,400 chat units; the
+     * 5 s option reaches the local cap after about 2 h 20 m. A real
      * `quotaExceeded` stays terminal for the day either way.
      */
     const val DEFAULT_DAY_CAP = 8_400

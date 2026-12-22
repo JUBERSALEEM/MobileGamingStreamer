@@ -6,10 +6,10 @@ import org.junit.Test
 
 /**
  * Stats poll pace (quota-optimization task). The cadence lives in
- * [YouTubeSessionTelemetry]: the user's mode — 60 s NORMAL (default),
- * 120 s battery saver, MANUAL (no automatic polls); ordinary failures
+ * [YouTubeSessionTelemetry]: the user's mode — 5 min NORMAL (default),
+ * 10 min battery saver, MANUAL (no automatic polls); ordinary failures
  * keep the mode pace until [YouTubeSessionTelemetry.MAX_SOFT_FAILS]
- * consecutive soft failures back off 90 s; a 403 quotaExceeded latches
+ * consecutive soft failures back off 10 min; a 403 quotaExceeded latches
  * to a bounded 5-minute retry. The first poll of a session lands after
  * [YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS].
  */
@@ -58,7 +58,7 @@ class DirectStatsBackoffTest {
             )
         )
         // The failure backoff applies in battery-saver mode too: a
-        // failing pipe is checked at 90 s regardless of the cadence
+        // failing pipe is checked at 10 min regardless of the cadence
         // (the policy's failure branch precedes the mode branch).
         assertEquals(
             600_000L,

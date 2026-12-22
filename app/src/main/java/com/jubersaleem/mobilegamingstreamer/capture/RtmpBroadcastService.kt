@@ -43,7 +43,6 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.DirectStats
-import com.jubersaleem.mobilegamingstreamer.direct.QuotaAccounting
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
@@ -240,7 +239,7 @@ class RtmpBroadcastService : Service() {
         )
     }
 
-    /** User-selectable stats cadence (normal 60s / saver 120s / manual). */
+    /** User-selectable stats cadence (normal 5 min / saver 10 min / manual). */
     @Volatile private var ytStatsMode = YouTubeSessionTelemetry.StatsMode.NORMAL
     /** 403 quotaExceeded latch: slow bounded retry, cached values kept. */
     @Volatile private var ytQuotaExhausted = false
@@ -2605,7 +2604,7 @@ class RtmpBroadcastService : Service() {
         liveTransitionFired = false
         connectedYouTubeFeeds.clear()
         // Dashboard stats cadence: the user's persisted choice (normal
-        // 60s / battery saver 120s / manual), read fresh each session.
+        // 5 min / battery saver 10 min / manual), read fresh each session.
         ytStatsMode = YouTubeSessionTelemetry.decodeMode(
             getSharedPreferences("mgs_preferences", MODE_PRIVATE)
                 .getString("yt_stats_mode", null)
@@ -4305,10 +4304,10 @@ class RtmpBroadcastService : Service() {
         val workerToken = directStatsGate.begin()
         val worker = Thread({
             // Quota-optimization task pacing (YouTubeSessionTelemetry,
-            // unit-tested): the user's mode — 60 s normal (default),
-            // 120 s battery saver, or MANUAL (no automatic polls; the
+            // unit-tested): the user's mode — 5 min normal (default),
+            // 10 min battery saver, or MANUAL (no automatic polls; the
             // REFRESH action wakes this worker). Failures back off
-            // 90 s; quota exhaustion retries every 5 min with the
+            // 10 min; quota exhaustion retries every 5 min with the
             // cached values kept and marked stale. External-end
             // detection rides the SAME combined videos.list response
             // (actualEndTime) — no second liveBroadcasts.list per
@@ -4466,8 +4465,7 @@ class RtmpBroadcastService : Service() {
                 val result = startup.poll(
                     UrlConnectionTransport(), token, SystemClock.elapsedRealtime(),
                     ownsSession = ::ownsVerification,
-                    spend = { cost -> ownsVerification() && directSpend(cost) },
-                    settle = { outcome, cost -> settleDirectRefund(outcome, cost) }
+                    spend = { cost -> ownsVerification() && directSpend(cost) }
                 )
                 if (!ownsVerification()) return@Thread
                 if (result.authRejected) ChatManagerHolder.directTokens(this).dropCached(token)
@@ -4543,7 +4541,6 @@ class RtmpBroadcastService : Service() {
                     break
                 }
                 val read = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
-                settleDirectRefund(read, YouTubeDirectApi.COST_BROADCAST_GET)
                 if (directCompletionGeneration.get() != generation) return@Thread
                 if (read !is YouTubeChatApi.ApiOutcome.Ok) {
                     last = if (read is YouTubeChatApi.ApiOutcome.Error) DirectErrors.fromApi(read.error).message else "network unreachable during completion check"
@@ -4580,7 +4577,6 @@ class RtmpBroadcastService : Service() {
                         break
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
-                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
                         last = DirectErrors.fromApi(outcome.error).message
                         if (outcome.error.isQuota()) break
                     }
@@ -4653,34 +4649,26 @@ class RtmpBroadcastService : Service() {
         var reserved = false
         val outcome = DirectStats.fetch(
             UrlConnectionTransport(), token, videoId,
-            refund = ::directStatsRefund,
             spend = { cost ->
                 reserved = directStatsSpend(cost)
                 reserved
             }
         )
         if (!directStatsGate.accepts(workerToken)) return false
-        // Session ledger: count ONLY requests that actually reached
-        // Google (Ok or API error cost real units; a transport failure
-        // never reached the wire and is refunded by the guardrail).
-        if (reserved) {
-            when (outcome) {
-                is DirectStats.Outcome.Ok -> ytLedger.record(
-                    "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                    ok = true, nowMs = System.currentTimeMillis(),
-                    cause = "stats_poll"
-                )
-                is DirectStats.Outcome.Unavailable ->
-                    if (!outcome.failure.retryable || outcome.failure.kind !=
-                        DirectErrors.Kind.NETWORK
-                    ) {
-                        ytLedger.record(
-                            "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                            ok = false, nowMs = System.currentTimeMillis(),
-                            cause = "stats_poll"
-                        )
-                    }
+        // Count every local reservation/attempt, including a thrown or
+        // ambiguous transport outcome. This app-side ledger is an estimate,
+        // not a Google project usage receipt.
+        if (directStatsGate.accepts(workerToken) && reserved) {
+            val responseReceived = when (outcome) {
+                is DirectStats.Outcome.Ok -> true
+                is DirectStats.Outcome.Unavailable -> outcome.responseReceived
             }
+            ytLedger.record(
+                "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+                ok = outcome is DirectStats.Outcome.Ok,
+                nowMs = System.currentTimeMillis(),
+                cause = if (responseReceived) "stats_http_response" else "stats_transport_unknown"
+            )
         }
         when (outcome) {
             is DirectStats.Outcome.Ok -> {
@@ -4787,41 +4775,6 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) {
             false
         }
-    }
-
-    /** Refund (control-plane slot): return provably unprocessed units. */
-    private fun directRefund(cost: Int) {
-        directRefundCapped(cost, DirectQuota.KEY_LEDGER)
-    }
-
-    /** Refund (viewer-stats slot): returns to the same partition that spent. */
-    private fun directStatsRefund(cost: Int) {
-        directRefundCapped(cost, DirectQuota.KEY_STATS_LEDGER)
-    }
-
-    @Synchronized
-    private fun directRefundCapped(cost: Int, key: String) {
-        try {
-            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
-            prefs.edit().putString(
-                key,
-                DirectQuota.refund(
-                    prefs.getString(key, null),
-                    System.currentTimeMillis(), cost
-                )
-            ).apply()
-        } catch (_: Exception) {
-        }
-    }
-
-    /**
-     * P4 settlement for control-plane calls the service spends
-     * directly: refund the reservation when the API provably never
-     * processed the call, keep the charge otherwise.
-     */
-    private fun settleDirectRefund(outcome: YouTubeChatApi.ApiOutcome<*>, cost: Int) {
-        if (QuotaAccounting.settle(outcome) != QuotaAccounting.Settlement.REFUND) return
-        directRefund(cost)
     }
 
     /**
@@ -4961,7 +4914,7 @@ class RtmpBroadcastService : Service() {
         if (sessionUnits > 0) {
             recordDiagnostic(
                 DiagnosticEventId.DIRECT_STATS,
-                "Direct session used $sessionUnits units (transitions, stats, lifecycle)"
+                "Direct session reserved $sessionUnits local estimate units (transitions, stats, lifecycle)"
             )
         }
         stopDirectWorker()

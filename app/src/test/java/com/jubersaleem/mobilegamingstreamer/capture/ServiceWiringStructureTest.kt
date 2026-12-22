@@ -9,9 +9,9 @@ import org.junit.Test
  * Batch 2b structural pins: the service is device-gated (MediaCodec /
  * MediaProjection / FGS cannot run on the JVM), so the source-tree
  * contract pins the wiring instead — P2 STOP-before-START, P3 source
- * policy + no-frame fallback, P4 quota settlement, and Part E extra
- * outputs. Single/dual behavior pins live in the N-series structure
- * tests and stay untouched.
+ * policy + no-frame fallback, conservative quota reservations, and
+ * Part E extra outputs. Single/dual behavior pins live in the N-series
+ * structure tests and stay untouched.
  */
 class ServiceWiringStructureTest {
     private fun src(path: String): String {
@@ -49,18 +49,19 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("restarted on direct capture"))
     }
 
-    @Test fun controlPlaneSettlesQuota() {
+    @Test fun directCallsKeepAttemptReservationsWithoutRefundHooks() {
         val service = src("capture/RtmpBroadcastService.kt")
-        // P4: transitions settle explicitly; stats polls refund
-        // through the fetch seam; the ledger persists both ways.
-        assertTrue(service.contains("private fun directRefund(cost: Int)"))
-        assertTrue(service.contains("DirectQuota.refund("))
-        assertTrue(service.contains("settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(service.contains("refund = ::directStatsRefund"))
-        // The stats reservation goes through the stats partition, and a
-        // refused reservation never lands in the session ledger.
+        assertFalse(service.contains("directRefund"))
+        assertFalse(service.contains("DirectQuota.refund("))
+        assertFalse(service.contains("settleDirectRefund"))
+        assertFalse(service.contains("refund ="))
+        // The stats reservation goes through the stats partition; only an
+        // accepted local reservation reaches the session estimate, while
+        // HTTP-vs-ambiguous transport is recorded separately.
         assertTrue(service.contains("reserved = directStatsSpend(cost)"))
         assertTrue("stats spend from their own partition slot", service.contains("DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER"))
+        assertTrue(service.contains("if (directStatsGate.accepts(workerToken) && reserved)"))
+        assertTrue(service.contains("cause = if (responseReceived) \"stats_http_response\" else \"stats_transport_unknown\""))
     }
 
     @Test fun extraOutputsAttachFailSampleAndStop() {

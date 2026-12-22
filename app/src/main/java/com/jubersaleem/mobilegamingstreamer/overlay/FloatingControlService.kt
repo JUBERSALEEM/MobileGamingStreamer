@@ -1844,12 +1844,12 @@ class FloatingControlService : Service() {
         val audio = if (streamAudioMuted) "STREAM AUDIO OFF" else "STREAM AUDIO ON"
         val mic = if (micMuted) "MIC OFF" else "MIC ON"
         val base = "$audio • $mic • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
-        // Quota-optimization task: the honest session counter + stats age
-        // (actual requests × documented costs; never an invented bill).
-        // Stale stats show their age; unavailable stays "—", never zero.
+        // Quota-optimization task: local reservations × documented cost
+        // estimates. Ambiguous attempts stay reserved; this is not a
+        // Google project-usage receipt. Stale stats show their age.
         val lines = mutableListOf(base)
         if (ytQuotaUnits > 0) {
-            lines.add("YouTube API: $ytQuotaUnits units this session ($ytQuotaRequests requests)")
+            lines.add("YouTube stats estimate: ~$ytQuotaUnits units ($ytQuotaRequests polls)")
         }
         if (ytDailyUnits > 0) {
             // Device-reported ESTIMATE across the coordinated persisted

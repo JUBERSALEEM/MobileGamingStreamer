@@ -9,10 +9,17 @@ import org.junit.Test
 class DirectStatsTest {
     private class FakeTransport(
         private val code: Int,
-        private val body: String
+        private val body: String,
+        private val returnResponse: Boolean = true,
+        private val throwsOnGet: Boolean = false
     ) : HttpTransport {
+        var getCalls = 0
         override fun wallMs(): Long = 1234L
-        override fun get(url: String, headers: Map<String, String>) = HttpTransport.Result(code, body)
+        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
+            getCalls += 1
+            if (throwsOnGet) throw java.io.IOException("simulated transport failure")
+            return if (returnResponse) HttpTransport.Result(code, body) else null
+        }
         override fun postForm(url: String, fields: Map<String, String>) = null
         override fun postJson(url: String, headers: Map<String, String>, body: String) = null
     }
@@ -82,10 +89,46 @@ class DirectStatsTest {
     }
 
     @Test
-    fun emptyItemsIsUnavailable() {
+    fun emptyItemsIsUnavailableAfterObservedHttpResponse() {
         val t = FakeTransport(200, """{"items":[]}""")
         val out = DirectStats.fetch(t, "tok", "vid") { true }
         assertTrue(out is DirectStats.Outcome.Unavailable)
+        assertTrue((out as DirectStats.Outcome.Unavailable).responseReceived)
+        assertEquals(1, t.getCalls)
+    }
+
+    @Test
+    fun guardrailRefusalMakesNoAttemptOrReservation() {
+        val t = FakeTransport(200, """{"items":[]}""")
+        var spendChecks = 0
+        val out = DirectStats.fetch(t, "tok", "vid") { spendChecks += 1; false }
+        assertTrue(out is DirectStats.Outcome.Unavailable)
+        assertEquals(0, t.getCalls)
+        assertEquals(1, spendChecks)
+        assertEquals(false, (out as DirectStats.Outcome.Unavailable).responseReceived)
+    }
+
+    @Test
+    fun ambiguousTransportFailureKeepsAttemptButHasNoObservedResponse() {
+        val t = FakeTransport(0, "", returnResponse = false)
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
+        assertEquals(1, t.getCalls)
+        assertEquals(false, out.responseReceived)
+    }
+
+    @Test
+    fun thrownTransportFailureIsAmbiguousAndNotRefunded() {
+        val t = FakeTransport(0, "", throwsOnGet = true)
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
+        assertEquals(1, t.getCalls)
+        assertEquals(false, out.responseReceived)
+    }
+
+    @Test
+    fun apiErrorCountsAsObservedResponse() {
+        val t = FakeTransport(503, """{"error":{"code":503,"message":"backend","errors":[{"reason":"backendError"}]}}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
+        assertEquals(true, out.responseReceived)
     }
 
     /**
