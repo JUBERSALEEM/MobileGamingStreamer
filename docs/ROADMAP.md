@@ -270,6 +270,17 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | N | PERFORMANCE & COMPATIBILITY (original, above) + multistream track (N1–N6 implemented) | IMPLEMENTED — NOT device-verified; N-device gates open |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
 
+## Phase 02 — RTMP transport hardening (current workstream; distinct from historical Phase 2)
+
+Detailed record: [`Phase 02 RTMP transport hardening`](PHASE02_RTMP_TRANSPORT_HARDENING.md). This follow-up does not change the historical dual-output Phase 2 status above and does not start Phase 03.
+
+- [x] Enforce certificate-chain and SAN hostname verification for direct RTMPS and tunneled HTTPS; reject redirects and fail closed on invalid peers.
+- [x] Bound and serialize tunnel I/O, fence close/cancellation, and count media writes only after the containing HTTP send succeeds.
+- [x] Bind one-shot RTMP authorization to an exact destination across reconnects; clear it at explicit/terminal lifecycle boundaries.
+- [x] Repair three Python JVM-harness source lists and update the RTMP receive-loop source guard.
+- [x] Local validation: RTMP manifest, focused RTMP/TLS/tunnel JVM assertions, capture contract suite, audio DSP, full Python discovery, duplicate-import scan, and whitespace check.
+- [ ] Android build/CI, physical-device/provider compatibility, real ingest/receiver proof, and long-session validation — NOT VERIFIED; remain separate external gates.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,

@@ -237,7 +237,7 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
       "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
-      "localSha256": "53e4b25e931d6d645cf94ee7ff02570c09a75b7ab14e12cf32346a1d036b65f7"
+      "localSha256": "39620cdefacc663c1f49ece0efb92bf972d4920ff622ae5be331de9f848c7a24"
     },
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
@@ -382,7 +382,7 @@
     {
       "path": "com/pedro/rtmp/utils/socket/TcpTunneledSocket.kt",
       "upstreamSha256": "90b0f72019cd25f7d8dedddb20632fc15e23a81230eb8c0234025515b0059fba",
-      "localSha256": "a20be4364956e618c14f55afe4f2f88fdb63edabddf0250cf0d7b4ce20c26de2"
+      "localSha256": "e9abc1702453d5d81c4c1211c4bbff2374d10aab64fb82f9aba86796b5ad75e7"
     }
   ]
 }

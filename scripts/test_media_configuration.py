@@ -25,6 +25,7 @@ files = [base / 'capture' / (name + '.kt') for name in capture] + [
     base / 'destinations/CustomDestinations.kt',
     base / 'destinations/DestinationPlanCodec.kt',
     base / 'StreamDestination.kt',
+    root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicy.kt',
     base / 'StreamUrlValidator.kt',
     base / 'StartupGuide.kt',
     base / 'BroadcastMetadata.kt'

@@ -34,3 +34,23 @@ Manual before first tick -> no optional stats; mode switch interruption -> no un
 
 All30 owner scenarios retained original TEST-MATRIX.csv with current release NOT VERIFIED: install/launch/permissions/projection/start/firstframe/single/two/max/identical/different/minimize/restore/rotation/lock/network/recovery/siblingfailure/stopone/mic/game/sync/chat/longrun/thermal/lowmemory/background/shutdown. Need actual outcomes tied sourceAPK identity, not new count of tests. No workflows dispatched/rerun or artifacts built.
 
+---
+
+## Phase 02 RTMP follow-up — executed local evidence (2026-12-15)
+
+This addendum supersedes the older counts only for the listed current worktree checks. The repository remains a shallow checkout; branch name was confirmed as `arena/5d8f3871-mobilegamingstreamer`, with base `0e1d9eee39cdac1c77503bd815e1e8191435c0a5` at test time. No branch switch or CI dispatch occurred.
+
+| Command / gate | Result |
+|---|---|
+| `python3 scripts/verify_rtmp_transport.py` | Pass: RTMP 2.8.1, 69 exact upstream files + 7 documented adaptations. |
+| Focused RTMP JVM assertions | Pass: endpoint policy, one-shot destination-bound authorization, connection-failure classification, `DeliveryStats`, local HTTP/HTTPS tunnel, direct TLS hostname/chain verification. |
+| `MGS_KOTLIN_TOOLS="$PWD/.cache/kotlin-tools" python3 tools/jvm-harness/run-pipeline.py` | Pass: 135 test classes, 1,074 passed, 0 failed. Non-fatal Kotlin warnings: an always-true DSP condition and a shadowed test extension. |
+| `MGS_KOTLIN_TOOLS="$PWD/.cache/phase02/harness-tools" python3 -B scripts/test_audio_dsp_jvm.py` | Pass: 4 test classes, 55 passed, 0 failed. |
+| `MGS_KOTLIN_TOOLS="$PWD/.cache/phase02/harness-tools" python3 -B -m unittest discover -s scripts -p 'test_*.py' -v` | Pass: 304 Python tests, 0 failures/errors; nine nested Kotlin harnesses reported 805 passed across 95 classes. Full output: `evidence/phase02-python-unittest-2026-12-15.txt`. |
+| `python3 scripts/check_duplicate_imports.py` | Pass: 978 Kotlin files, 0 duplicate imports. |
+| `git diff --check` | Pass. |
+
+Three earlier import/compile errors in `test_asi_adaptive_learning.py`, `test_audio_learning_context.py`, and `test_media_configuration.py` were caused by omitted `RtmpEndpointPolicy.kt` inputs; all three scripts now include that source and the full discovery run passes. The RTMP receive-loop source assertion was updated to the current owned-socket design and passes.
+
+These are local JVM and source-level results only. Android Gradle compilation/unit tests, emulator/device execution, CI, real provider TLS/interoperability, RTMP/RTMPS receiver delivery, and thermal/long-session behavior were **not run** and remain **NOT VERIFIED**. The complete Phase 02 record is [`../PHASE02_RTMP_TRANSPORT_HARDENING.md`](../PHASE02_RTMP_TRANSPORT_HARDENING.md).
+

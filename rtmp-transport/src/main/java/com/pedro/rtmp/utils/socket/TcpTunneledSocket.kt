@@ -75,11 +75,15 @@ class TcpTunneledSocket(
     "User-Agent" to "Shockwave Flash"
   )
   private val timeoutMs = 5_000
+  private val maxRequestBytes = 16 * 1024 * 1024
   private val maxResponseBytes = 16 * 1024 * 1024
   private val maxStoredPackets = 10
   private val ioLock = Any()
   private val lifecycleLock = Any()
   private val requestLock = Mutex()
+  // Ensure and consume must be one logical read: concurrent readers may not
+  // both observe the same bytes as available and then split/lose the response.
+  private val readLock = Mutex()
   private val activeRequests = java.util.Collections.newSetFromMap(
     IdentityHashMap<HttpURLConnection, Boolean>()
   )
@@ -263,9 +267,14 @@ class TcpTunneledSocket(
     performReadRequest(path)
   }
 
-  private suspend fun requestIdle(id: String): ByteArray = requestLock.withLock {
+  private suspend fun requestIdle(id: String) = requestLock.withLock {
     val sequence = index.incrementAndGet()
-    performReadRequest("idle/$id/$sequence")
+    val response = performReadRequest("idle/$id/$sequence")
+    if (response.isEmpty()) throw IOException("RTMP tunnel idle response is empty")
+    // Keep request order and response append order under the same mutex. The
+    // HTTP request itself is serial; appending after releasing this lock would
+    // let concurrent pollers reverse their response bytes.
+    appendTunnelPayload(response)
   }
 
   private fun performReadRequest(path: String): ByteArray {
@@ -355,7 +364,9 @@ class TcpTunneledSocket(
     if (requiredBytes > maxResponseBytes) throw IOException("RTMP tunnel read exceeded its size limit")
     val startedAt = TimeUtils.getCurrentTimeMillis()
     while (true) {
+      if (closed || closing || !connected) throw IOException("RTMP tunnel is closed")
       synchronized(ioLock) {
+        if (closed || closing || !connected) throw IOException("RTMP tunnel is closed")
         if (input.available() >= requiredBytes) return@withContext
       }
       val id = synchronized(lifecycleLock) {
@@ -368,9 +379,7 @@ class TcpTunneledSocket(
       synchronized(ioLock) {
         if (input.available() >= requiredBytes) return@withContext
       }
-      val response = requestIdle(id)
-      if (response.isEmpty()) throw IOException("RTMP tunnel idle response is empty")
-      appendTunnelPayload(response)
+      requestIdle(id)
       synchronized(ioLock) {
         if (input.available() >= requiredBytes) return@withContext
       }
@@ -380,16 +389,18 @@ class TcpTunneledSocket(
     }
   }
 
-  /** Consume from the current response buffer under the same lock used by concurrent writes. */
-  private suspend fun <T> readInput(requiredBytes: Int, consume: (ByteArrayInputStream) -> T): T {
-    ensureInputAvailable(requiredBytes)
-    return synchronized(ioLock) {
-      if (input.available() < requiredBytes) {
-        throw IOException("RTMP tunnel buffered input changed during read")
+  /** Serialize ensure+consume so concurrent fixed-width reads cannot race. */
+  private suspend fun <T> readInput(requiredBytes: Int, consume: (ByteArrayInputStream) -> T): T =
+    readLock.withLock {
+      ensureInputAvailable(requiredBytes)
+      synchronized(ioLock) {
+        if (closed || closing || !connected) throw IOException("RTMP tunnel is closed")
+        if (input.available() < requiredBytes) {
+          throw IOException("RTMP tunnel buffered input changed during read")
+        }
+        consume(input)
       }
-      consume(input)
     }
-  }
 
   override suspend fun close() {
     val currentJob = currentCoroutineContext()[Job]
@@ -457,36 +468,43 @@ class TcpTunneledSocket(
 
   override fun isReachable(): Boolean = connected
 
-  private fun ensureWritable() {
+  private fun ensureWritable(additionalBytes: Int = 0) {
     if (!connected || closing || closed) throw IOException("RTMP tunnel is not connected")
+    if (additionalBytes < 0 || output.size().toLong() + additionalBytes > maxRequestBytes) {
+      throw IOException("RTMP tunnel request exceeded its size limit")
+    }
   }
 
   override suspend fun write(b: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.write(b) }
+    synchronized(ioLock) { ensureWritable(1); output.write(b) }
   }
 
   override suspend fun write(b: ByteArray) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.write(b) }
+    synchronized(ioLock) { ensureWritable(b.size); output.write(b) }
   }
 
   override suspend fun write(b: ByteArray, offset: Int, size: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.write(b, offset, size) }
+    synchronized(ioLock) {
+      if (offset < 0 || size < 0 || offset > b.size - size) throw IndexOutOfBoundsException()
+      ensureWritable(size)
+      output.write(b, offset, size)
+    }
   }
 
   override suspend fun writeUInt16(b: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.writeUInt16(b) }
+    synchronized(ioLock) { ensureWritable(2); output.writeUInt16(b) }
   }
 
   override suspend fun writeUInt24(b: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.writeUInt24(b) }
+    synchronized(ioLock) { ensureWritable(3); output.writeUInt24(b) }
   }
 
   override suspend fun writeUInt32(b: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.writeUInt32(b) }
+    synchronized(ioLock) { ensureWritable(4); output.writeUInt32(b) }
   }
 
   override suspend fun writeUInt32LittleEndian(b: Int) = withContext(Dispatchers.IO) {
-    synchronized(ioLock) { ensureWritable(); output.writeUInt32LittleEndian(b) }
+    synchronized(ioLock) { ensureWritable(4); output.writeUInt32LittleEndian(b) }
   }
 
   override suspend fun read(): Int = readInput(1) { it.read() }

@@ -83,7 +83,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   private var disconnectJob: Job? = null
   @Volatile private var disconnecting = false
   @Volatile private var shutdownRequested = false
-  private data class Authorization(val user: String, val password: String)
+  private val authorizationState = RtmpAuthorizationState()
   private data class DisconnectState(
     val generation: Long,
     val wasStreaming: Boolean,
@@ -93,7 +93,6 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     val connectionScope: CoroutineScope,
     val pingScope: CoroutineScope
   )
-  private var pendingAuthorization: Authorization? = null
   private val commandsManager = CommandsManagerImp()
   private val rtmpSender = RtmpSender(connectChecker, commandsManager)
 
@@ -211,11 +210,17 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     commandsManager.customMetadata = metadata
   }
 
-  /** Stage credentials for the next fresh connection; retries retain only that session's copy. */
+  /**
+   * Stage credentials for a fresh connection. When called during a live/retrying
+   * session, the credentials are bound to that session's exact endpoint and are
+   * discarded rather than forwarded to a different backup destination.
+   */
   fun setAuthorization(user: String?, password: String?) {
-    val authorization = if (user != null && password != null) Authorization(user, password) else null
     synchronized(lifecycleLock) {
-      pendingAuthorization = authorization
+      val sessionBound = isStreaming || jobRetry?.isActive == true
+      val destination = if (sessionBound) url else null
+      if (sessionBound && destination == null) authorizationState.clear()
+      else authorizationState.stage(user, password, destination)
     }
   }
 
@@ -279,9 +284,13 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
       if (disconnecting) return
       if (isRetry) {
         if (shutdownRequested || !doingRetry || isStreaming || job?.isActive == true) return
-        // A reconnect is a new RTMP protocol session but keeps this client's
-        // active credentials and TLS requirement for downgrade enforcement.
-        commandsManager.reset(clearCredentials = false)
+        // Keep authentication only for the same complete ingest route. A
+        // backup/destination replacement must not inherit another destination's
+        // username/password unless the caller staged replacement credentials.
+        val sameDestination = RtmpEndpointPolicy.sameDestination(this.url, url)
+        val authorization = authorizationState.consumeFor(url)
+        commandsManager.reset(clearCredentials = !sameDestination)
+        if (authorization != null) commandsManager.setAuth(authorization.user, authorization.password)
       } else {
         if (isStreaming || job?.isActive == true) return
         shutdownRequested = false
@@ -289,8 +298,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
         reTries = numRetry
         sessionRequiresTlsScheme = null
         commandsManager.reset(clearCredentials = true)
-        val authorization = pendingAuthorization
-        pendingAuthorization = null
+        val authorization = authorizationState.consumeFor(url)
         commandsManager.setAuth(authorization?.user, authorization?.password)
       }
 
@@ -398,6 +406,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
       if (!deliveryStats.isCurrent(generation) || shutdownRequested || disconnecting) return
       isStreaming = false
       publishPermitted = false
+      authorizationState.clear()
       commandsManager.reset(clearCredentials = true)
       true
     }
@@ -740,6 +749,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     if (clear) {
       shutdownRequested = true
       doingRetry = false
+      authorizationState.clear()
     }
     val wasStreaming = isStreaming
     isStreaming = false
@@ -833,6 +843,9 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
 
   fun disconnect() {
     val cleanupJob = synchronized(lifecycleLock) {
+      // Even a no-op/already-complete disconnect is an explicit credential
+      // retirement boundary for any credentials staged for a future target.
+      authorizationState.clear()
       if (shutdownRequested && !isStreaming && !disconnecting && disconnectJob?.isActive != true) return
       shutdownRequested = true
       doingRetry = false

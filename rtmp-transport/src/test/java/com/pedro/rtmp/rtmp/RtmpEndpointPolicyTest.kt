@@ -67,4 +67,59 @@ class RtmpEndpointPolicyTest {
         assertFalse(RtmpEndpointPolicy.permitsReconnect("https", "rtmps"))
         assertFalse(RtmpEndpointPolicy.permitsReconnect(null, "rtmp"))
     }
+
+    @Test fun reconnectCredentialsAreBoundToAnExactDestination() {
+        assertTrue(RtmpEndpointPolicy.sameDestination(
+            "rtmps://LIVE.Example.com/app/key?token=a%2Fb",
+            "RTMPS://live.example.com:443/app/key?token=a%2Fb"
+        ))
+        assertTrue(RtmpEndpointPolicy.sameDestination(
+            "rtmp://live.example.com/app/key",
+            "rtmp://LIVE.example.com:1935/app/key"
+        ))
+        assertTrue(RtmpEndpointPolicy.sameDestination(
+            "rtmpts://live.example.com/app/key",
+            "rtmpts://live.example.com:443/app/key"
+        ))
+        assertFalse(RtmpEndpointPolicy.sameDestination(
+            "rtmps://live.example.com/app/key",
+            "rtmps://backup.example.com/app/key"
+        ))
+        assertFalse(RtmpEndpointPolicy.sameDestination(
+            "rtmps://live.example.com/app/key-a",
+            "rtmps://live.example.com/app/key-b"
+        ))
+        assertFalse(RtmpEndpointPolicy.sameDestination(
+            "rtmps://live.example.com/app/key?token=one",
+            "rtmps://live.example.com/app/key?token=two"
+        ))
+        assertFalse(RtmpEndpointPolicy.sameDestination(
+            "rtmps://live.example.com/app/key",
+            "rtmp://live.example.com/app/key"
+        ))
+        assertFalse(RtmpEndpointPolicy.sameDestination(
+            "rtmp://user:secret@live.example.com/app/key",
+            "rtmp://live.example.com/app/key"
+        ))
+    }
+
+    @Test fun stagedCredentialsAreOneShotBoundAndRedacted() {
+        val state = RtmpAuthorizationState()
+        val source = "rtmps://live.example.com/app/key?token=one"
+        state.stage("private-user", "private-password", source)
+        assertNull(state.consumeFor("rtmps://backup.example.com/app/key?token=one"))
+        assertNull(state.consumeFor(source))
+
+        state.stage("private-user", "private-password", source)
+        val credentials = requireNotNull(state.consumeFor("RTMPS://LIVE.Example.com:443/app/key?token=one"))
+        assertEquals("private-user", credentials.user)
+        assertEquals("private-password", credentials.password)
+        assertFalse(credentials.toString().contains("private-user"))
+        assertFalse(credentials.toString().contains("private-password"))
+        assertNull(state.consumeFor(source))
+
+        state.stage("retired-user", "retired-password", source)
+        state.clear()
+        assertNull(state.consumeFor(source))
+    }
 }

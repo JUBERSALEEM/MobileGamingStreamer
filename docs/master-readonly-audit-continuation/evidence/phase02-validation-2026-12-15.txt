@@ -1,0 +1,41 @@
+Phase 02 RTMP transport-hardening local validation
+Date used for this record: 2026-12-15 UTC
+Repository: /home/user/MobileGamingStreamer
+Branch: arena/5d8f3871-mobilegamingstreamer
+HEAD/base before the Phase 02 worktree changes: 0e1d9eee39cdac1c77503bd815e1e8191435c0a5
+
+1) python3 scripts/verify_rtmp_transport.py
+PASS
+RTMP 2.8.1 at cca548ab7942ab50d34dede272d5da90d46c6b67: 69 exact + 7 adaptations verified; application health helper is separately tested.
+
+2) Focused compiled RTMP policy/core/tunnel/TLS JVM runner (Kotlin 2.2.20; JDK 17; local test fixtures)
+PASS
+Current-worktree RTMP policy/core/tunnel/TLS JVM assertions passed
+Covered classes: RtmpEndpointPolicyTest, RtmpConnectionFailureTest, DeliveryStatsTest, TcpTunneledSocketTest, VerifiedTlsTcpStreamSocketTest.
+
+3) MGS_KOTLIN_TOOLS="$PWD/.cache/kotlin-tools" python3 tools/jvm-harness/run-pipeline.py
+PASS
+test classes: 135
+=== 1074 passed, 0 failed ===
+Non-fatal compiler warnings: MicrophoneAudioDsp.kt has an always-true condition; SmartAutoAdvisoryTest.kt has a shadowed Boolean.not extension.
+
+4) MGS_KOTLIN_TOOLS="$PWD/.cache/phase02/harness-tools" python3 -B scripts/test_audio_dsp_jvm.py
+PASS
+test classes: 4
+=== 55 passed, 0 failed ===
+Non-fatal compiler warning: MicrophoneAudioDsp.kt has an always-true condition.
+
+5) MGS_KOTLIN_TOOLS="$PWD/.cache/phase02/harness-tools" python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+PASS
+Ran 304 tests in 0.566s
+OK
+Nine nested Kotlin harnesses in this discovery: 805 passed across 95 test classes. Full verbose stdout is in phase02-python-unittest-2026-12-15.txt.
+
+6) python3 scripts/check_duplicate_imports.py
+PASS
+checked 978 Kotlin files, 0 duplicate imports
+
+7) git diff --check
+PASS (no whitespace errors)
+
+No Android Gradle build, CI dispatch, APK build, emulator/device run, real RTMP/RTMPS endpoint, provider, receiver, or thermal/long-session test was executed. Do not treat these JVM/source checks as Android runtime or live-stream evidence.

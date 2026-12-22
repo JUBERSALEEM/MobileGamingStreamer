@@ -32,6 +32,7 @@ files += [base.parent / 'destinations/DestinationProfile.kt',
           base.parent / 'destinations/RtmpProviderIdentity.kt',
           base.parent / 'destinations/CustomDestinations.kt',
           root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamDestination.kt',
+          root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicy.kt',
           root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
           root / 'tools/jvm-harness/stubs/JunitStub.kt', root / 'tools/jvm-harness/Runner.kt']

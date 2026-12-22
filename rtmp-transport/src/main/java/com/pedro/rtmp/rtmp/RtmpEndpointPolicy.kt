@@ -89,6 +89,26 @@ object RtmpEndpointPolicy {
         return !original.endsWith('s') || candidate.endsWith('s')
     }
 
+    /**
+     * True only when both complete, valid endpoints name the same RTMP
+     * destination. The path and query are included because many ingest
+     * providers place the publish key there; callers must never log this
+     * comparison or its inputs.
+     */
+    fun sameDestination(left: String?, right: String?): Boolean {
+        val first = parse(left, allowTunneled = true) ?: return false
+        val second = parse(right, allowTunneled = true) ?: return false
+        return first.scheme == second.scheme && first.host.equals(second.host, ignoreCase = true) &&
+            effectivePort(first) == effectivePort(second) && first.rawPath == second.rawPath &&
+            first.rawQuery == second.rawQuery
+    }
+
+    private fun effectivePort(endpoint: Endpoint): Int = endpoint.port ?: when (endpoint.scheme) {
+        "rtmps", "rtmpts" -> 443
+        "rtmpt" -> 80
+        else -> 1935
+    }
+
     private fun hasValidPortSyntax(authority: String, uriHost: String, port: Int?): Boolean {
         val rawHostAndPort = authority.substringAfterLast('@') // user-info is rejected above.
         val suffix = if (uriHost.startsWith("[")) {
@@ -107,5 +127,38 @@ object RtmpEndpointPolicy {
         if (digits.isEmpty() || digits.any { !it.isDigit() }) return false
         val explicit = digits.toIntOrNull() ?: return false
         return explicit in 1..65_535 && port == explicit
+    }
+}
+
+/** One-shot staged authentication with optional endpoint binding for retries. */
+internal class RtmpAuthorizationState {
+    internal class Credentials(val user: String, val password: String) {
+        override fun toString(): String = "RtmpAuthorizationCredentials(<redacted>)"
+    }
+
+    private var pending: Credentials? = null
+    private var destination: String? = null
+
+    @Synchronized fun stage(user: String?, password: String?, boundDestination: String?) {
+        pending = if (user != null && password != null) Credentials(user, password) else null
+        destination = if (pending != null) boundDestination else null
+    }
+
+    /** Consume once; a credential staged during a session cannot follow it to another route. */
+    @Synchronized fun consumeFor(candidateDestination: String?): Credentials? {
+        val credentials = pending
+        val boundDestination = destination
+        pending = null
+        destination = null
+        if (credentials == null) return null
+        if (boundDestination != null && !RtmpEndpointPolicy.sameDestination(boundDestination, candidateDestination)) {
+            return null
+        }
+        return credentials
+    }
+
+    @Synchronized fun clear() {
+        pending = null
+        destination = null
     }
 }

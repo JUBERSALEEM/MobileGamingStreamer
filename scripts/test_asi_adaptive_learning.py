@@ -42,6 +42,7 @@ files += [base.parent / 'overlay/FloatingAsiModel.kt', base.parent / 'overlay/Ov
           base.parent / 'destinations/RtmpProviderIdentity.kt',
           base.parent / 'destinations/CustomDestinations.kt',
           root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamDestination.kt',
+          root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicy.kt',
           root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
           root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt',

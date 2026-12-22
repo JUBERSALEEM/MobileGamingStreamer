@@ -367,3 +367,9 @@ proof that Phase 3 works; section 4 (killing one output leaves the other
 live) is the acceptance criterion most likely to hide a defect; section 5
 guards the audio-ownership fix; section 7 closes the four dashboard
 defects; section 9 is the regression list for everything reported.
+
+---
+
+## Current workstream addendum — Phase 02 RTMP transport hardening (2026-12-15)
+
+This addendum is distinct from the historical Phase 2 dual-output engine row above. The current worktree is on `arena/5d8f3871-mobilegamingstreamer`, based at `0e1d9eee39cdac1c77503bd815e1e8191435c0a5`, with RTMP endpoint/authentication, direct/tunneled TLS, tunnel lifecycle, and JVM-harness corrections. Local verification passed: RTMP manifest (69 exact + 7 adaptations), focused RTMP JVM assertions, capture contract suite (1,074 passed), audio DSP (55 passed), Python discovery (304 Python + 805 nested Kotlin tests), duplicate-import scan (978 Kotlin files, 0 duplicates), and whitespace check. Android build/CI, device, provider, and receiver proof remain NOT VERIFIED. See [`PHASE02_RTMP_TRANSPORT_HARDENING.md`](PHASE02_RTMP_TRANSPORT_HARDENING.md). Phase 03 has not been started.

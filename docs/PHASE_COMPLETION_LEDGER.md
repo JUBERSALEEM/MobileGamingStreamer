@@ -104,3 +104,20 @@ configured tests; emulator install succeeded but no connected device remained fo
 verification. Bounded retries and diagnostic annotations did not recover ADB. Neither the build nor
 emulator attempt proves streaming behavior, receiver quality, thermal endurance, or S25 Ultra
 acceptance.
+
+---
+
+## Current workstream verification — Phase 02 RTMP transport hardening (2026-12-15)
+
+This is a separate audit/remediation workstream and **does not replace or complete historical Phase 2 — Independent dual-output engine** in the ledger above. No Phase 03 work was started.
+
+| Field | Evidence |
+|---|---|
+| Work branch | `arena/5d8f3871-mobilegamingstreamer` |
+| Worktree base at validation | `0e1d9eee39cdac1c77503bd815e1e8191435c0a5`; the Phase 02 implementation and test-harness changes were present in the worktree. |
+| RTMP integrity | `scripts/verify_rtmp_transport.py`: RTMP 2.8.1, 69 exact files + 7 adaptations verified. |
+| Focused transport tests | RTMP policy/core/tunnel/direct-TLS JVM runner passed, including local certificate/hostname, tunnel redirect/cap/cancellation, delivery accounting, and endpoint-bound authorization assertions. |
+| Broader local regression | Capture contract: 135 classes / 1,074 passed; audio DSP: 55 passed; Python discovery: 304 Python tests and 805 nested Kotlin tests / 95 classes passed. |
+| Source hygiene | Duplicate-import scan: 978 Kotlin files, 0 duplicates; `git diff --check` passed. |
+| Status | **CODE/JVM CHECKS PASS.** Android Gradle/CI, APK, provider/receiver, physical-device, and long-session acceptance remain **NOT VERIFIED**. |
+| Detailed record | [`PHASE02_RTMP_TRANSPORT_HARDENING.md`](PHASE02_RTMP_TRANSPORT_HARDENING.md); raw Python discovery output: [`master-readonly-audit-continuation/evidence/phase02-python-unittest-2026-12-15.txt`](master-readonly-audit-continuation/evidence/phase02-python-unittest-2026-12-15.txt). |

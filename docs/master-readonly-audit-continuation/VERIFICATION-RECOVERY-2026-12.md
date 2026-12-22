@@ -67,3 +67,11 @@ The artifact API returned metadata for `MobileGamingStreamer-Arena-release.apk` 
 ## Recovery disposition
 
 The focused pinned-version Kotlin pipeline, all 54 Python suites, nested JVM checks, Python compilation and source-hygiene gates pass. Full Android Gradle unit tests/configuration/compilation, lint, Debug APK assembly and device qualification remain unmet because the compatible Android build toolchain is unavailable. The broad legacy JVM runner remains independently incomplete as detailed above.
+
+---
+
+## Later Phase 02 RTMP transport follow-up (2026-12-15)
+
+The recovery results above are a historical checkpoint; the current branch subsequently added RTMP endpoint-bound authorization and tunnel lifecycle changes and repaired the three Python harness source lists. The latest full discovery on `arena/5d8f3871-mobilegamingstreamer` passed **304 Python cases** with **805 nested Kotlin assertions across 95 test classes**. Focused RTMP policy/core/tunnel/direct-TLS assertions, the 135-class/1,074-pass capture contract suite, 55 audio DSP tests, RTMP manifest verification (69 exact + 7 adaptations), the 978-file duplicate-import scan, and `git diff --check` also passed. The updated full Python output and concise command results are preserved under `evidence/phase02-*`.
+
+This follow-up does not change the unverified Android Gradle/CI/APK/device/receiver status above. It does not close external provider interoperability, packaged binary provenance, real ingest, thermal/soak acceptance, or the broader audit findings. See [`Phase 02 RTMP report`](../PHASE02_RTMP_TRANSPORT_HARDENING.md).
