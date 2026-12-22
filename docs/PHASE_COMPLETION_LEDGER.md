@@ -114,7 +114,7 @@ This is a separate audit/remediation workstream and **does not replace or comple
 | Field | Evidence |
 |---|---|
 | Work branch | `arena/5d8f3871-mobilegamingstreamer` |
-| Worktree base at validation | `0e1d9eee39cdac1c77503bd815e1e8191435c0a5`; the Phase 02 implementation and test-harness changes were present in the worktree. |
+| Pre-edit HEAD at validation | `0e1d9eee39cdac1c77503bd815e1e8191435c0a5`; the Phase 02 implementation and test-harness changes were present in the worktree. The checkout is shallow, so ancestry to the branch point named in the session note could not be verified locally. |
 | RTMP integrity | `scripts/verify_rtmp_transport.py`: RTMP 2.8.1, 69 exact files + 7 adaptations verified. |
 | Focused transport tests | RTMP policy/core/tunnel/direct-TLS JVM runner passed, including local certificate/hostname, tunnel redirect/cap/cancellation, delivery accounting, and endpoint-bound authorization assertions. |
 | Broader local regression | Capture contract: 135 classes / 1,074 passed; audio DSP: 55 passed; Python discovery: 304 Python tests and 805 nested Kotlin tests / 95 classes passed. |

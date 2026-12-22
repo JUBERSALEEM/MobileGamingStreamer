@@ -334,6 +334,6 @@ test_selected_keys_reserved_before_provisioning (test_youtube_ingest_reservation
 test_stats_never_renews_live_confirmation_deadline (test_youtube_ingest_reservation.ReservationWiring.test_stats_never_renews_live_confirmation_deadline) ... ok
 
 ----------------------------------------------------------------------
-Ran 304 tests in 0.566s
+Ran 304 tests in 0.496s
 
 OK

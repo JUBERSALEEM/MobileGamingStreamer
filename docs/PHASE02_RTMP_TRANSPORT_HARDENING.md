@@ -2,7 +2,7 @@
 
 Date: 2026-12-15 (UTC)
 Branch: `arena/5d8f3871-mobilegamingstreamer`
-Implementation base at validation: `0e1d9eee39cdac1c77503bd815e1e8191435c0a5` (worktree contained the Phase 02 changes below)
+Pre-edit HEAD at validation: `0e1d9eee39cdac1c77503bd815e1e8191435c0a5` (the Phase 02 implementation and harness changes were in the worktree). The user-designated branch point is `ee51f7fc492fdb330154e1c103dab9c8f6bfb892`; this checkout is shallow, so its local commit graph does not provide a verifiable ancestry path to that point. Work remained on the required current branch; no branch switch was made.
 
 > This is the current transport-hardening workstream. It is **not** the historical Phase 2 dual-output-engine milestone documented in `REMAINING_PHASES_PLAN.md` and the Phase 0–6 ledger. That earlier scope and its device gates are unchanged. Phase 03 has not been started.
 

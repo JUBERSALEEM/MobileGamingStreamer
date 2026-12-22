@@ -38,7 +38,7 @@ All30 owner scenarios retained original TEST-MATRIX.csv with current release NOT
 
 ## Phase 02 RTMP follow-up — executed local evidence (2026-12-15)
 
-This addendum supersedes the older counts only for the listed current worktree checks. The repository remains a shallow checkout; branch name was confirmed as `arena/5d8f3871-mobilegamingstreamer`, with base `0e1d9eee39cdac1c77503bd815e1e8191435c0a5` at test time. No branch switch or CI dispatch occurred.
+This addendum supersedes the older counts only for the listed current worktree checks. The repository remains a shallow checkout; branch name was confirmed as `arena/5d8f3871-mobilegamingstreamer`, with pre-edit HEAD `0e1d9eee39cdac1c77503bd815e1e8191435c0a5` at test time. The user-designated branch point `ee51f7fc492fdb330154e1c103dab9c8f6bfb892` is present as an object but its ancestry to this shallow history could not be verified locally. No branch switch or CI dispatch occurred.
 
 | Command / gate | Result |
 |---|---|
