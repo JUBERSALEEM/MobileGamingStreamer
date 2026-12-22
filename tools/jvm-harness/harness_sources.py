@@ -64,5 +64,11 @@ def build(root: Path):
     tests += [root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/SenderVideoOwnershipTest.kt']
     main += [root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', root / 'rootencoder-encoder/src/main/java/com/pedro/encoder/video/VideoCodecLineageObserver.kt', root / 'rootencoder-library/src/main/java/com/pedro/library/view/GlFrameLineageObserver.kt', root / 'rootencoder-library/src/main/java/com/pedro/library/view/GlTimestamp.kt', base / 'DeliveryHealth.kt', base / 'OutputAggregate.kt', base / 'StreamHealthState.kt', base / 'VideoFrameLineage.kt', base / 'SharedVideoFrameLineage.kt', base / 'VideoLineageHealth.kt', base / 'AudioDestinationFanout.kt', base / 'AudioDeliveryHealth.kt', base / 'AudioCaptureProgress.kt', base / 'AudioEncodedProgress.kt', base / 'EncoderOutputEvidence.kt', base / 'SharedNetworkHealth.kt', base / 'SharedMediaEvidence.kt', base / 'SharedAudioEvidence.kt', base / 'SharedCodecSocketLineage.kt']
     tests += [root / 'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb / 'DeliveryHealthTest.kt', tb / 'VideoFrameLineageTest.kt', tb / 'SharedVideoFrameLineageTest.kt', tb / 'AudioDestinationFanoutTest.kt', tb / 'AudioDeliveryHealthTest.kt', tb / 'SharedMediaEvidenceTest.kt', tb / 'SharedAudioEvidenceTest.kt', tb / 'AudioEncodedProgressTest.kt', tb / 'SharedCodecSocketLineageTest.kt']
+    # Repeated paths above were historically passed to kotlinc multiple
+    # times, producing duplicate source-root warnings and obscuring real
+    # capture-pipeline diagnostics. Preserve the first occurrence of every
+    # genuine source/test while keeping the intended single compilation unit.
+    main = list(dict.fromkeys(main))
+    tests = list(dict.fromkeys(tests))
     imports = '\n'.join('import org.junit.Assert.' + x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail','assertSame','assertNotSame'])
     return main, tests, imports

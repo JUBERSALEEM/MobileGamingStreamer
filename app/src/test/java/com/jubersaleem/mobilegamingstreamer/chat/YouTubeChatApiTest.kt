@@ -256,8 +256,8 @@ class YouTubeChatApiTest {
             )
         )
         // A completed broadcast with a liveChatId is IGNORED by the
-        // strict pick — an idle dashboard must never attach to and poll
-        // an archived chat (pure quota burn at the server floor).
+        // strict pick — an idle dashboard must never attach to and REST-poll
+        // an archived chat at the local 180-second minimum.
         assertNull(
             YouTubeChatApi.pickLiveChatIdStrict(
                 json(

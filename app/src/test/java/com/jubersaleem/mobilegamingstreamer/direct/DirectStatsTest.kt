@@ -106,6 +106,27 @@ class DirectStatsTest {
         assertEquals(0, t.getCalls)
         assertEquals(1, spendChecks)
         assertEquals(false, (out as DirectStats.Outcome.Unavailable).responseReceived)
+        assertEquals(false, out.requestAttempted)
+        assertEquals(true, out.localRefusal)
+    }
+
+    @Test
+    fun sessionFenceRejectedBeforeTransportBoundaryIsNotCountedAsAnAttempt() {
+        val t = FakeTransport(200, """{"items":[]}""")
+        val ownershipChecks = java.util.concurrent.atomic.AtomicInteger()
+        val out = DirectStats.fetch(
+            t,
+            "tok",
+            "vid",
+            ownsSession = { ownershipChecks.incrementAndGet() <= 2 },
+            spend = { true }
+        ) as DirectStats.Outcome.Unavailable
+
+        assertEquals(3, ownershipChecks.get()) // initial, post-reservation, transport preflight
+        assertEquals(0, t.getCalls)
+        assertEquals(false, out.responseReceived)
+        assertEquals(false, out.requestAttempted)
+        assertEquals(false, out.localRefusal)
     }
 
     @Test
@@ -114,6 +135,7 @@ class DirectStatsTest {
         val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
         assertEquals(1, t.getCalls)
         assertEquals(false, out.responseReceived)
+        assertEquals(true, out.requestAttempted)
     }
 
     @Test
@@ -122,6 +144,7 @@ class DirectStatsTest {
         val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
         assertEquals(1, t.getCalls)
         assertEquals(false, out.responseReceived)
+        assertEquals(true, out.requestAttempted)
     }
 
     @Test
@@ -129,6 +152,41 @@ class DirectStatsTest {
         val t = FakeTransport(503, """{"error":{"code":503,"message":"backend","errors":[{"reason":"backendError"}]}}""")
         val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Unavailable
         assertEquals(true, out.responseReceived)
+    }
+
+    @Test
+    fun lateStatsResponseAfterSessionReplacementIsObservedButNotDelivered() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val active = java.util.concurrent.atomic.AtomicBoolean(true)
+        val result = java.util.concurrent.atomic.AtomicReference<DirectStats.Outcome?>()
+        val transport = object : HttpTransport {
+            override fun wallMs() = 5_000L
+            override fun get(url: String, headers: Map<String, String>): HttpTransport.Result {
+                entered.countDown()
+                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                return HttpTransport.Result(
+                    200,
+                    """{"items":[{"liveStreamingDetails":{"concurrentViewers":"999"},"statistics":{"viewCount":"999"}}]}"""
+                )
+            }
+            override fun postForm(url: String, fields: Map<String, String>) = null
+            override fun postJson(url: String, headers: Map<String, String>, body: String) = null
+        }
+        val worker = Thread {
+            result.set(DirectStats.fetch(
+                transport, "tok", "vid", ownsSession = { active.get() }, spend = { true }
+            ))
+        }.apply { isDaemon = true; start() }
+        assertTrue("videos.list did not enter transport", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        active.set(false)
+        release.countDown()
+        worker.join(5_000L)
+        assertTrue("stats worker did not finish", !worker.isAlive)
+        val stale = result.get() as DirectStats.Outcome.Unavailable
+        assertTrue("the HTTP response is app-observed", stale.responseReceived)
+        assertTrue(stale.requestAttempted)
+        assertEquals(false, stale.localRefusal)
     }
 
     /**

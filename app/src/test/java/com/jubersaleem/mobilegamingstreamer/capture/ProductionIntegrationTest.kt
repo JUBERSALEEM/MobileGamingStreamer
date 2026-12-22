@@ -509,7 +509,7 @@ class ProductionIntegrationTest {
             keyFor = { null }
         )
         val probedIntervals = mutableListOf<Int>()
-        val routed = StartupSelectionPipeline.route(report, listOf(
+        val routed = StartupSelectionPipeline.routeWithFormatProbe(report, listOf(
             DestinationRouting.Requested("landscape", "Landscape", landscape, endpointConfigured = true),
             DestinationRouting.Requested("portrait", "Portrait", portrait, endpointConfigured = true)
         )) { profile, iframeSeconds ->

@@ -200,8 +200,8 @@ object YouTubeSessionTelemetry {
      */
     class SessionLedger {
         /**
-         * Documented cost estimates (units per request; current Google
-         * for Developers Quota Calculator checked 2026-12-15): Live
+         * Documented cost estimates (units per request; Google for
+         * Developers Quota Calculator checked 2026-12-15): Live
          * Streaming control methods cost ONE unit each, chat list costs
          * five, and chat insert costs twenty. videos.update /
          * thumbnails.set keep their separate 50.
@@ -227,7 +227,9 @@ object YouTubeSessionTelemetry {
             val lastSuccessMs: Long = 0L,
             val lastFailureMs: Long = 0L,
             /** Caller-provided tag for the last reservation (e.g. result or source). */
-            val lastCause: String = ""
+            val lastCause: String = "",
+            /** Locally refused before transport; never included in [requests] or [units]. */
+            val localRefusals: Int = 0
         )
 
         private val lock = Any()
@@ -251,6 +253,19 @@ object YouTubeSessionTelemetry {
                     lastCause = cause.ifBlank { prev.lastCause }
                 )
             }
+        }
+
+        /** Record a local guardrail refusal without treating it as a request or quota cost. */
+        fun localRefusal(method: String) {
+            require(method.isNotBlank())
+            synchronized(lock) {
+                val prev = methods[method] ?: MethodStat()
+                methods[method] = prev.copy(localRefusals = prev.localRefusals + 1)
+            }
+        }
+
+        fun totalLocalRefusals(): Int = synchronized(lock) {
+            methods.values.sumOf { it.localRefusals }
         }
 
         /** Total estimated units this session (never an invented exact bill). */

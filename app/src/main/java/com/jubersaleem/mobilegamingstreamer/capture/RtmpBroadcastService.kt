@@ -203,10 +203,16 @@ class RtmpBroadcastService : Service() {
     private val connectedYouTubeFeeds = mutableSetOf<String>()
     private var directWorker: Thread? = null
     @Volatile private var directWorkerStop = false
+    // Stats owns a separate cancellable transport: stopping it must not cancel
+    // the chat provider or an unrelated output/control-plane request.
+    private val directStatsTransport = UrlConnectionTransport()
+    private val directStatsRequestInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // ---- YouTube session telemetry (quota-optimization task) ----
-    /** Session quota ledger: ACTUAL Data API requests, official costs. */
-    private val ytLedger = YouTubeSessionTelemetry.SessionLedger()
+    /** Session ledger of app-observed Direct attempts using published unit estimates. */
+    @Volatile private var ytLedger = YouTubeSessionTelemetry.SessionLedger()
+    /** Local reservations owned by this RTMP session; old workers retain the prior counter. */
+    @Volatile private var directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)
 
     /**
      * Device-reported DAILY estimate: chat provider ledger + Direct
@@ -2609,6 +2615,9 @@ class RtmpBroadcastService : Service() {
             getSharedPreferences("mgs_preferences", MODE_PRIVATE)
                 .getString("yt_stats_mode", null)
         )
+        // Invalidate and cancel the previous session's stats worker before
+        // publishing new ledger/counter references for a replacement session.
+        stopDirectWorker()
         ytQuotaExhausted = false
         ytManualPollPending = false
         directStatsConcurrent = null
@@ -2616,8 +2625,10 @@ class RtmpBroadcastService : Service() {
         directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
-        directSessionUnits.set(0)
-        stopDirectWorker()
+        directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)
+        // Each accepted RTMP session reports its own request estimate. An old
+        // canceled worker retains its prior ledger reference and cannot pollute this one.
+        ytLedger = YouTubeSessionTelemetry.SessionLedger()
         try {
             ChatManagerHolder.resetChatCountsIfPresent()
         } catch (_: Exception) { }
@@ -4371,6 +4382,9 @@ class RtmpBroadcastService : Service() {
         try {
             directWorker?.interrupt()
         } catch (_: Exception) { }
+        // Interrupt does not reliably unblock HttpURLConnection; close this
+        // session's stats socket before a replacement worker can begin.
+        try { directStatsTransport.cancelActiveRequests() } catch (_: Exception) { }
         directWorker = null
     }
 
@@ -4625,129 +4639,158 @@ class RtmpBroadcastService : Service() {
      */
     private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {
         if (!directStatsGate.accepts(workerToken)) return false
-        // Explicit video id wins (provisioning supplies it); the
-        // broadcast id is the documented fallback — the Live
-        // Streaming API defines the liveBroadcast and its video as
-        // one resource sharing one ID, so the two are equal.
-        val videoId = directVideoId?.ifBlank { null } ?: broadcastId
-        val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
-            is SilentAuth.Granted -> auth.accessToken
-            else -> {
-                if (!directStatsGate.accepts(workerToken)) return false
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
-                WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
-                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
-                return false
-            }
+        if (!directStatsRequestInFlight.compareAndSet(false, true)) {
+            recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: previous videos.list request still in flight")
+            return false
         }
-        // Stats must not restart a timed-out verification window. Otherwise every stats
-        // tick renews the deadline and the UI can wait forever. A new capture/connection
-        // attempt owns verification; viewer polling only reads viewer telemetry.
-        // The guardrail reservation decides whether a request actually
-        // goes out: a refused spend never reaches Google, so it must
-        // not land in the session ledger either.
-        var reserved = false
-        val outcome = DirectStats.fetch(
-            UrlConnectionTransport(), token, videoId,
-            spend = { cost ->
-                reserved = directStatsSpend(cost)
-                reserved
-            }
-        )
-        if (!directStatsGate.accepts(workerToken)) return false
-        // Count every local reservation/attempt, including a thrown or
-        // ambiguous transport outcome. This app-side ledger is an estimate,
-        // not a Google project usage receipt.
-        if (directStatsGate.accepts(workerToken) && reserved) {
-            val responseReceived = when (outcome) {
-                is DirectStats.Outcome.Ok -> true
-                is DirectStats.Outcome.Unavailable -> outcome.responseReceived
-            }
-            ytLedger.record(
-                "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                ok = outcome is DirectStats.Outcome.Ok,
-                nowMs = System.currentTimeMillis(),
-                cause = if (responseReceived) "stats_http_response" else "stats_transport_unknown"
-            )
-        }
-        when (outcome) {
-            is DirectStats.Outcome.Ok -> {
-                ytQuotaExhausted = false
-                directStatsConcurrent = outcome.stats.concurrentViewers
-                directStatsTotal = outcome.stats.totalViews
-                directStatsLikes = outcome.stats.likes
-                directStatsAtMs = outcome.stats.polledAtMs
-                // Latched, not re-read: actualStartTime is the moment
-                // YouTube began the broadcast, so later polls returning
-                // the same value must not restart the clock, and a
-                // transient null must not erase a known start.
-                if (directLiveStartMs <= 0L) {
-                    directLiveStartMs = outcome.stats.actualStartMs ?: 0L
-                }
-                // External-end detection from the combined response
-                // (quota-optimization task): actualEndTime published =
-                // YouTube ended the broadcast — no second
-                // liveBroadcasts.list per cycle.
-                if (outcome.stats.actualEndMs != null &&
-                    !directExternalCompletionHandled && !stopping
-                ) {
-                    val decision = DirectExternalEndPolicy.decide(
-                        lifecycle = "complete",
-                        broadcastMissing = false,
-                        stopping = stopping,
-                        alreadyHandled = directExternalCompletionHandled,
-                        apiError = false
-                    )
-                    if (decision.action != DirectExternalEndPolicy.Action.NONE) {
-                        handleDirectExternalCompletion(
-                            "YouTube ended the broadcast (stats poll)", workerToken
-                        )
-                    }
-                }
-                WidgetMetricsBus.markViewerCount(outcome.stats.concurrentViewers)
-                if (WidgetMetricsBus.current.viewerState == SceneLiveWidgets.ViewerState.DISCONNECTED) {
-                    // A successful poll after a drop reads as recovery.
-                    WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.LOADING)
-                }
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                    "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
-                        "likes=${outcome.stats.likes ?: "—"} " +
-                        "total=${outcome.stats.totalViews ?: "—"}")
-                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
-                return true
-            }
-            is DirectStats.Outcome.Unavailable -> {
-                // Quota-optimization failure policy: quota exhaustion is
-                // DISTINCT from auth/permission/network trouble — slow
-                // bounded retry, cached values kept, honest stale line.
-                if (outcome.failure.kind == DirectErrors.Kind.QUOTA &&
-                    outcome.failure.message != DirectErrors.quotaGuardrail().message &&
-                    !ytQuotaExhausted
-                ) {
-                    ytQuotaExhausted = true
-                    handler.post {
-                        update(
-                            YouTubeSessionTelemetry.failureMessage(
-                                YouTubeSessionTelemetry.FailureAction.SLOW_RETRY_KEEP_CACHE
-                            )
-                        )
-                    }
-                }
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                    "poll soft-failed: ${outcome.failure.message}")
-                if (outcome.failure.kind == DirectErrors.Kind.AUTH ||
-                    outcome.failure.kind == DirectErrors.Kind.QUOTA
-                ) {
+        try {
+            val sessionLedger = ytLedger
+            val sessionUnits = directSessionUnits
+            // Explicit video id wins (provisioning supplies it); the
+            // broadcast id is the documented fallback — the Live
+            // Streaming API defines the liveBroadcast and its video as
+            // one resource sharing one ID, so the two are equal.
+            val videoId = directVideoId?.ifBlank { null } ?: broadcastId
+            val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+                is SilentAuth.Granted -> auth.accessToken
+                else -> {
+                    if (!directStatsGate.accepts(workerToken)) return false
+                    recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
                     WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
+                    handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
+                    return false
                 }
-                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
-                return false
             }
+            if (!directStatsGate.accepts(workerToken) || directWorkerStop || stopping) return false
+            // Stats must not restart a timed-out verification window. Otherwise every stats
+            // tick renews the deadline and the UI can wait forever. A new capture/connection
+            // attempt owns verification; viewer polling only reads viewer telemetry.
+            // The guardrail decides whether a request may reach transport:
+            // a local refusal is recorded separately, never as a request/unit.
+            var reserved = false
+            var localReservationRefused = false
+            val outcome = DirectStats.fetch(
+                directStatsTransport, token, videoId,
+                ownsSession = { directStatsGate.accepts(workerToken) && !directWorkerStop && !stopping },
+                spend = { cost ->
+                    val ownsCurrentSession = directStatsGate.accepts(workerToken) &&
+                        !directWorkerStop && !stopping
+                    if (!ownsCurrentSession) {
+                        reserved = false
+                        localReservationRefused = false
+                        false
+                    } else {
+                        reserved = directStatsSpend(cost, sessionUnits, workerToken)
+                        // A stop/fence race also makes the spend callback return false;
+                        // report a local reservation refusal only if ownership still holds,
+                        // not as a misleading quota refusal on teardown.
+                        localReservationRefused = !reserved &&
+                            directStatsGate.accepts(workerToken) && !directWorkerStop && !stopping
+                        reserved
+                    }
+                }
+            )
+            // Record the request outcome even when teardown invalidated its UI fence:
+            // an already-invoked request is still an application-observed attempt.
+            // Pre-I/O local refusals/cancellations are not counted as sent requests.
+            if (outcome is DirectStats.Outcome.Unavailable && outcome.localRefusal &&
+                localReservationRefused
+            ) {
+                sessionLedger.localRefusal("videos.list")
+                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
+                    "local stats reservation refused; no videos.list transport attempt")
+            }
+            if (reserved && outcome.requestAttempted) {
+                val responseReceived = when (outcome) {
+                    is DirectStats.Outcome.Ok -> true
+                    is DirectStats.Outcome.Unavailable -> outcome.responseReceived
+                }
+                sessionLedger.record(
+                    "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+                    ok = outcome is DirectStats.Outcome.Ok,
+                    nowMs = System.currentTimeMillis(),
+                    cause = if (responseReceived) "stats_http_response" else "stats_transport_unknown"
+                )
+            }
+            if (!directStatsGate.accepts(workerToken)) return false
+            when (outcome) {
+                is DirectStats.Outcome.Ok -> {
+                    ytQuotaExhausted = false
+                    directStatsConcurrent = outcome.stats.concurrentViewers
+                    directStatsTotal = outcome.stats.totalViews
+                    directStatsLikes = outcome.stats.likes
+                    directStatsAtMs = outcome.stats.polledAtMs
+                    // Latched, not re-read: actualStartTime is the moment
+                    // YouTube began the broadcast, so later polls returning
+                    // the same value must not restart the clock, and a
+                    // transient null must not erase a known start.
+                    if (directLiveStartMs <= 0L) {
+                        directLiveStartMs = outcome.stats.actualStartMs ?: 0L
+                    }
+                    // External-end detection from the combined response
+                    // (quota-optimization task): actualEndTime published =
+                    // YouTube ended the broadcast — no second
+                    // liveBroadcasts.list per cycle.
+                    if (outcome.stats.actualEndMs != null &&
+                        !directExternalCompletionHandled && !stopping
+                    ) {
+                        val decision = DirectExternalEndPolicy.decide(
+                            lifecycle = "complete",
+                            broadcastMissing = false,
+                            stopping = stopping,
+                            alreadyHandled = directExternalCompletionHandled,
+                            apiError = false
+                        )
+                        if (decision.action != DirectExternalEndPolicy.Action.NONE) {
+                            handleDirectExternalCompletion(
+                                "YouTube ended the broadcast (stats poll)", workerToken
+                            )
+                        }
+                    }
+                    WidgetMetricsBus.markViewerCount(outcome.stats.concurrentViewers)
+                    if (WidgetMetricsBus.current.viewerState == SceneLiveWidgets.ViewerState.DISCONNECTED) {
+                        // A successful poll after a drop reads as recovery.
+                        WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.LOADING)
+                    }
+                    recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
+                        "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
+                            "likes=${outcome.stats.likes ?: "—"} " +
+                            "total=${outcome.stats.totalViews ?: "—"}")
+                    handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
+                    return true
+                }
+                is DirectStats.Outcome.Unavailable -> {
+                    // Quota-optimization failure policy: quota exhaustion is
+                    // DISTINCT from auth/permission/network trouble — slow
+                    // bounded retry, cached values kept, honest stale line.
+                    if (outcome.failure.kind == DirectErrors.Kind.QUOTA &&
+                        outcome.failure.message != DirectErrors.quotaGuardrail().message &&
+                        !ytQuotaExhausted
+                    ) {
+                        ytQuotaExhausted = true
+                        handler.post {
+                            update(
+                                YouTubeSessionTelemetry.failureMessage(
+                                    YouTubeSessionTelemetry.FailureAction.SLOW_RETRY_KEEP_CACHE
+                                )
+                            )
+                        }
+                    }
+                    recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
+                        "poll soft-failed: ${outcome.failure.message}")
+                    if (outcome.failure.kind == DirectErrors.Kind.AUTH ||
+                        outcome.failure.kind == DirectErrors.Kind.QUOTA
+                    ) {
+                        WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
+                    }
+                    handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
+                    return false
+                }
+            }
+        } finally {
+            directStatsRequestInFlight.set(false)
         }
     }
-
-    /** Direct units spent since GO LIVE, every Direct spend counted. Reported at stop. */
-    private val directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Direct guardrail spend (caller persists the ledger first). */
     private fun directSpend(cost: Int): Boolean =
@@ -4758,20 +4801,41 @@ class RtmpBroadcastService : Service() {
      * [DirectQuota.STATS_CAP], own ledger slot): polling can never
      * consume the control-plane budget the LIVE transitions need.
      */
-    private fun directStatsSpend(cost: Int): Boolean =
-        directSpendCapped(cost, DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER)
+    @Synchronized
+    private fun directStatsSpend(
+        cost: Int,
+        sessionUnits: java.util.concurrent.atomic.AtomicInteger,
+        workerToken: Long
+    ): Boolean {
+        // Recheck under the same monitor as read-reserve-persist. A teardown can
+        // invalidate the worker between its outer fence check and this callback.
+        if (directWorkerStop || stopping || !directStatsGate.accepts(workerToken)) return false
+        return directSpendCapped(
+            cost, DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER, sessionUnits
+        )
+    }
 
     @Synchronized
-    private fun directSpendCapped(cost: Int, cap: Int, key: String): Boolean {
+    private fun snapshotDirectSessionUnits(): Int = directSessionUnits.get()
+
+    @Synchronized
+    private fun directSpendCapped(
+        cost: Int,
+        cap: Int,
+        key: String,
+        sessionUnits: java.util.concurrent.atomic.AtomicInteger? = null
+    ): Boolean {
         return try {
-            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
-            val spent = DirectQuota.spend(
-                prefs.getString(key, null),
-                System.currentTimeMillis(), cost, cap
-            ) ?: return false
-            prefs.edit().putString(key, spent.second).apply()
-            directSessionUnits.addAndGet(cost)
-            true
+            val accepted = DirectQuota.withReservationLock {
+                val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+                val spent = DirectQuota.spend(
+                    prefs.getString(key, null),
+                    System.currentTimeMillis(), cost, cap
+                ) ?: return@withReservationLock false
+                prefs.edit().putString(key, spent.second).commit()
+            }
+            if (accepted) (sessionUnits ?: directSessionUnits).addAndGet(cost)
+            accepted
         } catch (_: Exception) {
             false
         }
@@ -4910,14 +4974,14 @@ class RtmpBroadcastService : Service() {
         // only when this app is initiating stop. Never block local teardown.
         val completedBroadcast = directBroadcastId
         val externallyCompleted = skipDirectComplete && !completedBroadcast.isNullOrBlank()
-        val sessionUnits = directSessionUnits.get()
+        stopDirectWorker()
+        val sessionUnits = snapshotDirectSessionUnits()
         if (sessionUnits > 0) {
             recordDiagnostic(
                 DiagnosticEventId.DIRECT_STATS,
                 "Direct session reserved $sessionUnits local estimate units (transitions, stats, lifecycle)"
             )
         }
-        stopDirectWorker()
         stopDirectLiveVerification()
         if (!completedBroadcast.isNullOrBlank()) {
             if (externallyCompleted) {

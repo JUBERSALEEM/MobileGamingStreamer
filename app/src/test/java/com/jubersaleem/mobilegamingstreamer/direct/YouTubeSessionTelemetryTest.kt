@@ -211,10 +211,24 @@ class YouTubeSessionTelemetryTest {
     }
 
     @Test
+    fun localRefusalsAreObservableButNotCountedAsAttemptsOrUnits() {
+        val ledger = YouTubeSessionTelemetry.SessionLedger()
+        ledger.localRefusal("videos.list")
+        val stats = ledger.stat("videos.list")!!
+        assertEquals(0, stats.requests)
+        assertEquals(0, stats.units)
+        assertEquals(1, stats.localRefusals)
+        assertEquals(1, ledger.totalLocalRefusals())
+        assertEquals(0, ledger.totalRequests())
+        assertEquals(0, ledger.totalUnits())
+    }
+
+    @Test
     fun anEmptyLedgerHonestyReportsZero() {
         val ledger = YouTubeSessionTelemetry.SessionLedger()
         assertEquals(0, ledger.totalUnits())
         assertEquals(0, ledger.totalRequests())
+        assertEquals(0, ledger.totalLocalRefusals())
         assertEquals("YouTube API estimate: ~0 units this session", ledger.toDisplay())
         assertNull(ledger.stat("videos.list"))
     }

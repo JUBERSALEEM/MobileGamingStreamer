@@ -1,6 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
@@ -9,6 +11,49 @@ import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Tasks
 import com.jubersaleem.mobilegamingstreamer.StreamKeyVault
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Android default-network change source. It reports only identity changes of the active
+ * network, so the old-network onLost callback following a handoff cannot cause a second
+ * reconnect. The provider owns the listener lifetime and reconnects its chat RPC only.
+ */
+private class AndroidChatNetworkChangeSource(context: Context) : ChatNetworkChangeSource {
+    private val connectivity = context.applicationContext
+        .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    override fun register(listener: () -> Unit): AutoCloseable {
+        val manager = connectivity ?: return AutoCloseable {}
+        val lastHandle = AtomicLong(networkHandle(manager.activeNetwork))
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun activeNetworkChanged() {
+                val current = networkHandle(manager.activeNetwork)
+                if (lastHandle.getAndSet(current) != current) {
+                    try { listener() } catch (_: Exception) { }
+                }
+            }
+            override fun onAvailable(network: Network) = activeNetworkChanged()
+            override fun onLost(network: Network) = activeNetworkChanged()
+            override fun onUnavailable() = activeNetworkChanged()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: android.net.NetworkCapabilities) =
+                activeNetworkChanged()
+        }
+        return try {
+            manager.registerDefaultNetworkCallback(callback)
+            AutoCloseable {
+                try { manager.unregisterNetworkCallback(callback) } catch (_: Exception) { }
+            }
+        } catch (_: Exception) {
+            AutoCloseable { }
+        }
+    }
+
+    private fun networkHandle(network: Network?): Long = try {
+        network?.networkHandle ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+}
 
 /**
  * L4b Android wiring: SharedPreferences prefs/quota, vault-backed
@@ -45,7 +90,7 @@ class PrefsChatManagerPrefs(context: Context) : ChatManagerPrefs {
     }
 }
 
-/** Quota ledger persisted per UTC-day (survives process death). */
+/** Quota estimate ledger persisted per Pacific calendar day (survives process death). */
 class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -57,8 +102,23 @@ class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
         prefs.edit().putString(KEY_LEDGER, ledger.encode()).apply()
     }
 
+    override fun reserve(wallMs: Long, cost: Int, dayCap: Int): ChatQuotaLedger? =
+        synchronized(RESERVATION_LOCK) {
+            val raw = prefs.getString(KEY_LEDGER, null)
+            val decoded = ChatQuotaLedger.decode(raw)
+            // A corrupt stored value must not silently grant a fresh daily allowance.
+            if (raw != null && decoded == null) return@synchronized null
+            val next = (decoded ?: ChatQuotaLedger()).trySpend(wallMs, cost, dayCap)
+                ?: return@synchronized null
+            // Synchronous persistence is part of the pre-request reservation. A failed
+            // write refuses the API call rather than allowing an unrecorded attempt.
+            if (!prefs.edit().putString(KEY_LEDGER, next.encode()).commit()) return@synchronized null
+            next
+        }
+
     companion object {
         const val PREFS = "mgs_chat_prefs"
+        private val RESERVATION_LOCK = Any()
 
         /** Read by the service's daily device-estimate (coordinated ledgers). */
         const val KEY_LEDGER = "youtube_quota_ledger_v1"
@@ -368,14 +428,18 @@ object ChatManagerHolder {
             val app = context.applicationContext
             val chatPrefs = prefs(app)
             val tokens = VaultChatTokenStore(app)
-            val transport = UrlConnectionTransport()
+            // Keep the transports provider-scoped: cancelling a stale YouTube REST
+            // fallback must never tear down an unrelated Twitch connection.
+            val youtubeTransport = UrlConnectionTransport()
+            val twitchTransport = UrlConnectionTransport()
             val created = ChatSessionManager(
                 mapOf(
                     ChatProviderId.YOUTUBE to YouTubeChatProvider(
-                        transport = transport,
+                        transport = youtubeTransport,
                         tokens = directTokens(app),
                         quotaStore = PrefsChatQuotaStore(app),
                         stream = GrpcYouTubeChatStream(),
+                        networkChanges = AndroidChatNetworkChangeSource(app),
                         chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
                             try {
                                 app.getSharedPreferences("mgs_preferences", Context.MODE_PRIVATE)
@@ -386,7 +450,7 @@ object ChatManagerHolder {
                         )
                     ),
                     ChatProviderId.TWITCH to TwitchChatProvider(
-                        transport = transport,
+                        transport = twitchTransport,
                         sockets = TlsTwitchSocketFactory(),
                         tokenStore = tokens,
                         clientId = { chatPrefs.clientId(ChatProviderId.TWITCH) }

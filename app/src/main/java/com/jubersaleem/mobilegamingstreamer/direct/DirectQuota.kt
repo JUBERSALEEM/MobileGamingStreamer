@@ -31,6 +31,11 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
  * comes from [ChatQuotaLedger.dayKey]).
  */
 object DirectQuota {
+    private val reservationLock = Any()
+
+    /** Shared process lock around read-reserve-persist across Activity and Service callers. */
+    fun <T> withReservationLock(block: () -> T): T = synchronized(reservationLock, block)
+
     const val PREFS = "mgs_direct_prefs"
     const val KEY_LEDGER = "youtube_direct_ledger_v1"
     const val KEY_STATS_LEDGER = "youtube_direct_stats_ledger_v1"
@@ -52,7 +57,11 @@ object DirectQuota {
         cost: Int,
         cap: Int
     ): Pair<ChatQuotaLedger, String>? {
-        val ledger = ChatQuotaLedger.decode(stored) ?: ChatQuotaLedger()
+        val decoded = ChatQuotaLedger.decode(stored)
+        // Never turn a corrupt stored ledger into a fresh daily allowance.
+        // Fail closed; the user can still stream with an independent destination.
+        if (stored != null && decoded == null) return null
+        val ledger = decoded ?: ChatQuotaLedger()
         val next = ledger.trySpend(wallMs, cost, cap) ?: return null
         return next to next.encode()
     }

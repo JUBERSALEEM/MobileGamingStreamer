@@ -3123,13 +3123,16 @@ class MainActivity : ComponentActivity() {
     /** Direct guardrail spend (activity side; the service shares the slot). */
     private fun directSpend(cost: Int): Boolean {
         return try {
-            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
-            val spent = DirectQuota.spend(
-                prefs.getString(DirectQuota.KEY_LEDGER, null),
-                System.currentTimeMillis(), cost, DirectQuota.CONTROL_CAP
-            ) ?: return false
-            prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
-            true
+            DirectQuota.withReservationLock {
+                val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+                val spent = DirectQuota.spend(
+                    prefs.getString(DirectQuota.KEY_LEDGER, null),
+                    System.currentTimeMillis(), cost, DirectQuota.CONTROL_CAP
+                ) ?: return@withReservationLock false
+                // Persist the accepted reservation before any API call. If disk write fails,
+                // refuse the request instead of spending outside the device estimate.
+                prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).commit()
+            }
         } catch (_: Exception) {
             false
         }

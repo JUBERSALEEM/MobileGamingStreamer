@@ -6,8 +6,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -196,6 +198,63 @@ class UrlConnectionTransportContractTest {
         // Not loopback, not TLS: refused locally (no socket, no DNS).
         assertNull(transport.get("http://203.0.113.7/steal"))
         assertNull(transport.postJson("http://203.0.113.7/steal", emptyMap(), "{}"))
+    }
+
+    @Test
+    fun staleFenceDoesNotOpenASocketAndCancellationDisconnectsAnActiveRequest() {
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val transport = UrlConnectionTransport(
+            connectTimeoutMs = 1_000,
+            readTimeoutMs = 10_000,
+            allowLoopbackForTests = true
+        )
+        try {
+            server.soTimeout = 200
+            var preflightAttemptSignalled = false
+            assertNull(transport.getWhileCurrent(
+                "http://127.0.0.1:${server.localPort}/fenced", emptyMap(), { false }
+            ) { preflightAttemptSignalled = true })
+            assertFalse("a pre-I/O fence rejection is not an attempt", preflightAttemptSignalled)
+            try {
+                server.accept().use { fail("stale session opened a socket") }
+            } catch (_: java.net.SocketTimeoutException) {
+                // Correct: the transport rejected the stale fence before opening.
+            }
+
+            val accepted = java.util.concurrent.CountDownLatch(1)
+            val releaseServer = java.util.concurrent.CountDownLatch(1)
+            val serverThread = Thread {
+                try {
+                    server.soTimeout = 5_000
+                    server.accept().use { socket ->
+                        readRequest(socket.getInputStream())
+                        accepted.countDown()
+                        releaseServer.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+            val active = java.util.concurrent.atomic.AtomicBoolean(true)
+            val result = java.util.concurrent.atomic.AtomicReference<HttpTransport.Result?>()
+            val attemptSignals = java.util.concurrent.atomic.AtomicInteger()
+            val clientThread = Thread {
+                result.set(transport.getWhileCurrent(
+                    "http://127.0.0.1:${server.localPort}/active", emptyMap(), { active.get() }
+                ) { attemptSignals.incrementAndGet() })
+            }.apply { isDaemon = true; start() }
+            assertTrue("request did not reach the local server", accepted.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("one app attempt starts before socket I/O", 1, attemptSignals.get())
+            active.set(false)
+            transport.cancelActiveRequests()
+            clientThread.join(3_000L)
+            assertFalse("disconnect must unblock the HTTP call", clientThread.isAlive)
+            assertNull("canceled transport must not return a response", result.get())
+            releaseServer.countDown()
+            serverThread.join(3_000L)
+        } finally {
+            transport.cancelActiveRequests()
+            try { server.close() } catch (_: Exception) { }
+        }
     }
 
     @Test

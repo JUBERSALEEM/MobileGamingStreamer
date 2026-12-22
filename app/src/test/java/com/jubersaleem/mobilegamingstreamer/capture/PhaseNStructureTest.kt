@@ -207,8 +207,23 @@ class PhaseNStructureTest {
         // Quota guardrail gates every control-plane call.
         assertTrue(service.contains("directSpend(YouTubeDirectApi.COST_TRANSITION)"))
         // Stats spend through the stats-partition guard (captured in
-        // the reservation lambda), never the control path.
-        assertTrue(stats.contains("reserved = directStatsSpend(cost)"))
+        // the reservation lambda), never the control path. A request keeps
+        // its session ledger and unit counter across later session replacement.
+        assertTrue(stats.contains("val ownsCurrentSession = directStatsGate.accepts(workerToken)"))
+        assertTrue(stats.contains("val sessionLedger = ytLedger"))
+        assertTrue(stats.contains("val sessionUnits = directSessionUnits"))
+        assertTrue(stats.contains("directStatsSpend(cost, sessionUnits, workerToken)"))
+        assertTrue(stats.contains("localReservationRefused"))
+        assertTrue(stats.contains("local stats reservation refused"))
+        assertFalse("worker teardown is not a quota refusal", stats.contains("local stats quota refusal"))
+        assertTrue(service.contains("snapshotDirectSessionUnits()"))
+        assertTrue(service.contains("directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)"))
+        val sessionInit = service.substringAfter("recentEncoderFps.begin(sessionToken)")
+            .substringBefore("ChatManagerHolder.resetChatCountsIfPresent()")
+        val stopOldStatsWorker = sessionInit.indexOf("stopDirectWorker()")
+        val replaceStatsUnits = sessionInit.indexOf("directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)")
+        assertTrue("invalidate the previous stats worker before installing a new session counter",
+            stopOldStatsWorker >= 0 && replaceStatsUnits > stopOldStatsWorker)
         assertFalse(stats.contains("::directSpend"))
     }
 

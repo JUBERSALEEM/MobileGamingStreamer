@@ -172,6 +172,19 @@ class RuntimePerformanceEvidenceTest {
         assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, unknown.overallSeverity)
     }
 
+    @Test fun impossibleMemoryPairIsRejectedAndEqualityRemainsValid() {
+        val impossible = evidence().snapshot(100_000L, input(avail = 5_000L, total = 4_000L))
+        assertNull(impossible.device.availMemoryBytes)
+        assertNull(impossible.device.totalMemoryBytes)
+        assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, impossible.device.memorySeverity)
+        assertTrue(impossible.reasons.any { it.contains("available exceeds total") })
+
+        val equal = evidence().snapshot(100_000L, input(avail = 4_000L, total = 4_000L))
+        assertEquals(4_000L, equal.device.availMemoryBytes)
+        assertEquals(4_000L, equal.device.totalMemoryBytes)
+        assertEquals(RuntimePerformanceEvidence.Severity.OK, equal.device.memorySeverity)
+    }
+
     @Test fun networkPressureComposesAndStaleNetworkDegrades() {
         val pressured = evidence().snapshot(100_000L, input(networkPressure = true))
         assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, pressured.network.severity)

@@ -21,18 +21,31 @@ in-house example).
   afterwards, including hourly renewal mid-stream).
 - Scopes: `youtube.readonly` (resolve broadcast + read chat),
   `youtube` (send chat). No other Google permissions are requested.
-- API: official YouTube Data API v3 (`liveBroadcasts.list` resolve,
-  `liveChatMessages.list` poll honoring `pollingIntervalMillis` over a
-  5s floor, `liveChatMessages.insert` send). Quota: 1 / 5 / 20 units;
-  every spend goes through a persisted day-capped ledger (default cap
-  10,000 units/day); `quotaExceeded` is terminal-for-the-day.
+- API: official YouTube Data API v3. Chat receive uses the TLS/gRPC
+  `liveChatMessages.streamList` method by default (5 published units per
+  call); YouTube documents short-lived server closes and resume via the
+  latest `nextPageToken`. A clean close is treated as normal and selects
+  REST `liveChatMessages.list` fallback, paced at a **180-second local
+  minimum** (longer server `pollingIntervalMillis` and retry delays win).
+  Bounded gRPC recovery probes keep fallback active until a data-bearing
+  connection has remained stable for 30 seconds from its first page.
+  Published costs are 1 unit per `channels.list`/`liveBroadcasts.list`,
+  5 per `liveChatMessages.list`/`streamList`, and 20 per `insert`.
+  Costs are local estimates, not Google project-usage receipts; the
+  persisted chat partition is capped at 8,400 estimated units/day,
+  with separate Direct control/stats partitions and planning headroom. A real `quotaExceeded`
+  response is authoritative and terminal-for-the-day. See
+  [six-hour estimate and source reconciliation](SIX_HOUR_API_USAGE.md),
+  [official quota calculator](https://developers.google.com/youtube/data/determine_quota_cost),
+  and the official [streamList reference](https://developers.google.com/youtube/data/reference/rest/v3/liveChatMessages/streamList).
 - Storage: nothing token-shaped is persisted. The grant lives in the
   user's Google account; access tokens live in Play services' cache
   plus provider memory. Disconnect drops the in-memory token, clears
   the Play services cache entry, and stops the provider.
-- Identity: one `channels.list(mine=true)` call (1 quota unit) fetches
-  the own-channel title after a grant; it lives in provider memory plus
-  a memory-only bus note and is shown on the Stream destination card
+- Identity: a best-effort `channels.list(mine=true)` call (1 published
+  unit per call) fetches the own-channel title after a grant; a failed
+  lookup is retried no more often than every 10 minutes. The title lives
+  in provider memory plus a memory-only bus note and is shown on the Stream destination card
   only while the grant is genuinely authorized (the note can linger
   past an unlink, so auth state — not the note — gates display).
 - OAuth repair (2026-11-23): chat resolve used to fail with

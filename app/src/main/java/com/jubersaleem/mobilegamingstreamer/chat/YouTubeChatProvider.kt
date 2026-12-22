@@ -2,11 +2,12 @@ package com.jubersaleem.mobilegamingstreamer.chat
 
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * L2 YouTube live-chat provider (official Data API v3, Play-services
- * authorization, quota-ledgered polling). One daemon worker owns the
+ * authorization, quota-ledgered receive). One daemon worker owns the
  * wire; callers ([start]/[stop]/[queueSend]/[retrySend]) are
  * non-blocking and never throw. All HTTP goes through the injected
  * [transport] (fakes in tests); access tokens come from [tokens]
@@ -17,12 +18,15 @@ import java.util.concurrent.atomic.AtomicLong
  * Lifecycle: [beginLink] arms a link attempt (the UI opens
  * [YouTubeAuthActivity]: account picker + consent, first grant
  * only) → [onInteractiveGrant] authorizes → [start] resolves the
- * active broadcast's liveChatId and polls (honoring
- * pollingIntervalMillis over a 5s floor). Hourly renewal is a
- * silent re-authorize (no UI, no stream interruption). Quota errors
- * are terminal-for-the-day (ERROR + halt); transport blips and a
- * missing broadcast reconnect with [ChatBackoff]; an ended stream
- * (offlineAt) halts as ERROR. [stop] fails the outbox as stopped
+ * active broadcast's liveChatId and receives through gRPC StreamList
+ * by default. Transient failures retry boundedly, and a documented normal
+ * short-lived server close moves to quota-paced REST fallback; REST-only and
+ * fallback polling honor the server interval and impose a 180-second local
+ * minimum. Hourly
+ * renewal is silent (no UI) and reopens transport when its token changes.
+ * Quota errors are terminal-for-the-day (ERROR + halt); missing
+ * broadcasts use a bounded recovery cadence; an ended stream (offlineAt)
+ * halts as ERROR. [stop] fails the outbox as stopped
  * and reports DISCONNECTED. A halted worker is resurrectable: a
  * fresh grant restarts the loop ([ensureWorker]).
  *
@@ -49,14 +53,15 @@ class YouTubeChatProvider(
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
     private val linkTimeoutMs: Long = LINK_TIMEOUT_MS,
     /**
-     * User-selected chat freshness (message-poll cadence floor): 20 s
-     * default, 30/60 s selectable; the legacy 5 s server floor applies
-     * only when explicitly selected. The effective wait is
-     * max(server pollingIntervalMillis, this) — see [YouTubeChatApi
-     * .effectivePollDelayMs].
+     * User-selected freshness for REST message polling: 20 s default,
+     * with 5/30/60 s options. REST-only and fallback waits also have the
+     * coordinator's 180 s quota floor, so these preferences cannot make
+     * REST poll faster than once every three minutes. gRPC StreamList is
+     * not paced by this preference; see [YouTubeChatApi.effectivePollDelayMs].
      */
     private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS,
-    private val stream: YouTubeChatStream? = null
+    private val stream: YouTubeChatStream? = null,
+    private val networkChanges: ChatNetworkChangeSource = ChatNetworkChangeSource.NONE
 ) : LinkableChatProvider, SessionAwareChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
@@ -70,6 +75,8 @@ class YouTubeChatProvider(
 
     @Volatile
     private var worker: Thread? = null
+    private val workerGeneration = AtomicLong(0L)
+    @Volatile private var workerRunGeneration: Long = -1L
 
     @Volatile
     private var hostRef: ChatSessionHost? = null
@@ -120,6 +127,7 @@ class YouTubeChatProvider(
      * harmless there).
      */
     private val linkLock = Any()
+    private val bindingLock = Any()
     // A response started before unlink/account change must never reinstall a grant.
     private var authGeneration = 0L
     private var disconnectGeneration = 0L
@@ -129,9 +137,40 @@ class YouTubeChatProvider(
 
     private val sendSeq = AtomicLong(0L)
     private val outbox = ConcurrentHashMap<String, ChatSend>()
+    private val requestLedger = YouTubeApiRequestLedger()
+    private val sessionQuotaGuard = ChatSessionQuotaGuard()
+    private val messageDeduplicator = ChatMessageDeduplicator()
+    private val transportCoordinator = YouTubeChatTransportCoordinator(grpcAvailable = stream != null)
+    private val networkRegistrationLock = Any()
+    @Volatile private var networkRegistration: AutoCloseable? = null
+    private val networkGeneration = AtomicLong(0L)
+    private val grpcRequestPending = AtomicBoolean(false)
 
     @Volatile
     private var ledger: ChatQuotaLedger = ChatQuotaLedger()
+
+    private data class ReceiveFence(
+        val bindingVersion: Long,
+        val authGeneration: Long,
+        val networkGeneration: Long,
+        val workerGeneration: Long
+    )
+
+    private sealed interface ReceiveStep {
+        data object Continue : ReceiveStep
+        data object Halt : ReceiveStep
+        data class Page(
+            val outcome: YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>,
+            val transport: YouTubeChatTransportCoordinator.ReceiveTransport,
+            val grpcFailureAction: YouTubeChatTransportCoordinator.FailureAction? = null
+        ) : ReceiveStep
+    }
+
+    /** Test/diagnostic snapshots contain counters only, never account or message data. */
+    internal fun transportSnapshot(elapsedMs: Long): YouTubeChatTransportCoordinator.Snapshot =
+        transportCoordinator.snapshot(elapsedMs)
+
+    internal fun apiRequestSnapshot(): YouTubeApiRequestLedger.Snapshot = requestLedger.snapshot()
 
     /**
      * Batch 2d session window (null = no session info = resolve
@@ -143,14 +182,7 @@ class YouTubeChatProvider(
     @Volatile
     private var sessionMode: ChatSessionMode? = null
 
-    /**
-     * Exact Direct broadcast the session is bound to. When it
-     * changes the worker drops any cached liveChatId so it cannot
-     * report chat from a different broadcast.
-     */
-    @Volatile
-    private var boundDirectBroadcastId: String? = null
-
+    /** Monotonic fence for every session-mode change, including non-Direct YouTube legs. */
     @Volatile
     private var chatBindingVersion: Long = 0L
 
@@ -168,18 +200,199 @@ class YouTubeChatProvider(
     private var parkPosted = false
 
     /**
-     * Bind the live session window. The worker picks it up on its
-     * next resolve tick — no interrupt (interrupting a backoff or
-     * poll sleep would kill the worker, and bind has no revive
-     * path; the 60s backoff cap bounds the lag).
+     * Bind the live session window. A changed binding invalidates the
+     * current response fence and wakes the worker to resolve the new
+     * session immediately; the interrupt is a wake/recheck signal, not
+     * a request to stop the worker.
      */
     override fun bindSessionMode(mode: ChatSessionMode?) {
-        sessionMode = mode
-        val nextBound = mode?.directBroadcastId?.ifBlank { null }
-        if (nextBound != boundDirectBroadcastId) {
-            boundDirectBroadcastId = nextBound
-            chatBindingVersion += 1L
+        var changed = false
+        synchronized(bindingLock) {
+            if (sessionMode != mode) {
+                sessionMode = mode
+                sessionQuotaGuard.bind(mode?.startedWallMs)
+                chatBindingVersion += 1L
+                changed = true
+            }
         }
+        if (changed) {
+            cancelReceiveStream(markUnknown = true)
+            transportCoordinator.resetForNewBinding()
+            messageDeduplicator.clear()
+            try { worker?.interrupt() } catch (_: Exception) { }
+            hostRef?.let { postTransportTelemetry(it, safeElapsedNow(it)) }
+        }
+    }
+
+    private fun currentFence(bindingVersion: Long, runGeneration: Long): ReceiveFence = ReceiveFence(
+        bindingVersion = bindingVersion,
+        authGeneration = synchronized(linkLock) { authGeneration },
+        networkGeneration = networkGeneration.get(),
+        workerGeneration = runGeneration
+    )
+
+    private fun isCurrent(fence: ReceiveFence): Boolean =
+        running && Thread.currentThread() === worker &&
+            workerGeneration.get() == fence.workerGeneration &&
+            chatBindingVersion == fence.bindingVersion &&
+            synchronized(linkLock) { authGeneration == fence.authGeneration } &&
+            networkGeneration.get() == fence.networkGeneration
+
+    private fun safeElapsedNow(host: ChatSessionHost): Long = try {
+        host.elapsedMs()
+    } catch (_: Exception) {
+        0L
+    }
+
+    private fun postTransportTelemetry(host: ChatSessionHost, nowMs: Long) {
+        try {
+            val snapshot = transportCoordinator.snapshot(nowMs)
+            val mode = when (snapshot.mode) {
+                YouTubeChatTransportCoordinator.ReceiveTransport.GRPC -> "gRPC streamList"
+                YouTubeChatTransportCoordinator.ReceiveTransport.REST -> "REST list fallback"
+                YouTubeChatTransportCoordinator.ReceiveTransport.WAIT -> "waiting"
+            }
+            host.postNote(id, "chat_transport", mode)
+            host.postNote(
+                id,
+                "chat_transport_metrics",
+                "grpcOpens=${snapshot.grpcOpenAttempts},grpcPages=${snapshot.grpcPages}," +
+                    "grpcFailures=${snapshot.grpcFailures},restRequests=${snapshot.restRequests}," +
+                    "restResponses=${snapshot.restResponses},restFailures=${snapshot.restFailures}," +
+                    "restPages=${snapshot.restPaginationResponses}," +
+                    "fallbacks=${snapshot.fallbackTransitions},fallbackMs=${snapshot.fallbackDurationMs}," +
+                    "restPaused=${snapshot.restPausedForQuota},grpcUnsupported=${snapshot.grpcUnsupported}," +
+                    "grpcConsecutiveFailures=${snapshot.consecutiveGrpcFailures}," +
+                    "recoveryProbeFailures=${snapshot.recoveryProbeFailures}," +
+                    "networkChanges=${snapshot.networkChanges},authRetries=${snapshot.authRetries}," +
+                    "staleIgnored=${snapshot.staleResponsesIgnored},streamEnds=${snapshot.streamTerminations}"
+            )
+            postApiRequestTelemetry(host)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun postApiRequestTelemetry(host: ChatSessionHost) {
+        try {
+            val snapshot = requestLedger.snapshot()
+            val budget = sessionQuotaGuard.snapshot()
+            host.postNote(
+                id,
+                "api_request_ledger",
+                "reservations=${snapshot.reservations},estimatedUnits=${snapshot.estimatedUnits}," +
+                    "abandoned=${snapshot.abandonedReservations},attempts=${snapshot.transportAttempts}," +
+                    "responses=${snapshot.observedResponses}," +
+                    "ambiguous=${snapshot.ambiguousAttempts},pendingReservations=${snapshot.pendingReservations}," +
+                    "pendingAttempts=${snapshot.pendingAttempts},localRefusals=${snapshot.localRefusals}," +
+                    "externallyConfirmed=${snapshot.externallyConfirmedRequests}," +
+                    "sessionActive=${budget.active},sessionUnits=${budget.estimatedReservedUnits}," +
+                    "sessionTarget=${budget.plannedTargetUnits},sessionHardLimit=${budget.hardLimitUnits}," +
+                    "sessionSafetyHeadroom=${budget.safetyHeadroomUnits}," +
+                    "sessionRecoveryUnits=${budget.recoveryOrUserActionUnits}," +
+                    "sessionTargetRefusals=${budget.targetRefusals}," +
+                    "sessionHardRefusals=${budget.hardLimitRefusals}," +
+                    "dailyRefusals=${budget.dailyGuardRefusals}"
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun reserveApi(
+        method: String,
+        cost: Int,
+        priority: ChatSessionQuotaGuard.Priority = ChatSessionQuotaGuard.Priority.ROUTINE
+    ): ChatSessionQuotaGuard.Result {
+        val result = sessionQuotaGuard.reserve(sessionMode?.startedWallMs, cost, priority) {
+            spendQuota(cost) != null
+        }
+        if (result == ChatSessionQuotaGuard.Result.ACCEPTED) {
+            requestLedger.reservationAccepted(method, cost)
+        } else {
+            requestLedger.localRefusal(method)
+            hostRef?.let { host ->
+                try { host.postNote(id, "chat_quota_refusal", "$method:${quotaRefusalReason(result)}") } catch (_: Exception) { }
+            }
+        }
+        hostRef?.let(::postApiRequestTelemetry)
+        return result
+    }
+
+    private fun quotaRefusalReason(result: ChatSessionQuotaGuard.Result): String = when (result) {
+        ChatSessionQuotaGuard.Result.ACCEPTED -> "accepted"
+        ChatSessionQuotaGuard.Result.DAILY_GUARD_REFUSAL ->
+            "daily local estimate guardrail refused before transport"
+        ChatSessionQuotaGuard.Result.SESSION_TARGET_REFUSAL ->
+            "session planning target ${sessionQuotaGuard.plannedTargetUnits} estimated units reached"
+        ChatSessionQuotaGuard.Result.SESSION_HARD_LIMIT_REFUSAL ->
+            "session safety limit ${sessionQuotaGuard.hardLimitUnits} estimated units reached"
+    }
+
+    private fun requestStarted(method: String) {
+        requestLedger.requestStarted(method)
+        hostRef?.let(::postApiRequestTelemetry)
+    }
+
+    private fun abandonReservation(method: String) {
+        try { requestLedger.reservationAbandoned(method) } catch (_: IllegalStateException) { return }
+        hostRef?.let(::postApiRequestTelemetry)
+    }
+
+    private fun observeOutcome(method: String, outcome: YouTubeChatApi.ApiOutcome<*>) {
+        when (outcome) {
+            is YouTubeChatApi.ApiOutcome.Ok -> requestLedger.responseObserved(method, success = true)
+            is YouTubeChatApi.ApiOutcome.Error -> requestLedger.responseObserved(method, success = false)
+            YouTubeChatApi.ApiOutcome.TransportFailed -> requestLedger.attemptOutcomeUnknown(method)
+        }
+        hostRef?.let(::postApiRequestTelemetry)
+    }
+
+    private fun completeGrpcOutcome(outcome: YouTubeChatApi.ApiOutcome<*>?) {
+        if (!grpcRequestPending.compareAndSet(true, false)) return
+        if (outcome == null || outcome is YouTubeChatApi.ApiOutcome.TransportFailed) {
+            requestLedger.attemptOutcomeUnknown("liveChatMessages.streamList")
+        } else {
+            requestLedger.responseObserved(
+                "liveChatMessages.streamList",
+                success = outcome is YouTubeChatApi.ApiOutcome.Ok
+            )
+        }
+        hostRef?.let(::postApiRequestTelemetry)
+    }
+
+    private fun cancelReceiveStream(markUnknown: Boolean, invalidateCoordinator: Boolean = false) {
+        if (markUnknown) completeGrpcOutcome(null)
+        if (invalidateCoordinator) transportCoordinator.transportInvalidated(
+            hostRef?.let(::safeElapsedNow) ?: System.nanoTime() / 1_000_000L
+        )
+        try { stream?.close() } catch (_: Exception) { }
+        try { transport.cancelActiveRequests() } catch (_: Exception) { }
+    }
+
+    private fun ensureNetworkListener() {
+        synchronized(networkRegistrationLock) {
+            if (networkRegistration != null) return
+            networkRegistration = try {
+                networkChanges.register {
+                    if (!running) return@register
+                    networkGeneration.incrementAndGet()
+                    val host = hostRef
+                    val now = host?.let(::safeElapsedNow) ?: System.nanoTime() / 1_000_000L
+                    transportCoordinator.networkChanged(now)
+                    cancelReceiveStream(markUnknown = true)
+                    try { worker?.interrupt() } catch (_: Exception) { }
+                    if (host != null) postTransportTelemetry(host, now)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun closeNetworkListener() {
+        val registration = synchronized(networkRegistrationLock) {
+            networkRegistration.also { networkRegistration = null }
+        }
+        try { registration?.close() } catch (_: Exception) { }
     }
 
     override fun start(host: ChatSessionHost) {
@@ -188,12 +401,14 @@ class YouTubeChatProvider(
             if (running) {
                 // Resurrect a halted worker (quota/auth/ended
                 // halts stop the loop but keep running=true).
+                ensureNetworkListener()
                 ensureWorker()
                 return
             }
             // No token resume: the grant lives in the user's Google
             // account, and the worker silently re-authorizes.
             running = true
+            ensureNetworkListener()
             host.postState(id, ChatConnectionState.CONNECTING)
             ensureWorker()
         } catch (_: Exception) {
@@ -212,47 +427,46 @@ class YouTubeChatProvider(
      * with no worker, so every surface's periodic startAll() heals
      * it as soon as the cause is fixed.
      */
+    @Synchronized
     private fun ensureWorker() {
         try {
             val host = hostRef ?: return
-            // Covers both a resurrectable halt and a self-halting
-            // loop (permanent API error): only a LIVE thread counts
-            // as a worker, so a halted run can never wedge the
-            // revive path on a stale reference.
-            // Exactly ONE worker. This used to spawn a fresh thread on
-            // every call, so start() + beginLink() + a grant left
-            // several loops running at once: duplicate chat polls,
-            // duplicate messages, and state posts arriving out of
-            // order — and the interrupt() that should wake the loop
-            // ("wake and recheck") landed on whichever thread was
-            // newest while the older ones kept sleeping out their
-            // park. An ALIVE worker is nudged by the caller's
-            // interrupt() instead of being duplicated.
             val current = worker
-            if (current?.isAlive == true && running) {
-                // New park episode: let the loop re-post if it parks.
-                parkPosted = false
-                return
-            }
+            val activeRun = workerGeneration.get()
             if (current?.isAlive == true) {
-                // stop() cleared `running` but its thread has not
-                // finished unwinding yet. Let it exit instead of
-                // running two loops, then start the replacement.
-                try {
-                    current.join(1_000L)
-                } catch (_: InterruptedException) {
+                if (running && workerRunGeneration == activeRun) {
+                    parkPosted = false
+                    return
+                }
+                // A prior run can still be unwinding from a blocking HTTP call. Do not
+                // start a second owner of the stream; its finally block starts the
+                // current generation after it exits.
+                try { current.join(1_000L) } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
                 if (current.isAlive) return
             }
             running = true
-            // A new worker run is a new park episode: the latch
-            // resets so a revive mid-session re-posts the park
-            // line (without this, surfaces would stick on the
-            // CONNECTING that start() posted).
+            // Every worker owns a distinct generation. Responses from a stopped or
+            // replaced worker are discarded before they can publish or mutate tokens.
+            val generation = workerGeneration.incrementAndGet()
             parkPosted = false
-            val thread = Thread({ try { runLoop(host) } finally { stream?.close() } }, "mgs-yt-chat")
+            val thread = Thread({
+                try {
+                    runLoop(host, generation)
+                } finally {
+                    if (workerGeneration.get() == generation) cancelReceiveStream(
+                        markUnknown = true, invalidateCoordinator = true
+                    )
+                    if (worker === Thread.currentThread()) {
+                        worker = null
+                        workerRunGeneration = -1L
+                    }
+                    if (running && workerGeneration.get() != generation) ensureWorker()
+                }
+            }, "mgs-yt-chat")
             thread.isDaemon = true
+            workerRunGeneration = generation
             worker = thread
             thread.start()
             crashCrumb("chat worker started")
@@ -262,15 +476,23 @@ class YouTubeChatProvider(
 
     override fun stop() {
         running = false
+        workerGeneration.incrementAndGet()
+        networkGeneration.incrementAndGet()
+        closeNetworkListener()
+        cancelReceiveStream(markUnknown = true, invalidateCoordinator = true)
         try {
             worker?.interrupt()
         } catch (_: Exception) {
         }
+        val stoppedWorker = worker
         try {
-            worker?.join(2_000L)
+            stoppedWorker?.join(2_000L)
         } catch (_: Exception) {
         }
-        worker = null
+        if (stoppedWorker != null && !stoppedWorker.isAlive && worker === stoppedWorker) {
+            worker = null
+            workerRunGeneration = -1L
+        }
         val host = hostRef
         hostRef = null
         for (entry in outbox.values) {
@@ -383,6 +605,9 @@ class YouTubeChatProvider(
                     )
                 )
             }
+            // Revoke any in-flight work fenced to the previous account before
+            // the worker can issue a request with the newly installed grant.
+            cancelReceiveStream(markUnknown = true)
             ensureWorker()
             try {
                 worker?.interrupt()
@@ -460,6 +685,7 @@ class YouTubeChatProvider(
                 authState = ChatDeviceAuth.State.Idle
                 current
             }
+            cancelReceiveStream(markUnknown = true)
             try {
                 worker?.interrupt()
             } catch (_: Exception) {
@@ -491,50 +717,297 @@ class YouTubeChatProvider(
         }
     }
 
-    private fun runLoop(host: ChatSessionHost) {
+    private fun grpcFailureKind(error: YouTubeChatApi.ApiError): YouTubeChatTransportCoordinator.FailureKind = when {
+        error.reason == "stream_SERVER_CLOSED" -> YouTubeChatTransportCoordinator.FailureKind.SERVER_CLOSED
+        error.isAuth() -> YouTubeChatTransportCoordinator.FailureKind.AUTH
+        error.isQuota() -> YouTubeChatTransportCoordinator.FailureKind.QUOTA
+        error.code == 501 || error.reason == "stream_UNIMPLEMENTED" ->
+            YouTubeChatTransportCoordinator.FailureKind.UNSUPPORTED
+        error.isChatEnded() || error.isChatDisabled() || error.isChatNotFound() ||
+            error.isNotFound() || isTerminalClientError(error) ->
+            YouTubeChatTransportCoordinator.FailureKind.TERMINAL
+        else -> YouTubeChatTransportCoordinator.FailureKind.TRANSIENT
+    }
+
+    private fun onGrpcFailure(
+        host: ChatSessionHost,
+        nowMs: Long,
+        kind: YouTubeChatTransportCoordinator.FailureKind
+    ): YouTubeChatTransportCoordinator.FailureAction {
+        transportCoordinator.recordStreamTerminated()
+        val wasFallback = transportCoordinator.snapshot(nowMs).fallbackActive
+        val jitterWindow = if (wasFallback) {
+            YouTubeChatTransportCoordinator.MAX_JITTER_MS
+        } else {
+            ChatBackoff.BASE_DELAY_MS
+        }
+        val jitter = try { (Math.random() * (jitterWindow + 1L)).toLong() } catch (_: Exception) { 0L }
+        val action = transportCoordinator.grpcFailed(nowMs, kind, jitter)
+        cancelReceiveStream(markUnknown = false)
+        when (action) {
+            YouTubeChatTransportCoordinator.FailureAction.USE_REST -> {
+                try { host.postState(id, ChatConnectionState.RECONNECTING, "Using REST chat fallback.") } catch (_: Exception) { }
+                postTransportTelemetry(host, nowMs)
+            }
+            YouTubeChatTransportCoordinator.FailureAction.RETRY_GRPC -> {
+                try { host.postState(id, ChatConnectionState.RECONNECTING, "Chat stream interrupted; retrying.") } catch (_: Exception) { }
+                postTransportTelemetry(host, nowMs)
+            }
+            else -> Unit // shared API error handler owns auth/quota/terminal user state
+        }
+        return action
+    }
+
+    private fun receivePage(
+        host: ChatSessionHost,
+        tokens: ChatDeviceAuth.Tokens,
+        chatId: String,
+        pageToken: String?,
+        fence: ReceiveFence
+    ): ReceiveStep {
+        val nowMs = safeElapsedNow(host)
+        val plan = transportCoordinator.next(nowMs)
+        return when (plan.transport) {
+                YouTubeChatTransportCoordinator.ReceiveTransport.WAIT ->
+                    return if (sleepInterruptibly(plan.waitMs)) ReceiveStep.Continue else ReceiveStep.Halt
+                YouTubeChatTransportCoordinator.ReceiveTransport.GRPC -> {
+                    val activeStream = stream ?: return ReceiveStep.Halt
+                    if (!activeStream.open) {
+                        val method = "liveChatMessages.streamList"
+                        val reservation = reserveApi(
+                            method, YouTubeChatApi.COST_CHAT_LIST,
+                            ChatSessionQuotaGuard.Priority.RECOVERY_OR_USER_ACTION
+                        )
+                        if (reservation != ChatSessionQuotaGuard.Result.ACCEPTED) {
+                            haltQuota(host, quotaRefusalReason(reservation))
+                            return ReceiveStep.Halt
+                        }
+                        var attemptStarted = false
+                        var startFailed = false
+                        // Serialize the final fence check with session-mode replacement. If a
+                        // mode change wins this lock, no stale StreamList RPC is opened; if the
+                        // open wins, the replacement immediately closes that owned stream.
+                        synchronized(bindingLock) {
+                            if (isCurrent(fence)) {
+                                requestStarted(method)
+                                grpcRequestPending.set(true)
+                                attemptStarted = true
+                                try {
+                                    transportCoordinator.grpcOpenAttemptStarted(nowMs)
+                                    activeStream.start(tokens.accessToken, chatId, pageToken)
+                                    try { host.postNote(id, "chat_transport", "gRPC streamList") } catch (_: Exception) { }
+                                    try { host.postState(id, ChatConnectionState.CONNECTING) } catch (_: Exception) { }
+                                } catch (_: Exception) {
+                                    startFailed = true
+                                }
+                            }
+                        }
+                        if (!attemptStarted) {
+                            abandonReservation(method)
+                            return ReceiveStep.Continue
+                        }
+                        if (startFailed) {
+                            completeGrpcOutcome(null)
+                            val action = onGrpcFailure(
+                                host, safeElapsedNow(host), YouTubeChatTransportCoordinator.FailureKind.TRANSIENT
+                            )
+                            if (action == YouTubeChatTransportCoordinator.FailureAction.HALT_QUOTA ||
+                                action == YouTubeChatTransportCoordinator.FailureAction.HALT_TERMINAL
+                            ) return ReceiveStep.Halt
+                            return ReceiveStep.Continue
+                        }
+                        if (!isCurrent(fence)) {
+                            completeGrpcOutcome(null)
+                            transportCoordinator.recordStaleResponseIgnored()
+                            cancelReceiveStream(markUnknown = true)
+                            postTransportTelemetry(host, safeElapsedNow(host))
+                            return ReceiveStep.Continue
+                        }
+                    }
+
+                    val state = activeStream.connectionState
+                    if (state == YouTubeChatStream.ConnectionState.READY) {
+                        // Channel connectivity alone does not confirm that
+                        // StreamList was accepted; only grpcPageReceived ends
+                        // fallback or clears the open/retry deadline.
+                        transportCoordinator.grpcConnectionReady()
+                    }
+                    val outcome = try {
+                        activeStream.next(host.wallMs())
+                    } catch (interrupted: InterruptedException) {
+                        throw interrupted
+                    } catch (_: Exception) {
+                        YouTubeChatApi.ApiOutcome.TransportFailed
+                    }
+                    if (!isCurrent(fence)) {
+                        if (outcome != null) {
+                            completeGrpcOutcome(outcome)
+                            transportCoordinator.recordStaleResponseIgnored()
+                        }
+                        cancelReceiveStream(markUnknown = true)
+                        postTransportTelemetry(host, safeElapsedNow(host))
+                        return ReceiveStep.Continue
+                    }
+                    if (outcome == null) {
+                        val elapsed = safeElapsedNow(host)
+                        when (activeStream.connectionState) {
+                            YouTubeChatStream.ConnectionState.TRANSIENT_FAILURE,
+                            YouTubeChatStream.ConnectionState.SHUTDOWN,
+                            YouTubeChatStream.ConnectionState.CLOSED -> {
+                                completeGrpcOutcome(null)
+                                onGrpcFailure(host, elapsed, YouTubeChatTransportCoordinator.FailureKind.TRANSIENT)
+                            }
+                            else -> if (transportCoordinator.grpcConnectionTimedOut(elapsed)) {
+                                completeGrpcOutcome(null)
+                                onGrpcFailure(host, elapsed, YouTubeChatTransportCoordinator.FailureKind.TRANSIENT)
+                            } else {
+                                // A healthy but quiet live stream is not a failure and not a new request.
+                                if (!sleepInterruptibly(50L)) return ReceiveStep.Halt
+                            }
+                        }
+                        return ReceiveStep.Continue
+                    }
+
+                    when (outcome) {
+                        is YouTubeChatApi.ApiOutcome.Ok -> {
+                            completeGrpcOutcome(outcome)
+                            val recovered = transportCoordinator.grpcPageReceived(safeElapsedNow(host))
+                            if (recovered != null) postTransportTelemetry(host, safeElapsedNow(host))
+                            return ReceiveStep.Page(outcome, YouTubeChatTransportCoordinator.ReceiveTransport.GRPC)
+                        }
+                        is YouTubeChatApi.ApiOutcome.Error -> {
+                            completeGrpcOutcome(outcome)
+                            val action = onGrpcFailure(host, safeElapsedNow(host), grpcFailureKind(outcome.error))
+                            return if (action == YouTubeChatTransportCoordinator.FailureAction.USE_REST ||
+                                action == YouTubeChatTransportCoordinator.FailureAction.RETRY_GRPC
+                            ) ReceiveStep.Continue else ReceiveStep.Page(
+                                outcome, YouTubeChatTransportCoordinator.ReceiveTransport.GRPC, action
+                            )
+                        }
+                        YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                            completeGrpcOutcome(outcome)
+                            val action = onGrpcFailure(
+                                host, safeElapsedNow(host), YouTubeChatTransportCoordinator.FailureKind.TRANSIENT
+                            )
+                            return if (action == YouTubeChatTransportCoordinator.FailureAction.USE_REST ||
+                                action == YouTubeChatTransportCoordinator.FailureAction.RETRY_GRPC
+                            ) ReceiveStep.Continue else ReceiveStep.Page(
+                                outcome, YouTubeChatTransportCoordinator.ReceiveTransport.GRPC, action
+                            )
+                        }
+                    }
+                }
+                YouTubeChatTransportCoordinator.ReceiveTransport.REST -> {
+                    // REST is either the configured transport or the bounded fallback. A failed
+                    // gRPC probe has already closed its RPC before this branch is selected.
+                    if (stream?.open == true) cancelReceiveStream(markUnknown = true)
+                    val method = "liveChatMessages.list"
+                    val reservation = reserveApi(method, YouTubeChatApi.COST_CHAT_LIST)
+                    if (reservation != ChatSessionQuotaGuard.Result.ACCEPTED) {
+                        if (reservation == ChatSessionQuotaGuard.Result.SESSION_TARGET_REFUSAL &&
+                            transportCoordinator.canAttemptGrpcRecovery
+                        ) {
+                            transportCoordinator.pauseRestForQuota()
+                            try {
+                                host.postState(
+                                    id, ChatConnectionState.RECONNECTING,
+                                    "REST fallback paused at the ${sessionQuotaGuard.plannedTargetUnits}-unit session target; waiting for gRPC recovery."
+                                )
+                            } catch (_: Exception) { }
+                            postTransportTelemetry(host, safeElapsedNow(host))
+                            return ReceiveStep.Continue
+                        }
+                        haltQuota(host, quotaRefusalReason(reservation))
+                        return ReceiveStep.Halt
+                    }
+                    if (!isCurrent(fence)) {
+                        abandonReservation(method)
+                        return ReceiveStep.Continue
+                    }
+                    requestStarted(method)
+                    transportCoordinator.restRequestStarted()
+                    val outcome = try {
+                        YouTubeChatApi.listMessages(
+                            transport, tokens.accessToken, chatId, pageToken, host.wallMs(),
+                            isCurrent = { isCurrent(fence) }
+                        )
+                    } catch (_: Exception) {
+                        YouTubeChatApi.ApiOutcome.TransportFailed
+                    }
+                    observeOutcome("liveChatMessages.list", outcome)
+                    val elapsed = safeElapsedNow(host)
+                    if (!isCurrent(fence)) {
+                        transportCoordinator.recordStaleResponseIgnored()
+                        postTransportTelemetry(host, elapsed)
+                        return ReceiveStep.Continue
+                    }
+                    when (outcome) {
+                        is YouTubeChatApi.ApiOutcome.Ok -> transportCoordinator.restResponseReceived(
+                            elapsed, outcome.value.pollDelayMs, chatFreshnessMs,
+                            hasNextPageToken = !outcome.value.nextPageToken.isNullOrBlank()
+                        )
+                        is YouTubeChatApi.ApiOutcome.Error -> transportCoordinator.restRequestFailed(
+                            elapsed, ChatBackoff.delayFor(1)
+                        )
+                        YouTubeChatApi.ApiOutcome.TransportFailed -> transportCoordinator.restRequestFailed(
+                            elapsed, ChatBackoff.delayFor(1)
+                        )
+                    }
+                    postTransportTelemetry(host, elapsed)
+                    return ReceiveStep.Page(outcome, YouTubeChatTransportCoordinator.ReceiveTransport.REST)
+                }
+        }
+    }
+
+    private fun runLoop(host: ChatSessionHost, runGeneration: Long) {
         var failures = 0
         var streamToken: String? = null
         var nextIdentityAttemptMs = 0L
         var liveChatId: String? = null
         var pageToken: String? = null
-        // Re-resolutions spent on a not-found chat; reset by a good page.
         var notFoundRetries = 0
         var seenBindingVersion = chatBindingVersion
         loadLedger()
-        while (running && Thread.currentThread() === worker) {
+        while (running && workerGeneration.get() == runGeneration && Thread.currentThread() === worker) {
             try {
                 val currentBindingVersion = chatBindingVersion
                 if (currentBindingVersion != seenBindingVersion) {
                     seenBindingVersion = currentBindingVersion
-                    stream?.close()
+                    cancelReceiveStream(markUnknown = true)
+                    transportCoordinator.resetForNewBinding()
+                    messageDeduplicator.clear()
                     liveChatId = null
                     pageToken = null
                 }
-                // 1. Authorization (silent re-authorize; UI only
-                // for the very first grant, via YouTubeAuthActivity).
+                val fence = currentFence(currentBindingVersion, runGeneration)
+
+                // 1. Authorization (silent re-authorize; UI only for the first grant).
                 val tokens = ensureAuthorized(host)
-                if (tokens == null) { stream?.close(); continue }
+                if (!isCurrent(fence)) continue
+                if (tokens == null) {
+                    cancelReceiveStream(markUnknown = true)
+                    continue
+                }
                 if (streamToken != tokens.accessToken) {
-                    stream?.close(); streamToken = tokens.accessToken; nextIdentityAttemptMs = 0L
+                    cancelReceiveStream(markUnknown = true, invalidateCoordinator = true)
+                    streamToken = tokens.accessToken
+                    nextIdentityAttemptMs = 0L
                 }
-                // 1b. Channel identity for the "connected as" line
-                // (once per grant; failures retry quietly next loop).
-                if (identityTitle == null && host.elapsedMs() >= nextIdentityAttemptMs) {
-                    nextIdentityAttemptMs = host.elapsedMs() + 600_000L
-                    tryIdentity(host, tokens)?.let { identityTitle = it }
+
+                // 1b. Channel identity for the "connected as" line (once per grant).
+                if (identityTitle == null && safeElapsedNow(host) >= nextIdentityAttemptMs) {
+                    nextIdentityAttemptMs = safeElapsedNow(host) + 600_000L
+                    val title = tryIdentity(host, tokens, fence)
+                    if (title != null && isCurrent(fence)) identityTitle = title
                 }
-                // 2. Live-chat resolve (retried: the YT broadcast may
-                // start after our RTMP session does).
+                if (!isCurrent(fence)) continue
+
+                // 2. Resolve the exact session chat (or the active channel chat when unbound).
                 if (liveChatId == null) {
-                    liveChatId = ensureLiveChatId(host, tokens)
+                    val resolvedChatId = ensureLiveChatId(host, tokens, fence)
+                    if (!isCurrent(fence)) continue
+                    liveChatId = resolvedChatId
                     if (liveChatId == null) {
-                        // Idle (no bound session): wait on the slow
-                        // idle cadence — every fast-ladder retry is a
-                        // billable liveBroadcasts.list, and with no
-                        // session there is nothing to attach to yet.
-                        // A bindSessionMode(...) call flips the worker
-                        // back to the fast ladder (chatBindingVersion
-                        // bump resets the resolve state immediately).
                         val waited = if (sessionMode == null && lastResolveWasEmpty) {
                             sleepInterruptibly(ChatBackoff.IDLE_RESOLVE_DELAY_MS)
                         } else {
@@ -545,49 +1018,46 @@ class YouTubeChatProvider(
                     }
                     failures = 0
                 }
-                // 3. Outbox drain, then one page.
-                drainOutbox(host, tokens, liveChatId!!)
-                if (!running) break
-                val pageResult = if (stream != null) {
-                    if (!stream.open) {
-                        if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
-                            haltQuota(host, "YouTube quota spent for today."); return
-                        }
-                        stream.start(tokens.accessToken, liveChatId!!, pageToken)
-                        host.postNote(id, "chat_transport", "streamList · continuous receive")
-                        host.postState(id, ChatConnectionState.CONNECTING)
-                    }
-                    stream.next(host.wallMs()) ?: continue
-                } else {
-                    if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
-                        haltQuota(host, "YouTube quota spent for today."); return
-                    }
-                    YouTubeChatApi.listMessages(transport, tokens.accessToken, liveChatId!!, pageToken, host.wallMs())
+                if (!isCurrent(fence)) continue
+
+                // 3. Outbox drain, then one coordinated receive step.
+                drainOutbox(host, tokens, liveChatId!!, fence)
+                if (!isCurrent(fence)) continue
+                val received = when (val step = receivePage(host, tokens, liveChatId!!, pageToken, fence)) {
+                    ReceiveStep.Continue -> continue
+                    ReceiveStep.Halt -> return
+                    is ReceiveStep.Page -> step
                 }
-                when (val page = pageResult) {
+                if (!isCurrent(fence)) {
+                    transportCoordinator.recordStaleResponseIgnored()
+                    postTransportTelemetry(host, safeElapsedNow(host))
+                    continue
+                }
+
+                when (val page = received.outcome) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         failures = 0
                         notFoundRetries = 0
                         host.postState(id, ChatConnectionState.LIVE)
-                        for (message in page.value.messages) host.postMessage(message)
+                        val safeChatId = liveChatId ?: continue
+                        for (message in messageDeduplicator.filter(safeChatId, page.value.messages)) {
+                            if (!isCurrent(fence)) break
+                            host.postMessage(message)
+                        }
+                        if (!isCurrent(fence)) continue
                         pageToken = page.value.nextPageToken
                         host.postNote(id, "quota_spent", ledgerSpent().toString())
                         if (page.value.offline) {
+                            if (received.transport == YouTubeChatTransportCoordinator.ReceiveTransport.GRPC) {
+                                transportCoordinator.recordStreamTerminated()
+                            }
                             host.postState(id, ChatConnectionState.ERROR, "The stream ended.")
                             return
                         }
-                        // Chat freshness (quota-optimization task): the
-                        // user's requested cadence is a FLOOR — the
-                        // effective wait is max(server interval, user
-                        // freshness), so a slower request never
-                        // undercuts the server and a faster one never
-                        // goes below it either.
-                        if (stream == null && !sleepInterruptibly(
-                            maxOf(page.value.pollDelayMs, chatFreshnessMs)
-                        )) return
+                        // REST cadence is scheduled by the coordinator; gRPC has no polling loop.
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
-                        stream?.close()
+                        cancelReceiveStream(markUnknown = true)
                         if (page.error.isQuota()) {
                             haltQuota(host, "YouTube quota exceeded for today.")
                             return
@@ -597,38 +1067,26 @@ class YouTubeChatProvider(
                             continue
                         }
                         if (page.error.isAuth()) {
-                            host.postState(
-                                id, ChatConnectionState.RECONNECTING,
-                                apiErrorLine(page.error)
-                            )
+                            host.postState(id, ChatConnectionState.RECONNECTING, apiErrorLine(page.error))
                             val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                                 ?: "YouTube sign-in expired — relink."
                             host.postState(id, ChatConnectionState.ERROR, reason)
                             return
                         }
-                        // One decision for every message-list error, from
-                        // ChatRecoveryPolicy (unit-tested). A not-found chat
-                        // is re-resolved a bounded number of times before it
-                        // is declared gone; ended/disabled chats are terminal.
                         when (ChatRecoveryPolicy.forMessagesError(page.error, notFoundRetries)) {
                             ChatRecoveryPolicy.Action.RE_RESOLVE -> {
                                 notFoundRetries += 1
                                 liveChatId = null
                                 pageToken = null
-                                host.postState(
-                                    id, ChatConnectionState.RECONNECTING,
-                                    "Re-checking the YouTube live chat…"
-                                )
+                                host.postState(id, ChatConnectionState.RECONNECTING,
+                                    "Re-checking the YouTube live chat…")
                                 if (!sleepInterruptibly(ChatRecoveryPolicy.reResolveDelayMs(notFoundRetries))) return
                                 continue
                             }
                             ChatRecoveryPolicy.Action.GIVE_UP_NOT_FOUND -> {
-                                host.postState(
-                                    id, ChatConnectionState.ERROR,
+                                host.postState(id, ChatConnectionState.ERROR,
                                     "The YouTube live chat was not found after several checks. " +
-                                        "The broadcast may have ended or chat changed. " +
-                                        apiErrorLine(page.error)
-                                )
+                                        "The broadcast may have ended or chat changed. " + apiErrorLine(page.error))
                                 return
                             }
                             ChatRecoveryPolicy.Action.NOT_FOUND_UNEXPLAINED -> {
@@ -640,36 +1098,32 @@ class YouTubeChatProvider(
                                 return
                             }
                             ChatRecoveryPolicy.Action.CHAT_DISABLED -> {
-                                host.postState(
-                                    id, ChatConnectionState.ERROR,
-                                    "Live chat is disabled for this YouTube broadcast."
-                                )
+                                host.postState(id, ChatConnectionState.ERROR,
+                                    "Live chat is disabled for this YouTube broadcast.")
+                                return
+                            }
+                            ChatRecoveryPolicy.Action.PERMANENT_API_ERROR -> {
+                                haltWithApiError(host, page.error)
                                 return
                             }
                             else -> {
-                                host.postState(
-                                    id, ChatConnectionState.RECONNECTING,
-                                    apiErrorLine(page.error)
-                                )
+                                host.postState(id, ChatConnectionState.RECONNECTING, apiErrorLine(page.error))
                                 if (!sleepBackoff(host, ++failures)) return
                             }
                         }
                     }
-                    is YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                        stream?.close()
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        cancelReceiveStream(markUnknown = true)
                         host.postState(id, ChatConnectionState.RECONNECTING, "Network blip.")
                         if (!sleepBackoff(host, ++failures)) return
                     }
                 }
             } catch (_: InterruptedException) {
-                // An interrupt is a wake-up unless stop() has already
-                // cleared running. Do not let a transient wake terminate
-                // the only YouTube worker.
-                if (!running) return
+                if (!running || workerGeneration.get() != runGeneration) return
                 continue
             } catch (_: Exception) {
-                stream?.close()
-                if (!running) return
+                if (!running || workerGeneration.get() != runGeneration) return
+                cancelReceiveStream(markUnknown = true, invalidateCoordinator = true)
                 try {
                     host.postState(id, ChatConnectionState.RECONNECTING, "Retrying…")
                     if (!sleepBackoff(host, ++failures)) return
@@ -830,36 +1284,45 @@ class YouTubeChatProvider(
      * `channel_title` bus note the account surfaces read. Null on any
      * failure or quota exhaustion — the UI shows a nameless Connected.
      */
-    private fun tryIdentity(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens): String? {
-        if (spendQuota(YouTubeChatApi.COST_CHANNEL_LIST) == null) return null
-        return when (val fetched = YouTubeChatApi.fetchOwnChannelTitle(transport, tokens.accessToken)) {
+    private fun tryIdentity(
+        host: ChatSessionHost,
+        tokens: ChatDeviceAuth.Tokens,
+        fence: ReceiveFence
+    ): String? {
+        val method = "channels.list"
+        if (reserveApi(method, YouTubeChatApi.COST_CHANNEL_LIST) != ChatSessionQuotaGuard.Result.ACCEPTED) return null
+        if (!isCurrent(fence)) {
+            abandonReservation(method)
+            return null
+        }
+        requestStarted(method)
+        val fetched = try {
+            YouTubeChatApi.fetchOwnChannelTitle(transport, tokens.accessToken) { isCurrent(fence) }
+        } catch (_: Exception) {
+            YouTubeChatApi.ApiOutcome.TransportFailed
+        }
+        observeOutcome(method, fetched)
+        if (!isCurrent(fence)) {
+            transportCoordinator.recordStaleResponseIgnored()
+            postTransportTelemetry(host, safeElapsedNow(host))
+            return null
+        }
+        return when (fetched) {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 val title = fetched.value
-                if (title.isNullOrBlank()) {
-                    // Signed in but no channel resolves: remember it
-                    // so the account surfaces can say why live chat
-                    // will never attach, instead of a nameless
-                    // "reconnecting".
-                    try {
+                try {
+                    if (title.isNullOrBlank()) {
                         host.postNote(id, "channel_missing", "1")
-                    } catch (_: Exception) {
-                    }
-                    null
-                } else {
-                    try {
+                    } else {
                         host.postNote(id, "channel_title", title)
                         host.postNote(id, "channel_missing", "0")
-                    } catch (_: Exception) {
                     }
-                    title
-                }
+                } catch (_: Exception) { }
+                title?.takeUnless { it.isBlank() }
             }
             is YouTubeChatApi.ApiOutcome.Error -> {
                 if (fetched.error.isChannelMissing()) {
-                    try {
-                        host.postNote(id, "channel_missing", "1")
-                    } catch (_: Exception) {
-                    }
+                    try { host.postNote(id, "channel_missing", "1") } catch (_: Exception) { }
                 }
                 null
             }
@@ -867,7 +1330,11 @@ class YouTubeChatProvider(
         }
     }
 
-    private fun ensureLiveChatId(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens): String? {
+    private fun ensureLiveChatId(
+        host: ChatSessionHost,
+        tokens: ChatDeviceAuth.Tokens,
+        fence: ReceiveFence
+    ): String? {
         val mode = sessionMode
         if (mode != null && mode.isCustomOnly) {
             // Batch 2d: this session feeds no YouTube leg — park
@@ -875,7 +1342,7 @@ class YouTubeChatProvider(
             // quota. Re-checks ride the caller's capped backoff;
             // a live chat never reaches here (a resolved
             // liveChatId skips resolution entirely).
-            if (!parkPosted) {
+            if (!parkPosted && isCurrent(fence)) {
                 parkPosted = true
                 host.postState(id, ChatConnectionState.RECONNECTING, PARKED_NO_YOUTUBE_LEG)
             }
@@ -884,23 +1351,39 @@ class YouTubeChatProvider(
         parkPosted = false
         val boundBroadcastId = mode?.directBroadcastId?.ifBlank { null }
         if (boundBroadcastId != null) {
-            return resolveBoundBroadcastChat(host, tokens, boundBroadcastId)
+            return resolveBoundBroadcastChat(host, tokens, boundBroadcastId, fence)
         }
-        val spend = spendQuota(YouTubeChatApi.COST_BROADCAST_LIST)
-        if (spend == null) {
-            haltQuota(host, "YouTube quota spent for today.")
+        val method = "liveBroadcasts.list"
+        val reservation = reserveApi(method, YouTubeChatApi.COST_BROADCAST_LIST)
+        if (reservation != ChatSessionQuotaGuard.Result.ACCEPTED) {
+            haltQuota(host, quotaRefusalReason(reservation))
             return null
         }
+        if (!isCurrent(fence)) {
+            abandonReservation(method)
+            return null
+        }
+        requestStarted(method)
         // Idle (no bound session): stage-strict resolve. An archived
         // or completed broadcast's chat must NOT be attached while
-        // idle — the server floor would poll a dead chat for hours
-        // (pure quota burn, the shape behind unexplained daily usage).
+        // idle — REST-only polling would keep requesting it at the local
+        // 180-second minimum (or a slower server interval), wasting quota.
         // An in-session resolve keeps the fallback so a broadcast that
         // starts mid-session is never missed.
-        val resolvedResponse = if (sessionMode == null) {
-            YouTubeChatApi.resolveLiveChatIdStrict(transport, tokens.accessToken)
-        } else {
-            YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)
+        val resolvedResponse = try {
+            if (sessionMode == null) {
+                YouTubeChatApi.resolveLiveChatIdStrict(transport, tokens.accessToken) { isCurrent(fence) }
+            } else {
+                YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken) { isCurrent(fence) }
+            }
+        } catch (_: Exception) {
+            YouTubeChatApi.ApiOutcome.TransportFailed
+        }
+        observeOutcome(method, resolvedResponse)
+        if (!isCurrent(fence)) {
+            transportCoordinator.recordStaleResponseIgnored()
+            postTransportTelemetry(host, safeElapsedNow(host))
+            return null
         }
         lastResolveWasEmpty = false
         return when (val resolved = resolvedResponse) {
@@ -990,14 +1473,32 @@ class YouTubeChatProvider(
     private fun resolveBoundBroadcastChat(
         host: ChatSessionHost,
         tokens: ChatDeviceAuth.Tokens,
-        broadcastId: String
+        broadcastId: String,
+        fence: ReceiveFence
     ): String? {
-        val spend = spendQuota(YouTubeDirectApi.COST_BROADCAST_GET)
-        if (spend == null) {
-            haltQuota(host, "YouTube quota spent for today.")
+        val method = "liveBroadcasts.list"
+        val reservation = reserveApi(method, YouTubeDirectApi.COST_BROADCAST_GET)
+        if (reservation != ChatSessionQuotaGuard.Result.ACCEPTED) {
+            haltQuota(host, quotaRefusalReason(reservation))
             return null
         }
-        return when (val resolved = YouTubeDirectApi.fetchBroadcastChat(transport, tokens.accessToken, broadcastId)) {
+        if (!isCurrent(fence)) {
+            abandonReservation(method)
+            return null
+        }
+        requestStarted(method)
+        val result = try {
+            YouTubeDirectApi.fetchBroadcastChat(transport, tokens.accessToken, broadcastId) { isCurrent(fence) }
+        } catch (_: Exception) {
+            YouTubeChatApi.ApiOutcome.TransportFailed
+        }
+        observeOutcome(method, result)
+        if (!isCurrent(fence)) {
+            transportCoordinator.recordStaleResponseIgnored()
+            postTransportTelemetry(host, safeElapsedNow(host))
+            return null
+        }
+        return when (val resolved = result) {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 val chat = resolved.value
                 val liveChatId = chat?.liveChatId?.ifBlank { null }
@@ -1062,13 +1563,18 @@ class YouTubeChatProvider(
         }
     }
 
-    private fun drainOutbox(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens, chatId: String) {
+    private fun drainOutbox(
+        host: ChatSessionHost,
+        tokens: ChatDeviceAuth.Tokens,
+        chatId: String,
+        fence: ReceiveFence
+    ) {
         // Numeric send order ("yt-10" after "yt-9" — lexicographic would misorder).
         val ordered = outbox.values.sortedBy {
             it.localId.substringAfter("yt-", "").toLongOrNull() ?: Long.MAX_VALUE
         }
         for (entry in ordered) {
-            if (!running) return
+            if (!isCurrent(fence)) return
             if (entry.state != ChatSendState.QUEUED) continue
             val take = try {
                 limiter.tryTake(host.elapsedMs())
@@ -1076,18 +1582,37 @@ class YouTubeChatProvider(
                 null
             } ?: return // Rate-limited: stays QUEUED, retry on a later tick.
             limiter = take
+            val method = "liveChatMessages.insert"
+            val reservation = reserveApi(
+                method, YouTubeChatApi.COST_CHAT_INSERT,
+                ChatSessionQuotaGuard.Priority.RECOVERY_OR_USER_ACTION
+            )
+            if (reservation != ChatSessionQuotaGuard.Result.ACCEPTED) {
+                val reason = quotaRefusalReason(reservation)
+                failQueuedSend(host, entry, reason)
+                haltQuota(host, reason)
+                return
+            }
+            if (!isCurrent(fence)) {
+                abandonReservation(method)
+                return
+            }
             val sending = entry.copy(state = ChatSendState.SENDING, attempts = entry.attempts + 1)
             outbox[entry.localId] = sending
             host.postSend(sending)
-            val spend = spendQuota(YouTubeChatApi.COST_CHAT_INSERT)
-            if (spend == null) {
-                failSend(host, entry, "YouTube quota spent for today.")
-                haltQuota(host, "YouTube quota spent for today.")
-                return
+            requestStarted(method)
+            val result = try {
+                YouTubeChatApi.insertMessage(transport, tokens.accessToken, chatId, entry.text) {
+                    isCurrent(fence)
+                }
+            } catch (_: Exception) {
+                YouTubeChatApi.ApiOutcome.TransportFailed
             }
-            when (val result = YouTubeChatApi.insertMessage(
-                transport, tokens.accessToken, chatId, entry.text
-            )) {
+            observeOutcome(method, result)
+            // A completed send is reported only if the outbox still owns this entry. Unlink
+            // and stop clear/replace it, so an old worker cannot resurrect a stale send.
+            if (outbox[entry.localId] != sending) continue
+            when (result) {
                 is YouTubeChatApi.ApiOutcome.Ok -> {
                     val sent = sending.copy(state = ChatSendState.SENT)
                     outbox[entry.localId] = sent
@@ -1102,7 +1627,7 @@ class YouTubeChatProvider(
                     failSend(host, entry, "YouTube refused the message (${result.error.reason}).")
                 }
                 is YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                    failSend(host, entry, "Network error — tap to retry.")
+                    failSend(host, entry, "Network error — delivery status unknown; check chat before retrying.")
                 }
             }
         }
@@ -1142,7 +1667,8 @@ class YouTubeChatProvider(
      * Client-side API failures (permissions, invalid requests and
      * disabled APIs) will not heal by retrying the same request.
      * Keep network/server/rate-limit/auth/quota failures on their
-     * dedicated recovery paths.
+     * dedicated recovery paths. Invalid parameters are permanent because
+     * retrying the same deterministic request cannot heal them.
      */
     private fun isTerminalClientError(error: YouTubeChatApi.ApiError): Boolean {
         return error.code in 400..499 &&
@@ -1152,9 +1678,6 @@ class YouTubeChatProvider(
             // A gateway page (non-JSON proxy/CDN body) is transient
             // infrastructure, never a permanent client error.
             !error.isGateway() &&
-            // Parameter rejections keep their dedicated retry path
-            // (named as a request problem, never a re-auth ask).
-            !error.isParams() &&
             !error.isChannelMissing() &&
             !error.isChatEnded() &&
             !error.isChatDisabled() &&
@@ -1199,11 +1722,21 @@ class YouTubeChatProvider(
         host.postSend(failed)
     }
 
+    /** A guardrail refusal happened before the wire, so it is not a wire attempt. */
+    private fun failQueuedSend(host: ChatSessionHost, entry: ChatSend, error: String) {
+        val failed = entry.copy(state = ChatSendState.FAILED, error = error)
+        outbox[entry.localId] = failed
+        host.postSend(failed)
+    }
+
     private fun haltQuota(host: ChatSessionHost, reason: String) {
         try {
             host.postState(id, ChatConnectionState.ERROR, reason)
         } catch (_: Exception) {
         }
+        running = false
+        cancelReceiveStream(markUnknown = true, invalidateCoordinator = true)
+        workerGeneration.incrementAndGet()
     }
 
     /**
@@ -1281,12 +1814,14 @@ class YouTubeChatProvider(
     }
 
     private fun spendQuota(cost: Int): ChatQuotaLedger? {
-        val next = ledger.trySpend(transport.wallMs(), cost, dayCap) ?: return null
-        ledger = next
-        try {
-            quotaStore?.save(next)
+        val wallMs = try { transport.wallMs() } catch (_: Exception) { System.currentTimeMillis() }
+        val next = try {
+            if (quotaStore == null) ledger.trySpend(wallMs, cost, dayCap)
+            else quotaStore.reserve(wallMs, cost, dayCap)
         } catch (_: Exception) {
-        }
+            null
+        } ?: return null
+        ledger = next
         return next
     }
 
@@ -1364,4 +1899,11 @@ class YouTubeChatProvider(
 interface ChatQuotaStore {
     fun load(): ChatQuotaLedger?
     fun save(ledger: ChatQuotaLedger)
+
+    /** Reserve before I/O. Persistent stores should override atomically across instances. */
+    fun reserve(wallMs: Long, cost: Int, dayCap: Int): ChatQuotaLedger? {
+        val next = (load() ?: ChatQuotaLedger()).trySpend(wallMs, cost, dayCap) ?: return null
+        save(next)
+        return next
+    }
 }

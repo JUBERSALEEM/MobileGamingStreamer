@@ -36,7 +36,9 @@ object ChatRecoveryPolicy {
         QUOTA,
         /** Grant problem: silent re-authorize, then relink if that fails. */
         AUTH,
-        /** Everything else (5xx, 429, transport, request shape): capped backoff. */
+        /** Permanent 4xx (including invalid request parameters): show the API error and halt. */
+        PERMANENT_API_ERROR,
+        /** Transient 5xx, rate-limit or transport issue: capped backoff. */
         BACKOFF
     }
 
@@ -60,6 +62,8 @@ object ChatRecoveryPolicy {
                 if (notFoundRetriesSoFar < MAX_CHAT_NOT_FOUND_RETRIES) Action.RE_RESOLVE
                 else Action.GIVE_UP_NOT_FOUND
             error.isNotFound() -> Action.NOT_FOUND_UNEXPLAINED
+            error.code in 400..499 && !error.isRateLimited() && !error.isGateway() ->
+                Action.PERMANENT_API_ERROR
             else -> Action.BACKOFF
         }
     }

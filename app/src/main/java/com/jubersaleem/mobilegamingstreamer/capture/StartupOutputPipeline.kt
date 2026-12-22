@@ -45,7 +45,7 @@ internal object StartupSelectionPipeline {
 
     /** Route with the exact format interval used by selection, so evidence probes cannot
      * accidentally inspect a different MediaFormat context than the startup decision. */
-    fun route(
+    fun routeWithFormatProbe(
         report: StreamingSelectionReport,
         requests: List<DestinationRouting.Requested>,
         capabilityProbe: (DestinationProfile, Int) -> Boolean?

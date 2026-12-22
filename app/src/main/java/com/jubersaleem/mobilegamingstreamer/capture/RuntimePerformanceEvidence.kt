@@ -294,7 +294,8 @@ internal class RuntimePerformanceEvidence(
         val totalRaw = device.totalMemoryBytes
         val availValid = availRaw != null && availRaw >= 0L
         val totalValid = totalRaw != null && totalRaw > 0L
-        val valuesImpossible = availValid && totalValid && availRaw > totalRaw
+        val valuesImpossible = availRaw != null && totalRaw != null &&
+            availValid && totalValid && availRaw > totalRaw
         val memLow = if (memFresh) device.memoryLow else null
         val avail = if (memFresh && availValid && !valuesImpossible) availRaw else null
         val total = if (memFresh && totalValid && !valuesImpossible) totalRaw else null

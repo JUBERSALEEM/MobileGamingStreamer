@@ -11,17 +11,18 @@ import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
  * request builders + response parsers over an injectable [HttpTransport —
  * production uses HttpURLConnection, tests use fakes. No Android.
  *
- * Quota estimates (Google's current Quota Calculator, checked
- * 2026-12-15; default project bucket: 10,000 units/day, midnight PT):
- * - liveBroadcasts.list = 1 unit (liveChatId resolve, once per link)
+ * Quota estimates (Google's Quota Calculator, checked 2026-12-15;
+ * default project bucket: 10,000 units/day, midnight PT):
+ * - liveBroadcasts.list = 1 unit per call (active-chat resolution/recheck)
  * - liveChatMessages.list = 5 units per REST page request
  * - liveChatMessages.streamList = 5 units per stream-open request (not per pushed message)
  * - liveChatMessages.insert = 20 units per send
- * REST polling honors server pollingIntervalMillis with a [MIN_POLL_MS]
- * floor; every local reservation goes through [ChatQuotaLedger], and a
- * quotaExceeded error is terminal-for-the-day (Google is authoritative
- * over the device estimate). Sustained 24/7 REST polling needs a quota
- * extension — documented, not hidden.
+ * REST polling never undercuts server pollingIntervalMillis or [MIN_POLL_MS];
+ * the provider adds user freshness pacing and a three-minute quota floor for
+ * REST-only/fallback operation. Every local reservation goes through
+ * [ChatQuotaLedger], and a quotaExceeded response is terminal-for-the-day
+ * (Google is authoritative over the device estimate). The device caps are
+ * planning guardrails, not Google-confirmed usage.
  *
  * Auth: Google's Android authorization guide (`AuthorizationClient`,
  * Play services) — a backendless app never holds a refresh token;
@@ -72,13 +73,13 @@ object YouTubeChatApi {
     // ---- Chat freshness (quota-optimization task) ----
 
     /**
-     * REST-fallback polling cadence floor. The default is 20 s:
-     * 180 pages/hour at 5 units per chat.list page ≈ 900 units/hour,
-     * or about 5,400 units across six hours. The 30 s and 60 s options
-     * reduce that estimate; the legacy 5 s floor remains ONLY as an
-     * explicitly selected compatibility option. These intervals do not
-     * pace the Android default gRPC streamList transport, whose local
-     * reservation is per stream open/reopen, not per pushed message.
+     * User-selected REST freshness floor (20 s by default). The server's
+     * pollingIntervalMillis and [MIN_POLL_MS] still win when larger. During
+     * gRPC fallback or REST-only operation the transport coordinator adds
+     * its separate three-minute quota floor; these preferences never shorten
+     * that protection. They do not pace the Android default gRPC StreamList
+     * transport, whose local reservation is per stream open/reopen, not per
+     * pushed message.
      */
     const val FRESHNESS_DEFAULT_MS = 20_000L
     const val FRESHNESS_SLOWER_MS = 30_000L
@@ -116,11 +117,15 @@ object YouTubeChatApi {
      * partition leaves 600 for control (DirectQuota.CONTROL_CAP), 400
      * for viewer stats (DirectQuota.STATS_CAP) and 600 headroom for
      * calls outside the partitions. The Android app uses server-pushed
-     * streamList by default: it reserves 5 units per open/reopen, not
-     * per message or freshness tick. With one stream connection, a
-     * six-hour session uses about 5 chat units before sends. REST list
-     * fallback at 20 s freshness estimates about 5,400 chat units; the
-     * 5 s option reaches the local cap after about 2 h 20 m. A real
+     * streamList by default and reserves 5 units per open/reopen, not per
+     * pushed message. Google's method reference says streams are short-lived
+     * (about 10 seconds), so a six-hour session must not be estimated as one
+     * open; the provider enters quota-paced REST fallback on a normal server
+     * close and uses bounded recovery probes. REST-only and fallback operation
+     * impose a separate 180-second minimum between list requests, regardless
+     * of the 5/20/30/60-second user freshness preference. Six hours of
+     * continuous REST alone is at most about 120 list calls (600 estimated
+     * chat units), before stream probes, setup, sends, or other calls. A real
      * `quotaExceeded` stays terminal for the day either way.
      */
     const val DEFAULT_DAY_CAP = 8_400
@@ -145,10 +150,15 @@ object YouTubeChatApi {
      * then anything carrying a liveChatId (the id only exists on active
      * broadcasts, and older mocks omit `status` entirely).
      */
-    fun resolveLiveChatId(transport: HttpTransport, accessToken: String): ApiOutcome<String?> {
-        val result = transport.get(
+    fun resolveLiveChatId(
+        transport: HttpTransport,
+        accessToken: String,
+        isCurrent: () -> Boolean = { true }
+    ): ApiOutcome<String?> {
+        val result = transport.getWhileCurrent(
             "$API_BASE/liveBroadcasts?part=snippet,status&mine=true&maxResults=10",
-            mapOf("Authorization" to "Bearer $accessToken")
+            mapOf("Authorization" to "Bearer $accessToken"),
+            isCurrent
         ) ?: return ApiOutcome.TransportFailed
         if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveBroadcasts.list"))
         return ApiOutcome.Ok(pickLiveChatId(JsonLite.parse(result.body)))
@@ -180,18 +190,21 @@ object YouTubeChatApi {
      * `liveStarting` stage. The unconstrained fallback above can
      * attach to the LAST COMPLETED broadcast's archived chat when
      * nothing is live — an idle dashboard (no bound session) would
-     * then poll a dead chat at the server floor, which is pure quota
-     * burn. Used only while NO session is bound; an in-session attach
+     * otherwise keep issuing `liveChatMessages.list` requests at the
+     * local REST-only 180-second minimum (or a slower server interval),
+     * wasting quota. Used only while NO session is bound; an in-session attach
      * keeps the fallback so a broadcast that starts mid-session is
      * never missed.
      */
     fun resolveLiveChatIdStrict(
         transport: HttpTransport,
-        accessToken: String
+        accessToken: String,
+        isCurrent: () -> Boolean = { true }
     ): ApiOutcome<String?> {
-        val result = transport.get(
+        val result = transport.getWhileCurrent(
             "$API_BASE/liveBroadcasts?part=snippet,status&mine=true&maxResults=10",
-            mapOf("Authorization" to "Bearer $accessToken")
+            mapOf("Authorization" to "Bearer $accessToken"),
+            isCurrent
         ) ?: return ApiOutcome.TransportFailed
         if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveBroadcasts.list"))
         return ApiOutcome.Ok(pickLiveChatIdStrict(JsonLite.parse(result.body)))
@@ -216,10 +229,15 @@ object YouTubeChatApi {
      * the title is display-only, kept in memory, never persisted.
      * Null = none/error (the UI falls back to a nameless Connected).
      */
-    fun fetchOwnChannelTitle(transport: HttpTransport, accessToken: String): ApiOutcome<String?> {
-        val result = transport.get(
+    fun fetchOwnChannelTitle(
+        transport: HttpTransport,
+        accessToken: String,
+        isCurrent: () -> Boolean = { true }
+    ): ApiOutcome<String?> {
+        val result = transport.getWhileCurrent(
             "$API_BASE/channels?part=snippet&mine=true&maxResults=1",
-            mapOf("Authorization" to "Bearer $accessToken")
+            mapOf("Authorization" to "Bearer $accessToken"),
+            isCurrent
         ) ?: return ApiOutcome.TransportFailed
         if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "channels.list"))
         val items = JsonLite.parse(result.body)?.arr("items") ?: return ApiOutcome.Ok(null)
@@ -259,10 +277,11 @@ object YouTubeChatApi {
         accessToken: String,
         liveChatId: String,
         pageToken: String?,
-        wallMs: Long
+        wallMs: Long,
+        isCurrent: () -> Boolean = { true }
     ): ApiOutcome<ChatPage> {
         val url = listUrl(liveChatId, pageToken)
-        val result = transport.get(url, mapOf("Authorization" to "Bearer $accessToken"))
+        val result = transport.getWhileCurrent(url, mapOf("Authorization" to "Bearer $accessToken"), isCurrent)
             ?: return ApiOutcome.TransportFailed
         if (result.code != 200) {
             return ApiOutcome.Error(
@@ -289,17 +308,19 @@ object YouTubeChatApi {
         transport: HttpTransport,
         accessToken: String,
         liveChatId: String,
-        text: String
+        text: String,
+        isCurrent: () -> Boolean = { true }
     ): ApiOutcome<String> {
         val safe = ChatModelLimits.sanitizeText(text, MAX_TEXT_CHARS)
         if (safe.isEmpty()) return ApiOutcome.Error(ApiError(0, "empty_message", "Message is empty."))
         val body = "{\"snippet\":{\"liveChatId\":\"${jsonEscape(liveChatId)}\"," +
             "\"type\":\"textMessageEvent\",\"textMessageDetails\":" +
             "{\"messageText\":\"${jsonEscape(safe)}\"}}}"
-        val result = transport.postJson(
+        val result = transport.postJsonWhileCurrent(
             insertUrl(),
             mapOf("Authorization" to "Bearer $accessToken"),
-            body
+            body,
+            isCurrent
         ) ?: return ApiOutcome.TransportFailed
         if (result.code != 200) {
             return ApiOutcome.Error(

@@ -68,15 +68,24 @@ object DirectStats {
     )
 
     sealed interface Outcome {
-        data class Ok(val stats: Stats) : Outcome
+        val requestAttempted: Boolean
+
+        data class Ok(val stats: Stats) : Outcome {
+            override val requestAttempted: Boolean = true
+        }
         /**
          * Soft: keep the last reading. [responseReceived] distinguishes
          * an observed HTTP answer from an ambiguous transport failure;
-         * neither is a Google quota receipt.
+         * [requestAttempted] distinguishes a local refusal/cancel-before-I/O
+         * from a request whose transport outcome is unknown. Neither is a
+         * Google quota receipt.
          */
         data class Unavailable(
             val failure: DirectErrors.Failure,
-            val responseReceived: Boolean = false
+            val responseReceived: Boolean = false,
+            override val requestAttempted: Boolean = responseReceived,
+            /** Local reservation was refused, so no HTTP attempt was made. */
+            val localRefusal: Boolean = false
         ) : Outcome
     }
 
@@ -85,34 +94,61 @@ object DirectStats {
         transport: HttpTransport,
         accessToken: String,
         videoId: String,
+        ownsSession: () -> Boolean = { true },
         spend: (cost: Int) -> Boolean
     ): Outcome {
+        if (!ownsSession()) {
+            return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false, requestAttempted = false)
+        }
         if (videoId.isBlank()) {
-            return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false)
+            return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false, requestAttempted = false)
         }
         if (!spend(COST)) {
-            return Outcome.Unavailable(DirectErrors.quotaGuardrail(), responseReceived = false)
+            return Outcome.Unavailable(
+                DirectErrors.quotaGuardrail(),
+                responseReceived = false,
+                requestAttempted = false,
+                localRefusal = true
+            )
         }
+        if (!ownsSession()) {
+            return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false, requestAttempted = false)
+        }
+        // The transport callback marks the attempt boundary immediately before I/O.
+        // A later cancellation/exception is ambiguous; a fence rejected before that
+        // callback is a reservation only, not a request attempt.
+        var attemptStarted = false
         val result = try {
-            transport.get(
+            transport.getWhileCurrent(
                 YouTubeChatApi.API_BASE + "/videos" +
                     "?part=liveStreamingDetails,statistics" +
                     "&id=" + YouTubeChatApi.urlEncode(videoId),
-                mapOf("Authorization" to "Bearer $accessToken")
-            )
+                mapOf("Authorization" to "Bearer $accessToken"),
+                ownsSession
+            ) { attemptStarted = true }
         } catch (_: Exception) {
             null
-        } ?: return Outcome.Unavailable(DirectErrors.transport(), responseReceived = false)
+        } ?: return Outcome.Unavailable(
+            DirectErrors.transport(), responseReceived = false, requestAttempted = attemptStarted
+        )
+        // A response that arrives after termination/replacement is still an
+        // observed HTTP result, but its stats must not escape into the new session.
+        if (!ownsSession()) {
+            return Outcome.Unavailable(
+                DirectErrors.transport(), responseReceived = true, requestAttempted = true
+            )
+        }
         if (result.code != 200) {
             val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list", YouTubeChatApi.transportMetaOf(result))
-            return Outcome.Unavailable(DirectErrors.fromApi(error), responseReceived = true)
+            return Outcome.Unavailable(DirectErrors.fromApi(error), responseReceived = true, requestAttempted = true)
         }
         val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
             ?: return Outcome.Unavailable(
                 DirectErrors.fromApi(
                     YouTubeChatApi.ApiError(result.code, "empty_response", "No video in the answer.")
                 ),
-                responseReceived = true
+                responseReceived = true,
+                requestAttempted = true
             )
         return Outcome.Ok(statsFromItem(item, transport.wallMs()))
     }

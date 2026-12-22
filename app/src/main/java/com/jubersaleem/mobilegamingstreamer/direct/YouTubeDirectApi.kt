@@ -36,7 +36,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  */
 object YouTubeDirectApi {
     /** Documented quota costs (Data API quota table). */
-    // Official quota costs (Quota Calculator, 2026-11 revision): the
+    // Official quota costs (Quota Calculator checked 2026-12-15): the
     // Live Streaming write methods (liveStreams.insert,
     // liveBroadcasts.insert/bind/transition) each cost ONE unit — the
     // historical 50-unit pricing is gone. Reads stay at 1;
@@ -389,19 +389,21 @@ object YouTubeDirectApi {
     fun fetchBroadcastChat(
         transport: HttpTransport,
         accessToken: String,
-        broadcastId: String
+        broadcastId: String,
+        isCurrent: () -> Boolean = { true }
     ): YouTubeChatApi.ApiOutcome<BroadcastChat?> {
         if (broadcastId.isBlank()) {
             return YouTubeChatApi.ApiOutcome.Error(
                 YouTubeChatApi.ApiError(0, "invalid_parameter", "Broadcast id is blank.")
             )
         }
-        val result = transport.get(
+        val result = transport.getWhileCurrent(
             YouTubeChatApi.API_BASE + "/liveBroadcasts" +
                 "?part=snippet,status" +
                 "&id=${YouTubeChatApi.urlEncode(broadcastId)}" +
                 "&maxResults=1",
-            authHeaders(accessToken)
+            authHeaders(accessToken),
+            isCurrent
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
