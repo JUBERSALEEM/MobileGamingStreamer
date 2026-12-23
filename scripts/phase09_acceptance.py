@@ -111,10 +111,24 @@ def _median(values):
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
-def _status(measured, threshold, verdict, note=None):
-    """Attach a status without ever claiming physical-device PASS."""
+def _status(measured, threshold, passes=None, note=None, status_override=None):
+    """Attach a threshold-evaluated status without ever claiming physical-device PASS.
+
+    COMPLETE requires a measured value that satisfies the threshold (passes is True).
+    FAILED means a measured value violates the threshold (passes is False).
+    MISSING/PARTIAL mean the evidence is unavailable or insufficient; missing
+    measurements are never interpreted as zero or as a pass.
+    """
+    if status_override in ("MISSING", "PARTIAL"):
+        status = status_override
+    elif measured is None or passes is None:
+        status = "MISSING"
+    elif passes is True:
+        status = "COMPLETE"
+    else:
+        status = "FAILED"
     return {
-        "status": "COMPLETE" if verdict == "measured" else "PARTIAL" if verdict == "partial" else "MISSING",
+        "status": status,
         "physical_device_validation": "DEVICE PENDING",
         "measured": measured,
         "threshold": threshold,
@@ -286,38 +300,44 @@ def summarize_recording(data):
         },
         "checks": {
             "duration_30min_smoke": _status(
-                duration, THRESHOLDS["smoke_seconds"],
-                "measured" if duration >= THRESHOLDS["smoke_seconds"] else "missing"),
+                duration if samples else None, THRESHOLDS["smoke_seconds"],
+                duration >= THRESHOLDS["smoke_seconds"] if samples else None),
             "duration_60min_acceptance": _status(
-                duration, THRESHOLDS["acceptance_seconds"],
-                "measured" if duration >= THRESHOLDS["acceptance_seconds"] else "missing"),
+                duration if samples else None, THRESHOLDS["acceptance_seconds"],
+                duration >= THRESHOLDS["acceptance_seconds"] if samples else None),
             "duration_2h_endurance": _status(
                 duration if duration >= THRESHOLDS["endurance_seconds"] else None,
-                THRESHOLDS["endurance_seconds"],
-                "partial" if duration >= THRESHOLDS["endurance_seconds"] else "missing",
-                "Requires contiguous 2-hour owner-run evidence; a single PipelineRecording export is capped at 3600 s."),
+                THRESHOLDS["endurance_seconds"], None,
+                status_override="PARTIAL" if duration >= THRESHOLDS["endurance_seconds"] else "MISSING",
+                note="Requires contiguous 2-hour owner-run evidence; a single PipelineRecording export is capped at 3600 s."),
             "duration_6h_sustained": _status(
                 duration if duration >= THRESHOLDS["six_hour_seconds"] else None,
-                THRESHOLDS["six_hour_seconds"],
-                "partial" if duration >= THRESHOLDS["six_hour_seconds"] else "missing",
-                "Requires contiguous 6-hour owner-run evidence; never claimed without a completed six-hour test."),
+                THRESHOLDS["six_hour_seconds"], None,
+                status_override="PARTIAL" if duration >= THRESHOLDS["six_hour_seconds"] else "MISSING",
+                note="Requires contiguous 6-hour owner-run evidence; never claimed without a completed six-hour test."),
             "stalled_transitions": _status(
-                event_states.get("STALLED", 0), THRESHOLDS["max_stalled_transitions"],
-                "measured" if event_states else "partial"),
+                event_states.get("STALLED", 0) if event_states else None,
+                THRESHOLDS["max_stalled_transitions"],
+                event_states.get("STALLED", 0) <= THRESHOLDS["max_stalled_transitions"]
+                if event_states else None),
             "reconnects": _status(
                 reconnect_max, THRESHOLDS["max_reconnects_per_60min"],
-                "measured" if reconnect_max is not None else "missing"),
+                reconnect_max <= THRESHOLDS["max_reconnects_per_60min"]
+                if reconnect_max is not None else None),
             "encoded_cadence_ratio": _status(
                 ratio, [THRESHOLDS["min_encoded_cadence_ratio"], THRESHOLDS["max_encoded_cadence_ratio"]],
-                "measured" if ratio is not None else "missing"),
+                THRESHOLDS["min_encoded_cadence_ratio"] <= ratio <= THRESHOLDS["max_encoded_cadence_ratio"]
+                if ratio is not None else None),
             "pss_growth": _status(
                 pss_growth, THRESHOLDS["max_pss_growth_ratio"],
-                "measured" if pss_growth is not None else "missing"),
+                pss_growth <= THRESHOLDS["max_pss_growth_ratio"]
+                if pss_growth is not None else None),
             "thermal_critical": _status(
                 max_thermal, "< " + str(THRESHOLDS["thermal_critical_status"]),
-                "measured" if max_thermal is not None else "missing"),
+                max_thermal < THRESHOLDS["thermal_critical_status"]
+                if max_thermal is not None else None),
             "receiver_continuity": _status(
-                None, "RECEIVER_OBSERVED_CONTINUITY", "missing"),
+                None, "RECEIVER_OBSERVED_CONTINUITY", None, status_override="MISSING"),
         },
     }
 
@@ -411,7 +431,15 @@ def analyze(recordings=(), log_path=None, device_path=None):
             "redaction_findings": findings,
             "note": "No raw input text, URLs, keys or tokens are emitted. Redact inputs with sanitizeDiagnosticText / remove secrets and re-run.",
         }
-    total_duration = sum(r["durationSeconds"] for r in parsed)
+    single_durations = [r["durationSeconds"] for r in parsed if r["sampleCount"] > 0]
+    max_contiguous = max(single_durations, default=0.0)
+    separate_sum = sum(single_durations)
+    failed_checks = [
+        f"recording[{index}].{name}"
+        for index, rec in enumerate(parsed)
+        for name, check in rec["checks"].items()
+        if check["status"] == "FAILED"
+    ]
     return {
         "status": "ANALYSIS_COMPLETE / DEVICE_PENDING",
         "physical_device_validation": "DEVICE PENDING",
@@ -422,16 +450,22 @@ def analyze(recordings=(), log_path=None, device_path=None):
         "redaction_scan": "CLEAN",
         "thresholds": THRESHOLDS,
         "recording_count": len(parsed),
+        "recording_limit_seconds": 3600,
+        "separate_exports_sum_seconds": separate_sum,
+        "separate_exports_continuity_proof": "NOT_ESTABLISHED" if len(parsed) > 1 else "SINGLE_EXPORT",
         "combined_duration_seconds_warning": (
-            "Sum of export durations; continuity across exports is NOT established."
+            "Sum of separate export durations is informational only; separate exports are NOT proof "
+            "of one continuous session. A single PipelineRecording export is capped at 3600 s / 120 samples."
             if len(parsed) > 1 else None),
         "long_duration_coverage": {
-            "smoke_30min": "COMPLETE" if total_duration >= THRESHOLDS["smoke_seconds"] else "MISSING",
-            "acceptance_60min": "COMPLETE" if total_duration >= THRESHOLDS["acceptance_seconds"] else "MISSING",
-            "endurance_2h": "MISSING" if total_duration < THRESHOLDS["endurance_seconds"] else "PARTIAL",
-            "sustained_6h": "MISSING" if total_duration < THRESHOLDS["six_hour_seconds"] else "PARTIAL",
+            "smoke_30min": "COMPLETE" if max_contiguous >= THRESHOLDS["smoke_seconds"] else "MISSING",
+            "acceptance_60min": "COMPLETE" if max_contiguous >= THRESHOLDS["acceptance_seconds"] else "MISSING",
+            "endurance_2h": "PARTIAL" if max_contiguous >= THRESHOLDS["endurance_seconds"] else "MISSING",
+            "sustained_6h": "PARTIAL" if max_contiguous >= THRESHOLDS["six_hour_seconds"] else "MISSING",
+            "basis": "maximum single contiguous export duration; separate exports are never summed as endurance proof",
             "physical_device_validation": "DEVICE PENDING",
         },
+        "failed_threshold_checks": failed_checks,
         "recordings": parsed,
         "v0_5_82_regression": analyze_v0_5_82_incident(log_lines) if log_lines else {
             "status": "MISSING", "physical_device_validation": "DEVICE PENDING",

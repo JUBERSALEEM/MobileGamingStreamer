@@ -125,7 +125,8 @@ def tool_dispatcher(fp: str, *, jarsigner_code: int = 0,
             if "validate" in args:
                 return 0, "Bundle is valid"
             for node, value in (("package", '"com.jubersaleem.mobilegamingstreamer"'),
-                                ("versionCode", "93"), ("versionName", '"0.5.82"')):
+                                ("versionCode", str(vps.VERSION_CODE)),
+                                ("versionName", f'"{vps.VERSION_NAME}"')):
                 if f"--node={node}" in args:
                     return 0, value
         return 127, "unexpected tool invocation"

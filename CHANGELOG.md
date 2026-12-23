@@ -1,3 +1,9 @@
+## 0.5.83-dev
+- Fix the Phase 09 acceptance-analyzer threshold defect: COMPLETE now requires the measured value to satisfy the configured threshold; violations report FAILED, and missing evidence remains MISSING/PARTIAL with physical-device qualification still DEVICE PENDING.
+- Add boundary and negative regression coverage for reconnects, encoded cadence, PSS growth, thermal status, stalled transitions, missing metrics and non-contiguous separate exports; preserve the 3600-second single-export limit.
+- Bump versionName from 0.5.82 to 0.5.83 and versionCode from 93 to 94 for an APK-only pre-release test build; development signing identity, application ID, production signing config and all streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Physical-device, receiver, thermal, six-hour and 16 KB runtime validation remain DEVICE PENDING; Phase 06/07/08 qualification gates remain open.
+
 ## 0.5.82-dev
 - Make Matte Black the fresh-install graphite identity in light and dark modes, with blue-to-indigo actions and restrained contrast-safe cyan information accents.
 - Keep all saved palette preferences—including explicit Lavender `DEFAULT`—and retain semantic green live/success, amber warning, and red danger roles.

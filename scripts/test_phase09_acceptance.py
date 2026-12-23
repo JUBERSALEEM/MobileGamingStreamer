@@ -88,8 +88,10 @@ class Phase09Acceptance(unittest.TestCase):
         self.assertAlmostEqual(300.0 / 100000.0, rec["resources"]["pssGrowthRatio"])
         self.assertEqual("COMPLETE", rec["checks"]["encoded_cadence_ratio"]["status"])
         self.assertEqual("COMPLETE", rec["checks"]["thermal_critical"]["status"])
-        self.assertEqual("MISSING", rec["checks"]["duration_30min_smoke"]["status"])
-        self.assertEqual("MISSING", rec["checks"]["duration_60min_acceptance"]["status"])
+        # Short measured durations violate the threshold -> FAILED (not a pass);
+        # 2h/6h require contiguous evidence beyond the 3600 s export cap -> MISSING.
+        self.assertEqual("FAILED", rec["checks"]["duration_30min_smoke"]["status"])
+        self.assertEqual("FAILED", rec["checks"]["duration_60min_acceptance"]["status"])
         self.assertEqual("MISSING", rec["checks"]["duration_2h_endurance"]["status"])
         self.assertEqual("MISSING", rec["checks"]["duration_6h_sustained"]["status"])
         self.assertEqual("MISSING", rec["checks"]["receiver_continuity"]["status"])
@@ -182,6 +184,91 @@ class Phase09Acceptance(unittest.TestCase):
         self.assertIn("Probe.configure(false)", recording)
         self.assertIn("receiverPlaybackFps\", JSONObject.NULL", recording)
         self.assertIn("wireTransmissionFps\", JSONObject.NULL", recording)
+
+    def test_reconnects_boundary_and_above_limit(self):
+        at_limit = analyzer.summarize_recording(synthetic_recording(samples=2, reconnects=2))
+        above = analyzer.summarize_recording(synthetic_recording(samples=2, reconnects=3))
+        self.assertEqual("COMPLETE", at_limit["checks"]["reconnects"]["status"])
+        self.assertEqual("FAILED", above["checks"]["reconnects"]["status"])
+        self.assertEqual(2, above["checks"]["reconnects"]["threshold"])
+
+    def test_encoded_cadence_inclusive_boundaries_and_out_of_range(self):
+        def cadence(rate):
+            data = synthetic_recording(samples=2)
+            data["samples"][0]["stages"][0]["eventRate"] = rate
+            data["samples"][1]["stages"][0]["eventRate"] = rate
+            return analyzer.summarize_recording(data)["checks"]["encoded_cadence_ratio"]
+        # Selected profile is 60 FPS; 0.90..1.10 inclusive is COMPLETE.
+        for rate in (54.0, 60.0, 66.0):
+            self.assertEqual("COMPLETE", cadence(rate)["status"], f"rate={rate}")
+        for rate in (53.9, 66.1):
+            self.assertEqual("FAILED", cadence(rate)["status"], f"rate={rate}")
+
+    def test_pss_growth_at_limit_and_above(self):
+        # Two samples with base 100000 KB: 10000/100000 = 0.10 exactly.
+        at_limit = analyzer.summarize_recording(
+            synthetic_recording(samples=2, pss_base=100000.0, pss_step=10000.0))
+        above = analyzer.summarize_recording(
+            synthetic_recording(samples=2, pss_base=100000.0, pss_step=10001.0))
+        self.assertEqual("COMPLETE", at_limit["checks"]["pss_growth"]["status"])
+        self.assertEqual("FAILED", above["checks"]["pss_growth"]["status"])
+
+    def test_thermal_below_at_and_above_critical_threshold(self):
+        for code, expected in ((5, "COMPLETE"), (6, "FAILED"), (7, "FAILED")):
+            result = analyzer.summarize_recording(synthetic_recording(samples=2, thermal=code))
+            self.assertEqual(expected, result["checks"]["thermal_critical"]["status"], f"thermal={code}")
+
+    def test_stalled_transitions_zero_vs_one_or_more(self):
+        clean = synthetic_recording(samples=2)
+        self.assertEqual("COMPLETE", analyzer.summarize_recording(clean)["checks"]["stalled_transitions"]["status"])
+        stalled = synthetic_recording(samples=2)
+        stalled["events"].append({"type": "OUTPUT_STATE_CHANGED", "elapsedMs": 60000, "slot": 0, "state": "STALLED"})
+        self.assertEqual("FAILED", analyzer.summarize_recording(stalled)["checks"]["stalled_transitions"]["status"])
+
+    def test_missing_metrics_never_pass_as_zero(self):
+        empty = analyzer.summarize_recording({"header": {}, "samples": [], "events": [], "asiDecisionEvents": []})
+        for name in ("reconnects", "encoded_cadence_ratio", "pss_growth", "thermal_critical",
+                     "receiver_continuity", "duration_30min_smoke", "duration_60min_acceptance"):
+            self.assertEqual("MISSING", empty["checks"][name]["status"], name)
+        self.assertNotIn("COMPLETE", {v["status"] for v in empty["checks"].values()})
+        # Events present but no destination samples: stalled count is unavailable, not zero.
+        no_dests = synthetic_recording(samples=2)
+        for sample in no_dests["samples"]:
+            sample["destinations"] = []
+        self.assertEqual("MISSING", analyzer.summarize_recording(no_dests)["checks"]["reconnects"]["status"])
+
+    def test_separate_recordings_are_never_contiguous_endurance_proof(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "part1.json"
+            second = Path(folder) / "part2.json"
+            first.write_text(json.dumps(synthetic_recording(samples=61, duration_step=30)), encoding="utf-8")
+            second.write_text(json.dumps(synthetic_recording(samples=61, duration_step=30)), encoding="utf-8")
+            report = analyzer.analyze([str(first), str(second)])
+        self.assertEqual("NOT_ESTABLISHED", report["separate_exports_continuity_proof"])
+        self.assertEqual(3600, report["separate_exports_sum_seconds"])
+        self.assertEqual(3600, report["recording_limit_seconds"])
+        self.assertEqual("MISSING", report["long_duration_coverage"]["acceptance_60min"])
+        self.assertEqual("MISSING", report["long_duration_coverage"]["endurance_2h"])
+        self.assertEqual("MISSING", report["long_duration_coverage"]["sustained_6h"])
+        self.assertIn("NOT proof", report["combined_duration_seconds_warning"])
+
+    def test_threshold_violations_are_surfaced_in_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "failing.json"
+            failing = synthetic_recording(samples=2, reconnects=5, thermal=6,
+                                          pss_base=100000.0, pss_step=20000.0)
+            failing["samples"][0]["stages"][0]["eventRate"] = 40.0
+            failing["samples"][1]["stages"][0]["eventRate"] = 40.0
+            failing["events"].append({"type": "OUTPUT_STATE_CHANGED", "elapsedMs": 1000,
+                                      "slot": 0, "state": "STALLED"})
+            path.write_text(json.dumps(failing), encoding="utf-8")
+            report = analyzer.analyze([str(path)])
+        self.assertEqual("ANALYSIS_COMPLETE / DEVICE_PENDING", report["status"])
+        failed = set(report["failed_threshold_checks"])
+        for name in ("reconnects", "encoded_cadence_ratio", "pss_growth",
+                     "thermal_critical", "stalled_transitions"):
+            self.assertIn(f"recording[0].{name}", failed)
+        self.assertEqual("DEVICE PENDING", report["physical_device_validation"])
 
     def test_direct_gpu_path_and_abi_support_untouched(self):
         capture = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture").rglob("*.kt")

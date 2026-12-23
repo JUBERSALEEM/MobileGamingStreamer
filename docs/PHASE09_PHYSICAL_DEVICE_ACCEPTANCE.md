@@ -100,6 +100,8 @@ Per test, record: initial/final battery, temperature/thermal status, resolution 
 
 These are evaluation thresholds for owner-run evidence, **not** assertions that any device meets them.
 
+**Threshold-evaluation correction (post initial Phase 09):** `_status()` previously marked a check `COMPLETE` whenever a value was measured, even if the value violated its threshold. It now evaluates the threshold explicitly: `COMPLETE` only when the measured value satisfies the threshold; `FAILED` when it violates; `MISSING`/`PARTIAL` when evidence is unavailable (never interpreted as zero or a pass). Specifically: reconnects `≤ 2`, encoded cadence `0.90–1.10` inclusive, PSS growth `≤ 0.10`, thermal status `< 6`, STALLED transitions `≤ 0` (when events exist), durations `≥ 1800/3600 s`. `physical_device_validation` remains `DEVICE PENDING` on every check. Separate exports are never summed into continuous endurance proof (`separate_exports_continuity_proof: NOT_ESTABLISHED`), and the 3600 s / 120-sample single-export cap is reported explicitly.
+
 | Metric | Threshold (`scripts/phase09_acceptance.py::THRESHOLDS`) | Pass condition on real evidence | Current status |
 | --- | --- | --- | --- |
 | Smoke / acceptance / endurance / sustained | 1800 / 3600 / 7200 / 21600 s | Contiguous measured session duration ≥ threshold | `DEVICE PENDING` |
@@ -165,10 +167,12 @@ Status: automated log-signal coverage `COMPLETE` (synthetic-tested); root-cause 
 | File | Purpose | Status |
 | --- | --- | --- |
 | `scripts/phase09_acceptance.py` | Offline analyzer for real `PipelineRecording` schema-3 exports, sanitized logs and owner checklist; quantitative threshold checks, v0.5.82 signal correlation, secret-refusal gate, never emits physical PASS | `COMPLETE` (source-tested with synthetic fixtures) |
-| `scripts/test_phase09_acceptance.py` | 9 focused tests: synthetic metrics/duration honesty, unredacted-input rejection without echo, v0.5.82 conservative interpretation, CLI, template emptiness, production telemetry/watchdog/redaction and direct-GPU/ABI guards | `COMPLETE` |
+| `scripts/test_phase09_acceptance.py` | 17 focused tests: synthetic metrics/duration honesty, unredacted-input rejection without echo, v0.5.82 conservative interpretation, CLI, template emptiness, production telemetry/watchdog/redaction and direct-GPU/ABI guards, plus 8 threshold boundary/negative/non-contiguous regression tests | `COMPLETE` |
 | `docs/phase09_device_checklist.template.json` | Repeatable blank owner checklist (device identity, build identity, A1–G4 + R1/T1/T2/P1), no invented results or secrets | `COMPLETE` |
 | `docs/PHASE09_PHYSICAL_DEVICE_ACCEPTANCE.md` | This report: matrix, procedures, thresholds, telemetry audit, regression, results, owner checklist | `COMPLETE` |
 | `docs/ROADMAP.md` | Phase 09 record; Phase 06/07/08 gates kept visible; CI freeze active | `COMPLETE` |
+
+**Threshold-correction regression coverage added (8 tests, 17 total):** reconnects at limit (2 → COMPLETE) vs above (3 → FAILED); encoded cadence inclusive boundaries (0.90 / 1.00 / 1.10 → COMPLETE) vs below/above (0.898 / 1.102 → FAILED); PSS growth at limit (0.10 → COMPLETE) vs above (0.10001 → FAILED); thermal status below/at/above critical (5 → COMPLETE, 6/7 → FAILED); stalled transitions 0 (COMPLETE) vs ≥1 (FAILED); missing metrics never pass as zero (all MISSING); separate 1800 s exports never become contiguous 3600 s acceptance or 2 h/6 h proof (`NOT_ESTABLISHED`, `recording_limit_seconds: 3600`); aggregated `failed_threshold_checks` surfaced in the report. The existing short-duration test now expects `FAILED` (stricter) rather than `MISSING` for a measured 90 s export, while 2 h/6 h remain `MISSING`.
 
 Run locally after the owner exports real evidence:
 ```
@@ -186,13 +190,13 @@ Environment: `Python 3.11.2`; no local `java`/`javac`/`gradle`/`gradlew`/Android
 
 | Suite | Discovered | Passed | Failed | Blocked |
 | --- | --- | --- | --- | --- |
-| Focused `test_phase09_acceptance.py` | **9** | **9** | **0** | **0** |
+| Focused `test_phase09_acceptance.py` | **17** | **17** | **0** | **0** |
 | Capture & streaming wiring (`test_capture_recovery_wiring`, `test_capture_resize_recovery_wiring`, `test_capture_startup_handoff`, `test_dual_capture_reattach_wiring`, `test_consolidated_streaming_wiring`, `test_ci_streaming_contracts`, `test_phone_pipeline_diagnostics`, `test_stop_session_wiring`) | **50** | **50** | **0** | **0** |
 | RTMP & multistream (`test_multistream_cadence`, `test_multistream_hardening`, `test_multistream_setup`, `test_failure_routing_and_recovery_transaction`, `test_youtube_ingest_reservation`) | **55** | **55** | **0** | **0** |
 | Audio (`test_audio_noise_hardening`, `test_shared_audio_evidence_wiring`) | **15** | **15** | **0** | **0** |
 | Chat / session continuity (`test_play_privacy_boundaries`, `test_go_live_feedback`, `test_broadcast_resource_completion`, `test_asi_product_wiring`, `test_asi_safety_wiring`) | **48** | **48** | **0** | **0** |
 | Privacy & diagnostic redaction (`test_play_privacy_boundaries`, `test_aab_signature_coverage_and_redaction`, `test_play_signing_security`) | **65** | **65** | **0** | **0** |
-| **Full Python discovery** `python3 -m unittest discover -s scripts -p 'test_*.py'` | **413** | **404** | **0** | **9** |
+| **Full Python discovery** `python3 -m unittest discover -s scripts -p 'test_*.py'` | **421** | **412** | **0** | **9** |
 
 **Blocked tests (9, not hidden):** `test_android_structure_contracts`, `test_asi_adaptive_learning`, `test_audio_dsp_jvm`, `test_audio_learning_context`, `test_capture_continuity_jvm`, `test_game_audio_effect`, `test_game_audio_source`, `test_media_configuration`, `test_performance_thermal` — each exits with `Missing local JVM/Kotlin compiler. No checks executed.` (absent local JVM/Kotlin toolchain; CI frozen).
 
