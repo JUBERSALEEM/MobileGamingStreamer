@@ -52,29 +52,34 @@ object CrashReportFormat {
     /** One line never exceeds this (paste-friendly, storage-safe). */
     const val MAX_LINE_CHARS = 300
 
-    private val rtmpUrl = Regex("(?i)rtmps?://[^\\s\"']+")
+    private val rtmpUrl = Regex("(?i)rtmp(?:s|ts|t)?://[^\\s\"']+")
     private val bearer = Regex("(?i)Bearer\\s+[A-Za-z0-9\\-._~+/=]+")
+    private val credentialHeader = Regex(
+        "(?i)(^|[ \\t,;])((?:proxy-)?authorization|cookie|set-cookie|x-[\\w-]*(?:key|token|secret|auth|credential))\\s*:\\s*[^\\r\\n]*"
+    )
     private val streamNameJson = Regex("(?i)\"streamName\"\\s*:\\s*\"[^\"]*\"")
-    private val keyEquals = Regex("""(?i)\b(streamKey|stream_key|secret|password|passwd|access_token|refresh_token|id_token|token|client_secret)["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;)\]]+)""")
+    private val keyEquals = Regex(
+        """(?i)\b(streamKey|stream_key|secret|password|passwd|access_token|refresh_token|id_token|token|client_secret|[\w-]*key|signature|sig|auth|credentials?|session(?:[-_]?id|[-_]?token))["']?\s*[:=]\s*(?!<redacted>)("[^"]*"|'[^']*'|[^\s,;)\]]+)"""
+    )
     private val httpUrl = Regex("""(?i)https?://[^\s"']+""")
 
     /**
      * Strip secret-shaped content from one line: publish URLs
-     * (which embed keys), bearer tokens, key assignments. Ordinary
-     * text (class names, messages, file lines) passes through
-     * byte-identical. Never throws.
+     * (including tunneled RTMP schemes), bearer tokens, credential
+     * headers, and key/signature/session assignments. Ordinary text
+     * (class names, messages, file lines) passes through unchanged.
+     * Never throws.
      */
     fun redact(line: String): String {
         return try {
             var clean = line
             clean = rtmpUrl.replace(clean) { match ->
-                if (match.value.startsWith("rtmps://", ignoreCase = true)) {
-                    "rtmps://<redacted>"
-                } else {
-                    "rtmp://<redacted>"
-                }
+                match.value.substringBefore("://") + "://<redacted>"
             }
             clean = httpUrl.replace(clean, "https://<redacted>")
+            clean = credentialHeader.replace(clean) { match ->
+                match.groupValues[1] + match.groupValues[2] + ": <redacted>"
+            }
             clean = bearer.replace(clean, "Bearer <redacted>")
             clean = streamNameJson.replace(clean, "\"streamName\":\"<redacted>\"")
             clean = keyEquals.replace(clean) { match ->

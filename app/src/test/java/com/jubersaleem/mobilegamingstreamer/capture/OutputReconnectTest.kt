@@ -169,8 +169,20 @@ class OutputReconnectTest {
         }
 
         assertEquals(
-            FailureReason.TRANSPORT_FAILED,
+            FailureReason.TRANSPORT_TIMEOUT,
             FailureReason.fromRtmpConnectionFailure("TRANSPORT_TIMEOUT at SOCKET_CONNECTING")
+        )
+        assertEquals(
+            FailureReason.DNS_LOOKUP_FAILED,
+            FailureReason.fromRtmpConnectionFailure("DNS_LOOKUP_FAILED at SOCKET_CONNECTING")
+        )
+        assertEquals(
+            FailureReason.TLS_NEGOTIATION_FAILED,
+            FailureReason.fromRtmpConnectionFailure("TLS_NEGOTIATION_FAILED at TLS_HANDSHAKE")
+        )
+        assertEquals(
+            FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.fromRtmpConnectionFailure("TLS_VALIDATION_FAILED at TLS_HANDSHAKE")
         )
         assertEquals(
             FailureReason.TRANSPORT_FAILED,
@@ -184,12 +196,22 @@ class OutputReconnectTest {
     }
 
     @Test
-    fun onlyATransportDropIsRecoverable() {
-        assertTrue(FailureReason.TRANSPORT_FAILED.isRecoverable)
-        assertEquals(
-            listOf(FailureReason.TRANSPORT_FAILED),
-            FailureReason.values().filter { it.isRecoverable }
+    fun onlyTransportLayerFailuresAreRecoverable() {
+        val recoverable = listOf(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.DNS_LOOKUP_FAILED,
+            FailureReason.TRANSPORT_TIMEOUT,
+            FailureReason.TLS_NEGOTIATION_FAILED
         )
+        recoverable.forEach { assertTrue("$it must be recoverable", it.isRecoverable) }
+        assertEquals(recoverable, FailureReason.values().filter { it.isRecoverable })
+        for (reason in recoverable) {
+            assertTrue(
+                "$reason must be retried within budget",
+                OutputReconnectPolicy.decide(reason, attemptsUsed = 0) is OutputReconnectPolicy.Decision.Retry
+            )
+        }
+        assertFalse(FailureReason.TLS_VALIDATION_FAILED.isRecoverable)
     }
 
     @Test

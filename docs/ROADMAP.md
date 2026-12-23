@@ -283,7 +283,20 @@ Detailed record: [`Phase 02 RTMP transport hardening`](PHASE02_RTMP_TRANSPORT_HA
 - [x] Investigate and resolve the #919/#920 verify-only failures (auth recovery cadence, gRPC terminal-stream retry deadline, REST-only test cadence assumptions, stale telemetry/source assertions); final current-SHA run passed.
 - [x] Current-SHA `verify_only` for `7bc0b164c91612b44448b6bbde8365768615f1bc` passed compile, production/instrumentation source checks, all Gradle JVM/module tests, review rendering/source attestation, and Android lint (run [#921](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/51259539140)); evidence artifact retained.
 - [x] Non-publishing release verification for the same source SHA passed release build/lint, signer/package identity, APK alignment, DEX, and native-page attestation (run [#922](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/51260922188)); evidence artifact retained, no release/tag published.
-- [ ] Physical-device/provider compatibility, real ingest/receiver proof, and long-session/thermal validation remain NOT VERIFIED; Phase 03 has not started.
+- [ ] Physical-device/provider compatibility, real ingest/receiver proof, and long-session/thermal validation remain NOT VERIFIED; those gates were open when Phase 02 qualified and remain open in Phase 03.
+
+## Phase 03 — RTMP diagnostics, failure classification and provider identity (current workstream)
+
+Detailed record: [`Phase 03 RTMP diagnostics, failure classification and provider identity`](PHASE03_RTMP_DIAGNOSTICS_PROVIDER_IDENTITY.md). Distinct from the historical Phase 3 (destination assignment and integration) milestone; does not change Phase 01/02 documentation, Phase 02 qualification evidence, or its open device gates.
+
+- [x] Remove preset-ID provider brand attribution for hostless presets; identity now derives only from a parsed, DNS-normalized provider endpoint (or the separate YouTube Direct provisioning ID).
+- [x] Normalize a single DNS root dot and validate ASCII DNS labels before provider suffix matching; malformed and lookalike hosts stay generic RTMP.
+- [x] Broaden `sanitizeDiagnosticText` and `CrashReportFormat.redact` to tunneled RTMP schemes, credential headers, and additional secret assignment names without double-redacting placeholders.
+- [x] Preserve transport-layer fixed failure codes (`DNS_LOOKUP_FAILED`, `TRANSPORT_TIMEOUT`, `TLS_NEGOTIATION_FAILED`) in app failure classification and recovery guidance; keep TLS identity validation terminal.
+- [x] Local Kotlin validation (real compiler/JVM harness, not Python substitution): 1,224 focused Kotlin tests across 143 test classes passed (0 failed), including the repository's 135-class capture harness (1,078 passed). 304 Python tests plus 8 nested Kotlin harnesses (800 tests) passed; RTMP manifest, duplicate-import scan, and `git diff --check` clean.
+- [x] `PipelineRecording` STOPPED-state observation resolved as inaccurate: `STOPPED` is present in the published-state allowlist and `DiagnosticOutputState`; no defect demonstrated and no change made.
+- [ ] Android/Gradle build, Android lint, and CI qualification of this worktree are NOT VERIFIED (global CI freeze; no Android SDK/Gradle locally). One unrelated nested Kotlin harness (`test_audio_learning_context`) is blocked by missing `kotlinx-coroutines-core-jvm` in the reconstructed local toolchain.
+- [ ] Physical-device/provider compatibility, real ingest/receiver proof, and long-session/thermal validation remain NOT VERIFIED.
 
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`

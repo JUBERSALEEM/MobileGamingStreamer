@@ -339,12 +339,21 @@ class StreamSessionDiagnosticsTest {
         assertEquals("key=<redacted>", sanitizeDiagnosticText("key=abc123"))
         assertEquals("password=<redacted>", sanitizeDiagnosticText("password=hunter2"))
         assertEquals("token=<redacted>", sanitizeDiagnosticText("token: xyz"))
+        assertEquals("signature=<redacted>", sanitizeDiagnosticText("signature=private-signature"))
+        assertEquals("sig=<redacted>", sanitizeDiagnosticText("sig=private-signature"))
+        assertEquals("session_id=<redacted>", sanitizeDiagnosticText("session_id=private-session"))
         assertEquals("{\"key=<redacted>}", sanitizeDiagnosticText("{\"key\": \"abc123\"}"))
         assertEquals("'password=<redacted>", sanitizeDiagnosticText("'password': 'my secret value'"))
         assertEquals("\"stream_key=<redacted>", sanitizeDiagnosticText("\"stream_key\": \"abc\""))
+        assertEquals("Authorization: <redacted>",
+            sanitizeDiagnosticText("Authorization: Bearer private-header"))
+        assertEquals("x-api-key: <redacted>", sanitizeDiagnosticText("x-api-key: private-api-key"))
+        assertEquals("Cookie: <redacted>", sanitizeDiagnosticText("Cookie: session=private-cookie; path=/"))
         assertEquals("failed <url-redacted> sig",
             sanitizeDiagnosticText("failed rtmp://user:pass@host/app/key sig"))
         assertEquals("<url-redacted>", sanitizeDiagnosticText("RTMPS://H/A/K"))
+        assertEquals("<url-redacted>", sanitizeDiagnosticText("rtmpt://user:pass@host/app/key"))
+        assertEquals("<url-redacted>", sanitizeDiagnosticText("rtmpts://host/app/key?signature=private"))
     }
 
     /** Ordinary diagnostics — including tricky near-misses — stay readable. */

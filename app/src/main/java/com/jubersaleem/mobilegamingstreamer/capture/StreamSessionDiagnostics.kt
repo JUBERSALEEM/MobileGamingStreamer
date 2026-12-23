@@ -45,16 +45,21 @@ object DiagnosticEventId {
     const val DIRECT_STATS = "direct_stats"
 }
 
-private val RtmpUrlPattern = Regex("(?i)rtmps?://\\S+")
-private val SecretAssignmentPattern =
-    Regex("(?i)\\b([\\w-]*key|password|passwd|[\\w-]*secret|[\\w-]*token)\\s*[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|\\S+)")
+private val RtmpUrlPattern = Regex("(?i)rtmp(?:s|ts|t)?://\\S+")
+private val CredentialHeaderPattern = Regex(
+    "(?i)(^|[ \\t,;])((?:proxy-)?authorization|cookie|set-cookie|x-[\\w-]*(?:key|token|secret|auth|credential))\\s*:\\s*[^\\r\\n]*"
+)
+private val SecretAssignmentPattern = Regex(
+    "(?i)\\b((?:[\\w-]*(?:key|secret|token)|password|passwd|(?:proxy-)?authorization|cookie|set-cookie|signature|sig|auth|credentials?|session(?:[-_]?id|[-_]?token)))\\s*[\"']?\\s*[:=]\\s*(?!<redacted>)(\"[^\"]*\"|'[^']*'|\\S+)"
+)
 
 /**
- * Redact credentials and connection secrets from diagnostic text. RTMP(S)
- * URLs (whose path carries the stream key) collapse to a placeholder, as do
- * `key=`/`password=`/`token=`-style assignments, including `stream_key` /
- * `streamKey` spellings and quoted JSON-style values (which may contain
- * spaces). Applied to every recorded detail at the
+ * Redact credentials and connection secrets from diagnostic text.
+ * RTMP(S/T/TS) URLs (whose path may carry the stream key) collapse to a
+ * placeholder. Authorization/cookie/API-key headers and sensitive
+ * `key=`/`password=`/`token=`/`signature=` assignments are redacted too,
+ * including `stream_key` / `streamKey` spellings and quoted JSON-style values
+ * (which may contain spaces). Applied to every recorded detail at the
  * [StreamSessionDiagnostics.record] boundary, so no call site can leak by
  * omission. Pure function with no Android dependencies.
  */
@@ -64,6 +69,7 @@ private val BearerPattern = Regex("""(?i)Bearer\s+[A-Za-z0-9\-._~+/=]+""")
 fun sanitizeDiagnosticText(text: String): String =
     RtmpUrlPattern.replace(text, "<url-redacted>")
         .let { HttpUrlPattern.replace(it, "<url-redacted>") }
+        .let { CredentialHeaderPattern.replace(it, "$1$2: <redacted>") }
         .let { BearerPattern.replace(it, "Bearer <redacted>") }
         .let { SecretAssignmentPattern.replace(it, "$1=<redacted>") }
 

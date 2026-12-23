@@ -70,6 +70,12 @@ enum class FailureReason {
     ENCODER_UNAVAILABLE,
     /** The RTMP endpoint dropped or refused the connection. Recoverable. */
     TRANSPORT_FAILED,
+    /** DNS lookup failed before a transport could be opened; bounded retry may help. */
+    DNS_LOOKUP_FAILED,
+    /** The endpoint did not respond before a transport deadline. */
+    TRANSPORT_TIMEOUT,
+    /** TLS negotiation failed without a certificate-identity validation failure. */
+    TLS_NEGOTIATION_FAILED,
     /** TLS chain or peer-name validation failed; never retry the rejected identity. */
     TLS_VALIDATION_FAILED,
     /** A reconnect was refused because it would downgrade a secure session. */
@@ -96,12 +102,17 @@ enum class FailureReason {
      * transport drop qualifies. Authentication, encoder, capture and internal
      * faults are not retried: repeating them would only repeat the fault.
      */
-    val isRecoverable: Boolean get() = this == TRANSPORT_FAILED
+    val isRecoverable: Boolean
+        get() = this == TRANSPORT_FAILED || this == DNS_LOOKUP_FAILED ||
+            this == TRANSPORT_TIMEOUT || this == TLS_NEGOTIATION_FAILED
 
     /** One short user-facing line. Never contains URLs or keys. */
     fun describe(): String = when (this) {
         ENCODER_UNAVAILABLE -> "the device could not start this encoder"
         TRANSPORT_FAILED -> "the stream connection dropped"
+        DNS_LOOKUP_FAILED -> "the destination host could not be resolved"
+        TRANSPORT_TIMEOUT -> "the stream connection timed out"
+        TLS_NEGOTIATION_FAILED -> "the secure connection could not be negotiated"
         TLS_VALIDATION_FAILED -> "the secure server identity could not be verified"
         TLS_DOWNGRADE_BLOCKED -> "a reconnect was blocked to prevent an insecure downgrade"
         INVALID_ENDPOINT -> "the destination address was invalid"
@@ -124,6 +135,12 @@ enum class FailureReason {
         TRANSPORT_FAILED ->
             "Check the stream URL and stream key for this destination and that the " +
                 "network is connected, then start again."
+        DNS_LOOKUP_FAILED ->
+            "Check the destination hostname and your network connection, then start again."
+        TRANSPORT_TIMEOUT ->
+            "Check your network connection and the destination server, then start again."
+        TLS_NEGOTIATION_FAILED ->
+            "Check the destination's secure connection settings and your network, then start again."
         TLS_VALIDATION_FAILED ->
             "Check the endpoint and its certificate; the app will not retry a failed identity check."
         TLS_DOWNGRADE_BLOCKED ->
@@ -161,7 +178,11 @@ enum class FailureReason {
          * are treated as terminal.
          */
         internal fun fromRtmpConnectionFailure(message: String): FailureReason = when {
-            message.startsWith("TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at ") -> TLS_VALIDATION_FAILED
+            message.startsWith("TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at ") ||
+                message.startsWith("TLS_VALIDATION_FAILED at ") -> TLS_VALIDATION_FAILED
+            message.startsWith("TLS_NEGOTIATION_FAILED at ") -> TLS_NEGOTIATION_FAILED
+            message.startsWith("DNS_LOOKUP_FAILED at ") -> DNS_LOOKUP_FAILED
+            message.startsWith("TRANSPORT_TIMEOUT at ") -> TRANSPORT_TIMEOUT
             message == "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)" -> TLS_DOWNGRADE_BLOCKED
             message == "RTMP endpoint rejected (ENDPOINT_INVALID)" -> INVALID_ENDPOINT
             message == "RTMP server rejected a command" || message in permanentServerStatuses -> SERVER_REJECTED

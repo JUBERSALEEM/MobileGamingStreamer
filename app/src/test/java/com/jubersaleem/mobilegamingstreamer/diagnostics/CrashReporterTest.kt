@@ -71,6 +71,25 @@ class CrashReporterTest {
         )
     }
 
+    @Test fun redactCoversTunneledUrlsCredentialHeadersAndAdditionalSecrets() {
+        assertEquals("connect rtmpt://<redacted> failed",
+            CrashReportFormat.redact("connect rtmpt://user:pass@host/app/key failed"))
+        assertEquals("connect rtmpts://<redacted> failed",
+            CrashReportFormat.redact("connect rtmpts://host/app/key?signature=secret failed"))
+        assertEquals("Proxy-Authorization: <redacted>",
+            CrashReportFormat.redact("Proxy-Authorization: Basic dXNlcjpwYXNz"))
+        assertEquals("x-api-key: <redacted>",
+            CrashReportFormat.redact("x-api-key: private-api-key"))
+        assertEquals("Cookie: <redacted>",
+            CrashReportFormat.redact("Cookie: session=private-cookie; path=/"))
+        assertEquals("signature=<redacted> sig=<redacted> session_id=<redacted>",
+            CrashReportFormat.redact("signature=abcdef sig=abcdef session_id=abcdef"))
+        assertEquals("Authorization: <redacted>",
+            CrashReportFormat.redact("Authorization: Bearer private-header"))
+        val once = CrashReportFormat.redact("Authorization: <redacted> key=<redacted>")
+        assertEquals(once, CrashReportFormat.redact(once))
+    }
+
     @Test fun redactLeavesOrdinaryTextAlone() {
         val line = "at com.jubersaleem.mobilegamingstreamer.MainActivity.startBroadcastFlow(MainActivity.kt:1180)"
         assertEquals(line, CrashReportFormat.redact(line))

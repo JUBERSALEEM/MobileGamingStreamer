@@ -33,15 +33,6 @@ object RtmpProviderResolver {
         RtmpProviderIdentity.KICK to listOf("kick.com")
     )
 
-    private val presetIdentities = mapOf(
-        "twitch" to RtmpProviderIdentity.TWITCH,
-        "youtube-key" to RtmpProviderIdentity.YOUTUBE,
-        "facebook" to RtmpProviderIdentity.FACEBOOK,
-        "instagram" to RtmpProviderIdentity.INSTAGRAM,
-        "kick" to RtmpProviderIdentity.KICK,
-        "tiktok" to RtmpProviderIdentity.TIKTOK
-    )
-
     /** Resolve an RTMP(S) URL; unknown, malformed, and missing hosts stay generic. */
     fun fromServerUrl(serverUrl: String?): RtmpProviderIdentity =
         rtmpHost(serverUrl)?.let(::fromHost) ?: RtmpProviderIdentity.GENERIC_RTMP
@@ -56,25 +47,32 @@ object RtmpProviderResolver {
     }
 
     /**
-     * Preset IDs are fixed application identifiers, not editable names. Prefer a
-     * provider host when present and use the trusted preset ID only for a blank
-     * provider-issued host (for example Kick or TikTok before setup).
+     * Preset labels and IDs are presentation/configuration only. Until a
+     * provider supplies an endpoint hostname, identity remains generic RTMP.
      */
-    fun forPreset(presetId: String, serverUrl: String?): RtmpProviderIdentity {
-        val raw = serverUrl?.trim().orEmpty()
-        if (raw.isNotEmpty()) return fromServerUrl(raw)
-        return presetIdentities[presetId.trim().lowercase(Locale.ROOT)]
-            ?: RtmpProviderIdentity.GENERIC_RTMP
-    }
+    fun fromPresetEndpoint(serverUrl: String?): RtmpProviderIdentity = fromServerUrl(serverUrl)
 
     private fun fromHost(host: String): RtmpProviderIdentity = providerDomains.firstOrNull { (_, domains) ->
         domains.any { domain -> host == domain || host.endsWith(".$domain") }
     }?.first ?: RtmpProviderIdentity.GENERIC_RTMP
 
-    private fun rtmpHost(serverUrl: String?): String? =
-        StreamUrlValidator.parseRtmpServerUrl(serverUrl.orEmpty())
-            ?.host
-            ?.trimEnd('.')
-            ?.lowercase(Locale.ROOT)
-            ?.takeIf { it.isNotBlank() }
+    /**
+     * Normalize exactly one DNS root dot and reject malformed/non-DNS hosts
+     * before any provider suffix comparison. IP literals and IDN lookalikes
+     * remain generic; only normalized ASCII DNS names can match provider zones.
+     */
+    private fun rtmpHost(serverUrl: String?): String? {
+        val raw = StreamUrlValidator.parseRtmpServerUrl(serverUrl.orEmpty())?.host
+            ?.lowercase(Locale.ROOT) ?: return null
+        val host = raw.removeSuffix(".")
+        if (host.isBlank() || host.length > 253 || host.endsWith('.')) return null
+        val labels = host.split('.')
+        if (labels.any { label ->
+                label.length !in 1..63 ||
+                    label.first() !in 'a'..'z' && label.first() !in '0'..'9' ||
+                    label.last() !in 'a'..'z' && label.last() !in '0'..'9' ||
+                    label.any { it !in 'a'..'z' && it !in '0'..'9' && it != '-' }
+            }) return null
+        return host
+    }
 }

@@ -62,22 +62,46 @@ class RtmpProviderIdentityTest {
     }
 
     @Test
-    fun endpointIdentityWinsOverPresetHintAndBlankProviderPresetsKeepTheirMark() {
+    fun presetLabelOrIdNeverOverridesHostnameIdentity() {
         assertEquals(RtmpProviderIdentity.YOUTUBE,
-            RtmpProviderResolver.forPreset("twitch", "rtmp://a.rtmp.youtube.com/live2"))
-        assertEquals(RtmpProviderIdentity.TIKTOK,
-            RtmpProviderResolver.forPreset("tiktok", ""))
+            RtmpProviderResolver.fromPresetEndpoint("rtmp://a.rtmp.youtube.com/live2"))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
-            RtmpProviderResolver.forPreset("tiktok", "rtmp://ingest.example.net/live"))
+            RtmpProviderResolver.fromPresetEndpoint(""))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
-            RtmpProviderResolver.forPreset("custom", ""))
+            RtmpProviderResolver.fromPresetEndpoint("rtmp://ingest.example.net/live"))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
-            RtmpProviderResolver.forPreset("tiktok", "https://live.twitch.tv/app"))
+            RtmpProviderResolver.fromPresetEndpoint("https://live.twitch.tv/app"))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
             RtmpProviderResolver.fromServerUrl("rtmp://user:password@live.twitch.tv/app"))
         assertEquals(RtmpProviderIdentity.GENERIC_RTMP,
             RtmpProviderResolver.fromServerUrl("rtmp://live.twitch.tv/app%2fkey"))
         assertEquals(RtmpProviderIdentity.TWITCH,
             RtmpProviderResolver.forDestination("custom-id", "rtmp://live.twitch.tv/app"))
+        assertEquals(RtmpProviderIdentity.TWITCH,
+            RtmpProviderResolver.fromServerUrl("rtmp://live-tyo.twitch.tv./app"))
+        assertEquals(RtmpProviderIdentity.TIKTOK,
+            RtmpProviderResolver.fromServerUrl("rtmps://push-rtmp-us-east.tiktokcdn.com:443/live"))
+        assertEquals(RtmpProviderIdentity.FACEBOOK,
+            RtmpProviderResolver.fromServerUrl("rtmp://live-api-s.facebook.com/rtmp"))
+    }
+
+    @Test
+    fun malformedAndHostLookalikesStayGenericAfterNormalization() {
+        listOf(
+            "rtmp://twitch.tv.attacker.example/live",
+            "rtmp://twitch.tv../live",
+            "rtmp://twitch.tv..attacker.example/live",
+            "rtmp://twitchevil.com/live",
+            "rtmp://-twitch.tv/live",
+            "rtmp://twitch_.tv/live",
+            "rtmp://[2001:db8::1]/live",
+            "rtmp://live.twitch.tv/live%2fsecret",
+            "https://live.twitch.tv/app",
+            "not a url",
+            null
+        ).forEach { endpoint ->
+            assertEquals("$endpoint must not claim a provider", RtmpProviderIdentity.GENERIC_RTMP,
+                RtmpProviderResolver.fromServerUrl(endpoint))
+        }
     }
 }

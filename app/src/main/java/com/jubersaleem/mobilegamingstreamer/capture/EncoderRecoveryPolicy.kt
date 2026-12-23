@@ -24,7 +24,10 @@ internal object EncoderRecoveryPolicy {
      * (never a rewrite of an unclear failure into a known one). */
     fun classify(reason: FailureReason?): EncoderFailureCategory = when (reason) {
         FailureReason.AUTH_REFUSED -> EncoderFailureCategory.AUTH_REFUSED
-        FailureReason.TRANSPORT_FAILED -> EncoderFailureCategory.NETWORK
+        FailureReason.TRANSPORT_FAILED,
+        FailureReason.DNS_LOOKUP_FAILED,
+        FailureReason.TRANSPORT_TIMEOUT -> EncoderFailureCategory.NETWORK
+        FailureReason.TLS_NEGOTIATION_FAILED -> EncoderFailureCategory.UNKNOWN
         FailureReason.TLS_VALIDATION_FAILED,
         FailureReason.TLS_DOWNGRADE_BLOCKED,
         FailureReason.INVALID_ENDPOINT,

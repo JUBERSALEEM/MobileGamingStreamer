@@ -787,7 +787,7 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
-                val identity = RtmpProviderResolver.forPreset(preset.id, preset.serverUrl)
+                val identity = RtmpProviderResolver.fromPresetEndpoint(preset.serverUrl)
                 ProviderMark(identity, size = 22.dp)
                 Text(
                     preset.label,

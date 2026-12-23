@@ -26,7 +26,7 @@ internal fun RtmpPlatformPicker(onPick: (NeuSettingsPresenter.RtmpPreset) -> Uni
                 style = ClayButtonStyle.Raised,
                 leadingContent = {
                     ProviderMark(
-                        RtmpProviderResolver.forPreset(preset.id, preset.serverUrl),
+                        RtmpProviderResolver.fromPresetEndpoint(preset.serverUrl),
                         size = 20.dp
                     )
                 }

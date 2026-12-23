@@ -13,7 +13,13 @@ class EncoderRecoveryPolicyTest {
 
     @Test
     fun networkIsNotEncoderRecoverable() {
-        assertEquals(EncoderFailureCategory.NETWORK, EncoderRecoveryPolicy.classify(FailureReason.TRANSPORT_FAILED))
+        for (reason in listOf(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.DNS_LOOKUP_FAILED,
+            FailureReason.TRANSPORT_TIMEOUT
+        )) {
+            assertEquals(reason.name, EncoderFailureCategory.NETWORK, EncoderRecoveryPolicy.classify(reason))
+        }
         assertFalse(EncoderRecoveryPolicy.isRecoverable(EncoderFailureCategory.NETWORK))
     }
 
@@ -27,6 +33,7 @@ class EncoderRecoveryPolicyTest {
     fun terminalTransportFailuresNeverTriggerEncoderRecovery() {
         for (reason in listOf(
             FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.TLS_NEGOTIATION_FAILED,
             FailureReason.TLS_DOWNGRADE_BLOCKED,
             FailureReason.INVALID_ENDPOINT,
             FailureReason.SERVER_REJECTED
