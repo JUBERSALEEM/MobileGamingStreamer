@@ -136,8 +136,8 @@ val productionSigningVars = listOf(
     "MGS_PRODUCTION_KEY_ALIAS",
     "MGS_PRODUCTION_KEY_PASSWORD",
 )
-gradle.taskGraph.whenReady(Action<TaskExecutionGraph> { graph ->
-    val paths = graph.allTasks.map { it.path }
+gradle.taskGraph.whenReady(Action<TaskExecutionGraph> {
+    val paths = allTasks.map { task -> task.path }
     if (":app:bundleRelease" in paths) {
         throw org.gradle.api.GradleException(
             "Refusing to build a development-signed AAB (:app:bundleRelease). " +
@@ -145,8 +145,8 @@ gradle.taskGraph.whenReady(Action<TaskExecutionGraph> { graph ->
                 "production signing has no fallback to the development key."
         )
     }
-    if (paths.any { ":app:" in it && "playrelease" in it.lowercase() }) {
-        val missing = productionSigningVars.filter { System.getenv(it).isNullOrBlank() }
+    if (paths.any { path -> ":app:" in path && "playrelease" in path.lowercase() }) {
+        val missing = productionSigningVars.filter { name -> System.getenv(name).isNullOrBlank() }
         if (missing.isNotEmpty()) {
             throw org.gradle.api.GradleException(
                 "Production signing requires these environment variables: ${missing.joinToString(", ")}. " +

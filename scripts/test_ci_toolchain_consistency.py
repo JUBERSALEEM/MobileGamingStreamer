@@ -92,9 +92,10 @@ class CiToolchainConsistency(unittest.TestCase):
         self.assertIn("import java.io.File\n", app)
         self.assertNotIn("java.io.File(", app)
         self.assertNotIn("java.io.File.separator", app)
-        # Force the Java Action SAM overload; an untyped or explicitly typed
-        # lambda binds the Groovy Closure overload and fails to compile.
-        self.assertIn("gradle.taskGraph.whenReady(Action<TaskExecutionGraph> { graph ->", app)
+        # Force the Java Action SAM overload with implicit receiver; a lambda
+        # alone binds the Groovy Closure overload and fails to compile.
+        self.assertIn("gradle.taskGraph.whenReady(Action<TaskExecutionGraph> {", app)
+        self.assertIn("val paths = allTasks.map { task -> task.path }", app)
         self.assertNotIn("whenReady { graph:", app)
 
     def test_no_workflow_triggers_another_workflow(self):
