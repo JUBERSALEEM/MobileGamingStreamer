@@ -21,11 +21,23 @@ android {
     }
 
     signingConfigs {
+        // Unchanged development/debug identity (public repository key).
         getByName("debug") {
             storeFile = rootProject.file("debug-signing/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        // Phase 06: owner-controlled Play upload key. Supplied only through
+        // protected environment variables; never hardcoded, never committed,
+        // never falling back to signingConfigs["debug"].
+        create("production") {
+            storeFile = System.getenv("MGS_PRODUCTION_KEYSTORE")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { java.io.File(it) }
+            storePassword = System.getenv("MGS_PRODUCTION_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("MGS_PRODUCTION_KEY_ALIAS")
+            keyPassword = System.getenv("MGS_PRODUCTION_KEY_PASSWORD")
         }
     }
 
@@ -35,10 +47,24 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            // Keep a stable signing identity for this installable development release.
-            // This uses the repository's existing debug key, not a production Play key.
+            // Existing installable development release APK: pinned repository
+            // development key, NOT a Google Play production identity. Existing
+            // development APK workflows and certificate checks are preserved.
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        create("playRelease") {
+            // Google Play upload-signed variant for AAB/APK production builds.
+            // Same applicationId and release version metadata, no .debug suffix,
+            // non-debuggable, no development-key fallback.
+            signingConfig = signingConfigs.getByName("production")
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -94,6 +120,44 @@ android {
                     "--add-opens", "java.base/java.util=ALL-UNNAMED"
                 )
             }
+        }
+    }
+}
+
+// Phase 06 fail-closed signing guard. Runs before any packaging task and
+// reports only variable names / generic path requirements — never values.
+val productionSigningVars = listOf(
+    "MGS_PRODUCTION_KEYSTORE",
+    "MGS_PRODUCTION_KEYSTORE_PASSWORD",
+    "MGS_PRODUCTION_KEY_ALIAS",
+    "MGS_PRODUCTION_KEY_PASSWORD",
+)
+gradle.taskGraph.whenReady { graph: org.gradle.api.execution.TaskExecutionGraph ->
+    val paths = graph.allTasks.map { it.path }
+    if (":app:bundleRelease" in paths) {
+        throw org.gradle.api.GradleException(
+            "Refusing to build a development-signed AAB (:app:bundleRelease). " +
+                "Use :app:bundlePlayRelease with ${productionSigningVars.joinToString(", ")}; " +
+                "production signing has no fallback to the development key."
+        )
+    }
+    if (paths.any { ":app:" in it && "playrelease" in it.lowercase() }) {
+        val missing = productionSigningVars.filter { System.getenv(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw org.gradle.api.GradleException(
+                "Production signing requires these environment variables: ${missing.joinToString(", ")}. " +
+                    "No development-key fallback is permitted. No credential values are logged."
+            )
+        }
+        val keystore = java.io.File(System.getenv("MGS_PRODUCTION_KEYSTORE"))
+        val repoRoot = rootProject.projectDir.canonicalPath
+        val insideRepo = keystore.canonicalPath == repoRoot ||
+            keystore.canonicalPath.startsWith(repoRoot + java.io.File.separator)
+        if (!keystore.isAbsolute || !keystore.isFile || keystore.length() == 0L || insideRepo) {
+            throw org.gradle.api.GradleException(
+                "MGS_PRODUCTION_KEYSTORE must be an absolute path to a non-empty keystore " +
+                    "outside this repository. The path and credentials are never logged."
+            )
         }
     }
 }
