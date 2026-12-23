@@ -1,3 +1,5 @@
+import org.gradle.api.Action
+import org.gradle.api.execution.TaskExecutionGraph
 import java.io.File
 
 plugins {
@@ -134,7 +136,7 @@ val productionSigningVars = listOf(
     "MGS_PRODUCTION_KEY_ALIAS",
     "MGS_PRODUCTION_KEY_PASSWORD",
 )
-gradle.taskGraph.whenReady { graph ->
+gradle.taskGraph.whenReady(Action<TaskExecutionGraph> { graph ->
     val paths = graph.allTasks.map { it.path }
     if (":app:bundleRelease" in paths) {
         throw org.gradle.api.GradleException(
@@ -162,7 +164,7 @@ gradle.taskGraph.whenReady { graph ->
             )
         }
     }
-}
+})
 
 dependencies {
     implementation("io.grpc:grpc-okhttp:1.75.0")

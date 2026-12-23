@@ -89,11 +89,13 @@ class CiToolchainConsistency(unittest.TestCase):
         # extension shadows the java package) and :135 typed whenReady lambda
         # binding to Closure instead of Action.
         app = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
-        self.assertTrue(app.startswith("import java.io.File\n"))
+        self.assertIn("import java.io.File\n", app)
         self.assertNotIn("java.io.File(", app)
         self.assertNotIn("java.io.File.separator", app)
-        self.assertIn("gradle.taskGraph.whenReady { graph ->", app)
-        self.assertNotIn("whenReady { graph: org.gradle.api.execution.TaskExecutionGraph ->", app)
+        # Force the Java Action SAM overload; an untyped or explicitly typed
+        # lambda binds the Groovy Closure overload and fails to compile.
+        self.assertIn("gradle.taskGraph.whenReady(Action<TaskExecutionGraph> { graph ->", app)
+        self.assertNotIn("whenReady { graph:", app)
 
     def test_no_workflow_triggers_another_workflow(self):
         for wf in sorted(WORKFLOWS.glob("*.yml")):
