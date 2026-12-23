@@ -70,5 +70,64 @@ class PlayPrivacyBoundaries(unittest.TestCase):
         self.assertIn("generation != authGeneration", source("chat/YouTubeChatProvider.kt"))
         self.assertIn("generation != authGeneration", source("chat/TwitchChatProvider.kt"))
 
+    def test_optional_pipeline_recording_is_disclosed_in_all_policy_surfaces(self):
+        # Phase 07: PipelineRecording.kt collects device model, Android API,
+        # app version/package and installed APK SHA-256 plus numeric stage
+        # windows; PipelineDiagnosticsCard only exports/shares on user action.
+        recorder = source("diagnostics/PipelineRecording.kt")
+        for field in ('"version"', '"versionCode"', '"package"', '"deviceModel"',
+                      '"androidApi"', '"installedBaseApkSha256"'):
+            self.assertIn(field, recorder)
+        ui = source("PipelineDiagnosticsCard.kt")
+        self.assertIn("FileProvider.getUriForFile", ui)
+        self.assertIn("Intent.ACTION_SEND", ui)
+        for policy in (source("ProductPages.kt"), (ROOT / "docs/privacy-policy.html").read_text()):
+            for phrase in ("pipeline diagnostic recording", "disabled by default", "one hour",
+                           "device model", "Android API level", "SHA-256 hash",
+                           "SAVE JSON REPORT", "SHARE JSON REPORT", "app-private cache",
+                           "only when you choose", "does not automatically upload",
+                           "stream keys", "destination URLs", "chat messages", "screen images or audio"):
+                self.assertIn(phrase, policy)
+
+    def test_declared_permission_and_foreground_service_surface_is_pinned(self):
+        android = "{http://schemas.android.com/apk/res/android}"
+        manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+        permissions = {n.get(android + "name") for n in manifest.findall("uses-permission")}
+        self.assertEqual({
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "android.permission.FOREGROUND_SERVICE_CAMERA",
+            "android.permission.RECORD_AUDIO",
+            "android.permission.CAMERA",
+            "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "${applicationId}.permission.INTERNAL_CONTROL",
+        }, permissions)
+        services = {n.get(android + "name"): n.get(android + "foregroundServiceType")
+                    for n in manifest.findall("application/service")}
+        self.assertEqual("mediaProjection|microphone|camera", services[".capture.RtmpBroadcastService"])
+        self.assertEqual("mediaProjection", services[".capture.ScreenCaptureService"])
+        self.assertEqual("mediaProjection", services["com.arcstream.studio.capture.ScreenCaptureService"])
+        self.assertIsNone(services[".overlay.FloatingControlService"])
+        self.assertIsNone(services[".capture.MgsMicAccessibilityService"])
+        gradle = (ROOT / "app/build.gradle.kts").read_text()
+        self.assertIn("compileSdk = 36", gradle)
+        self.assertIn("targetSdk = 36", gradle)
+        self.assertIn("minSdk = 29", gradle)
+        self.assertIn('implementation("com.google.android.gms:play-services-auth:20.7.0")', gradle)
+        for forbidden in ("firebase", "crashlytics", "admob", "play-services-ads", "analytics"):
+            self.assertNotIn(forbidden, gradle.lower())
+
+    def test_chat_and_probe_transport_is_tls_only(self):
+        text = source("chat/HttpTransport.kt")
+        self.assertIn("TLS-only (http:// refused)", text)
+        self.assertTrue(source("chat/TwitchChatProvider.kt").count('endpointIdentificationAlgorithm = "HTTPS"') >= 1)
+        probe = source("capture/StartupUploadCapacityProbe.kt")
+        self.assertIn('private const val UPLOAD_ENDPOINT = "https://speed.cloudflare.com/__up"', probe)
+
 if __name__ == "__main__":
     unittest.main()
