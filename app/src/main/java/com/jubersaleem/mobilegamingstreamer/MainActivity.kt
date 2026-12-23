@@ -3654,7 +3654,7 @@ class MainActivity : ComponentActivity() {
         val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
             DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
         } }
-        return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.route(
+        return com.jubersaleem.mobilegamingstreamer.capture.StartupSelectionPipeline.routeWithFormatProbe(
             report, requested, liveCapabilityProbe())
     }
 
