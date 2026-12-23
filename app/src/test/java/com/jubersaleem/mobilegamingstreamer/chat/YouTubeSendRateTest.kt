@@ -56,6 +56,29 @@ class YouTubeSendRateTest {
         override fun dropCached(accessToken: String) {}
     }
 
+    /** An idle gRPC stream keeps this test focused on send spacing, not REST's 180 s floor. */
+    private class FakeStream : YouTubeChatStream {
+        @Volatile override var open = false
+        private var firstPage = true
+
+        override fun start(token: String, chatId: String, pageToken: String?) {
+            open = true
+            firstPage = true
+        }
+
+        override fun next(wallMs: Long): YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>? {
+            if (!open || !firstPage) return null
+            firstPage = false
+            return YouTubeChatApi.ApiOutcome.Ok(
+                YouTubeChatApi.ChatPage(emptyList(), null, 60_000L, offline = false)
+            )
+        }
+
+        override fun close() {
+            open = false
+        }
+    }
+
     private class FakeHost : ChatSessionHost {
         val events = LinkedBlockingQueue<Pair<ChatConnectionState, String?>>()
         val sends = LinkedBlockingQueue<ChatSend>()
@@ -69,7 +92,7 @@ class YouTubeSendRateTest {
         }
 
         override fun postNote(provider: ChatProviderId, key: String, value: String) {}
-        override fun elapsedMs(): Long = System.currentTimeMillis()
+        override fun elapsedMs(): Long = System.nanoTime() / 1_000_000L
         override fun wallMs(): Long = System.currentTimeMillis()
     }
 
@@ -106,12 +129,13 @@ class YouTubeSendRateTest {
             }
         }
         val host = FakeHost()
-        // The subject here is SEND spacing at the 5 s poll floor, so the
-        // provider is built with the explicit 5 s compatibility cadence
-        // (the 20 s default freshness would stretch the second tick
-        // beyond this test's windows without changing what it pins).
+        // Keep the worker active without REST polling so this pins the
+        // limiter's 1.5 s spacing rather than the REST-only 180 s quota floor.
         val provider = YouTubeChatProvider(
-            transport, FakeSupplier(), chatFreshnessMs = YouTubeChatApi.FRESHNESS_COMPAT_MS
+            transport,
+            FakeSupplier(),
+            chatFreshnessMs = YouTubeChatApi.FRESHNESS_COMPAT_MS,
+            stream = FakeStream()
         )
         val first = provider.queueSend("one")
         val second = provider.queueSend("two")
@@ -123,12 +147,12 @@ class YouTubeSendRateTest {
             val done1 = host.sends.poll(10, TimeUnit.SECONDS)!!
             assertEquals(first, done1.localId)
             assertEquals(ChatSendState.SENT, done1.state)
-            // Spacing + the 5s poll floor: nothing more for a while.
-            assertNull(host.sends.poll(3, TimeUnit.SECONDS))
-            // The limited entry was NOT failed — it sends next tick.
-            val sending2 = host.sends.poll(12, TimeUnit.SECONDS)!!
+            // The limiter leaves the second entry queued until 1.5 s have
+            // elapsed from the first send; it is not failed or dropped.
+            assertNull(host.sends.poll(750, TimeUnit.MILLISECONDS))
+            val sending2 = host.sends.poll(5, TimeUnit.SECONDS)!!
             assertEquals(second, sending2.localId)
-            val done2 = host.sends.poll(12, TimeUnit.SECONDS)!!
+            val done2 = host.sends.poll(5, TimeUnit.SECONDS)!!
             assertEquals(second, done2.localId)
             assertEquals(ChatSendState.SENT, done2.state)
             assertEquals(

@@ -176,7 +176,16 @@ class YouTubeChatTransportCoordinator(
                 return FailureAction.RENEW_AUTH
             }
             FailureKind.QUOTA -> return FailureAction.HALT_QUOTA
-            FailureKind.TERMINAL -> return FailureAction.HALT_TERMINAL
+            FailureKind.TERMINAL -> {
+                // The provider owns semantic recovery. In particular, a
+                // liveChatNotFound stream error is terminal for this RPC,
+                // but the caller must re-resolve the chat id and open a new
+                // stream. grpcOpenAttemptStarted() left the retry deadline
+                // at Long.MAX_VALUE; release that deadline before returning
+                // the error to the provider's bounded policy.
+                if (fallbackActive) nextGrpcProbeAtMs = nowMs else nextGrpcRetryAtMs = nowMs
+                return FailureAction.HALT_TERMINAL
+            }
             FailureKind.UNSUPPORTED -> {
                 grpcUnsupported = true
                 enterFallback(nowMs, allowProbe = false)
@@ -216,6 +225,21 @@ class YouTubeChatTransportCoordinator(
             )
             nextGrpcRetryAtMs = nowMs + delay
             FailureAction.RETRY_GRPC
+        }
+    }
+
+    /**
+     * A newly authorized token can make a previous authentication failure
+     * recoverable. Do not leave work parked behind a REST freshness or
+     * fallback quota floor after the credential changes. Keep the explicit
+     * session-quota pause intact and preserve transport metrics.
+     */
+    @Synchronized
+    fun authenticationRecovered(nowMs: Long) {
+        if (!restPausedForQuota) nextRestPollAtMs = nowMs
+        if (grpcAvailable && !grpcUnsupported) {
+            if (fallbackActive) nextGrpcProbeAtMs = nowMs
+            else nextGrpcRetryAtMs = nowMs
         }
     }
 

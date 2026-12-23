@@ -992,6 +992,11 @@ class YouTubeChatProvider(
                     cancelReceiveStream(markUnknown = true, invalidateCoordinator = true)
                     streamToken = tokens.accessToken
                     nextIdentityAttemptMs = 0L
+                    // The previous credential may have left REST behind its
+                    // 180 s quota/freshness floor or gRPC behind an auth
+                    // retry deadline. A fresh grant is a recovery boundary:
+                    // make the next authorized request eligible immediately.
+                    transportCoordinator.authenticationRecovered(safeElapsedNow(host))
                 }
 
                 // 1b. Channel identity for the "connected as" line (once per grant).
@@ -1773,6 +1778,10 @@ class YouTubeChatProvider(
                             )
                         )
                     }
+                    // The auth recovery is valid even if Play services returns
+                    // the same token string; wake REST/gRPC scheduling after
+                    // the failed credential attempt in either case.
+                    transportCoordinator.authenticationRecovered(safeElapsedNow(host))
                     return true
                 }
                 is SilentAuth.NeedsInteraction -> {

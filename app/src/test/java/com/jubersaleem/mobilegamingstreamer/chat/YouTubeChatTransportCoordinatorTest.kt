@@ -205,7 +205,7 @@ class YouTubeChatTransportCoordinatorTest {
     }
 
     @Test
-    fun authFailuresTakeRenewalPathAndDoNotTriggerRestFallback() {
+    fun authFailuresTakeRenewalPathAndFreshCredentialsResumeImmediately() {
         val coordinator = YouTubeChatTransportCoordinator(grpcAvailable = true)
         coordinator.grpcOpenAttemptStarted(0L)
         assertEquals(
@@ -216,6 +216,32 @@ class YouTubeChatTransportCoordinatorTest {
         assertEquals(1, snapshot.authRetries)
         assertFalse(snapshot.fallbackActive)
         assertEquals(YouTubeChatTransportCoordinator.ReceiveTransport.WAIT, coordinator.next(1L).transport)
+        coordinator.authenticationRecovered(2L)
+        assertEquals(YouTubeChatTransportCoordinator.ReceiveTransport.GRPC, coordinator.next(2L).transport)
+
+        val restOnly = YouTubeChatTransportCoordinator(grpcAvailable = false)
+        restOnly.restRequestStarted()
+        restOnly.restRequestFailed(0L, 2_000L)
+        assertEquals(
+            YouTubeChatTransportCoordinator.REST_FALLBACK_MIN_POLL_MS - 1L,
+            restOnly.next(1L).waitMs
+        )
+        restOnly.authenticationRecovered(2L)
+        assertEquals(YouTubeChatTransportCoordinator.ReceiveTransport.REST, restOnly.next(2L).transport)
+    }
+
+    @Test
+    fun terminalStreamErrorsReleaseTheOpenDeadlineForProviderRecovery() {
+        val coordinator = YouTubeChatTransportCoordinator(grpcAvailable = true)
+        assertEquals(YouTubeChatTransportCoordinator.ReceiveTransport.GRPC, coordinator.next(0L).transport)
+        coordinator.grpcOpenAttemptStarted(0L)
+        assertEquals(
+            YouTubeChatTransportCoordinator.FailureAction.HALT_TERMINAL,
+            coordinator.grpcFailed(1L, YouTubeChatTransportCoordinator.FailureKind.TERMINAL)
+        )
+        // A terminal RPC result is returned to the provider, whose bounded
+        // chat-not-found policy may resolve a new ID and open another stream.
+        assertEquals(YouTubeChatTransportCoordinator.ReceiveTransport.GRPC, coordinator.next(1L).transport)
     }
 
     @Test
