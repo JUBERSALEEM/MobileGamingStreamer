@@ -298,6 +298,17 @@ Detailed record: [`Phase 03 RTMP diagnostics, failure classification and provide
 - [ ] Android/Gradle build, Android lint, and CI qualification of this worktree are NOT VERIFIED (global CI freeze; no Android SDK/Gradle locally). One unrelated nested Kotlin harness (`test_audio_learning_context`) is blocked by missing `kotlinx-coroutines-core-jvm` in the reconstructed local toolchain.
 - [ ] Physical-device/provider compatibility, real ingest/receiver proof, and long-session/thermal validation remain NOT VERIFIED.
 
+## Phase 03A — Production video pipeline integrity (current workstream)
+
+Detailed record: [`Phase 03A production video pipeline integrity`](PHASE03A_VIDEO_PIPELINE_INTEGRITY.md). Scoped to the real production capture → GPU scene → MediaCodec → H.264 → RTMP path (single-output, independent GPU multistream and shared RootEncoder output); diagnostic-only `ScreenCaptureService` / `H264SurfaceEncoder` excluded. Does not change Phase 01/02/03 evidence or its open device gates.
+
+- [x] Audit all six screenshot categories (A YouTube portrait background, B gameplay corruption, C GPU texture/geometry, D encoder quality/bitrate, E H.264/RTMP delivery, F receiver playback) against production code; the screenshot is a reference, not proof of an internal failure.
+- [x] Demonstrate and fix the missing top-left → bottom-left OpenGL viewport origin conversion in `OutputGlProgram.draw()` via `OutputTransform.bottomLeftViewport`; add 8 focused `OutputViewportTest` regression cases (asymmetric placement, odd-letterbox 1-pixel shift, FIT/FILL/CROP, letterbox/pillarbox, multiple resolutions, orientation changes, rotation, bounds) and verify the real draw path with a local GL-stub harness (baseline fails, fixed passes).
+- [x] Verify SurfaceTexture latch/transform/stale-frame handling, EGL lifecycle and cleanup, direct GPU-to-encoder architecture, MediaCodec config/drain/backpressure/Smart Auto, SPS/PPS/AVC packetization, CTS/keyframes and multistream isolation; no speculative bitrate/resolution/FPS changes and no blanket quality cap.
+- [x] Local validation: 34 focused Kotlin tests, 1,232 comprehensive Kotlin tests (144 classes), 304 Python tests, RTMP/scene-engine/rootencoder manifests, duplicate-import scan and `git diff --check` all PASS.
+- [ ] Android/Gradle build, Android lint and CI qualification of this worktree are NOT VERIFIED (global CI freeze; no Android SDK/Gradle locally). `test_audio_learning_context` remains blocked by missing JVM `kotlinx-coroutines-core-jvm` in the reconstructed local toolchain.
+- [ ] Reproducible device/receiver comparison plan defined; local screen recording, encoder/receiver recording, YouTube landscape/portrait comparison, single/multistream and thermal/latency/AV-sync proof remain **DEVICE PENDING / BLOCKED**.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,

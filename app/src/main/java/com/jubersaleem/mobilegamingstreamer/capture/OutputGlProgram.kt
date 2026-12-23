@@ -130,7 +130,12 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         // Then draw the picture into its own destination rectangle.
-        GLES20.glViewport(destLeft, destTop, destWidth, destHeight)
+        // Placement is top-left pixels; GL's viewport origin is bottom-left.
+        val glViewport = OutputTransform.bottomLeftViewport(
+            outputWidth, outputHeight,
+            OutputTransform.Rect(destLeft, destTop, destWidth, destHeight)
+        )
+        GLES20.glViewport(glViewport.left, glViewport.top, glViewport.width, glViewport.height)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(if (externalTexture) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D, oesTextureId)
