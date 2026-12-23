@@ -276,10 +276,14 @@ Detailed record: [`Phase 02 RTMP transport hardening`](PHASE02_RTMP_TRANSPORT_HA
 
 - [x] Enforce certificate-chain and SAN hostname verification for direct RTMPS and tunneled HTTPS; reject redirects and fail closed on invalid peers.
 - [x] Bound and serialize tunnel I/O, fence close/cancellation, and count media writes only after the containing HTTP send succeeds.
-- [x] Bind one-shot RTMP authorization to an exact destination across reconnects; clear it at explicit/terminal lifecycle boundaries.
+- [x] Bind staged RTMP authorization to an exact destination and retain active credentials only for a same-destination reconnect; incomplete pairs and explicit clears retire pending/active state.
+- [x] Preserve typed permanent failures for TLS identity/downgrade errors, invalid endpoints, and permanent server statuses; keep ambiguous `Connect.Closed`/`Publish.Failed` retryable.
 - [x] Repair three Python JVM-harness source lists and update the RTMP receive-loop source guard.
-- [x] Local validation: RTMP manifest, focused RTMP/TLS/tunnel JVM assertions, capture contract suite, audio DSP, full Python discovery, duplicate-import scan, and whitespace check.
-- [ ] Android build/CI, physical-device/provider compatibility, real ingest/receiver proof, and long-session validation — NOT VERIFIED; remain separate external gates.
+- [x] Local source validation: RTMP manifest, scene-engine provenance, duplicate-import scan, release/workflow/native-page checks, streaming wiring, and 304 Python-only tests passed. Historical focused RTMP/TLS/tunnel JVM assertions and audio/capture harness evidence remain recorded in the detailed report.
+- [x] Investigate and resolve the #919/#920 verify-only failures (auth recovery cadence, gRPC terminal-stream retry deadline, REST-only test cadence assumptions, stale telemetry/source assertions); final current-SHA run passed.
+- [x] Current-SHA `verify_only` for `7bc0b164c91612b44448b6bbde8365768615f1bc` passed compile, production/instrumentation source checks, all Gradle JVM/module tests, review rendering/source attestation, and Android lint (run [#921](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/51259539140)); evidence artifact retained.
+- [x] Non-publishing release verification for the same source SHA passed release build/lint, signer/package identity, APK alignment, DEX, and native-page attestation (run [#922](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/51260922188)); evidence artifact retained, no release/tag published.
+- [ ] Physical-device/provider compatibility, real ingest/receiver proof, and long-session/thermal validation remain NOT VERIFIED; Phase 03 has not started.
 
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
