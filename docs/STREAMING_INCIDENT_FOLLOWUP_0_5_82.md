@@ -19,3 +19,12 @@ Status: **DEVICE PENDING / EVIDENCE MISSING** — no device or receiver reproduc
 - No Phase 06 change touches streaming code or policy; `scripts/verify_streaming_wiring.py` and Phase 02/03/03A/04 evidence remain intact.
 - Do not treat JVM/source checks or Phase 06 signing/AAB work as incident resolution.
 - Scheduling, instrumentation and acceptance of the six items above belong to the streaming reliability workstreams and Phase 09 physical-device acceptance.
+
+## Phase 03B follow-up evidence additions (2026-12-15)
+
+Without claiming to have found the v0.5.82 root cause, the Phase 03B follow-up adds observable evidence for items 1–4 of the table above:
+- `PipelineRecording` now exports per-destination `framing` (source/canvas/crop/destination/encoder dimensions, scaling, rotation, frame-size mismatch) and `recovery` (phase, attempts used/remaining, stalled ms, last delivery event), plus bounded enum-only `STALL_RECOVERY_SCHEDULED`, `STREAM_RETRY_FIRED` and `WATCHDOG_STOP` events.
+- `DiagnosticsReport` / `PipelineRecording.textReport()` render these as a user-controlled plain-text report with `NOT AVAILABLE` for unmeasured metrics, explicitly distinguishing local render/encoder FPS from receiver playback FPS and configured/encoded/delivered bitrate.
+- `RtmpBroadcastService` realigns RootEncoder's decrementing retry budget with the driver's per-episode remaining attempts before a socket-only retry, preventing an exhausted transport `reTries` counter from ending a session with live capture consent.
+
+The six required evidence items remain **MISSING / DEVICE PENDING** until the owner runs the device and receiver reproduction. Network congestion is NOT claimed as the v0.5.82 cause.

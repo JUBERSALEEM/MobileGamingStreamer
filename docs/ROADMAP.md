@@ -321,6 +321,18 @@ Detailed record: [`Phase 03B video output clarity and continuity`](PHASE03B_VIDE
 - [x] Local validation: 11/11 Phase 03B harness tests PASS; full Python discovery **433 / 424 passed / 0 failed / 9 BLOCKED**; pinned manifests, duplicate imports and `git diff --check` PASS.
 - [ ] Kotlin/JVM compilation and 7 new Kotlin regression tests are **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Local screen recording, RTMP receiver capture (BT.709 VUI/IDR/PTS), YouTube portrait comparison and uplink-stall drill remain **DEVICE PENDING / BLOCKED**; no user-visible blur/cut/pause resolution is claimed.
 
+### Phase 03B follow-up — framing, quality and diagnostic corrections
+
+Starting HEAD `dc663a1cc97bdf19728d58c36e2654eac502d315`; all Phase 03B fixes preserved. No CI, APK/AAB build, version bump or Play submission.
+
+- [x] Audit full production framing path (`OutputTransform`, `OutputGlProgram`, `CaptureTextureTransform`, `DualOutputEngine.drawPipeline`, `DirectSceneGlRenderer`, `DestinationSceneGlRenderer`, `FitMath`) and validate 573 deterministic placement checks (required resolution matrix, 4 rotations, pan/tilt boundaries, odd canvas, multi-destination); no additional geometry defect demonstrated; Phase 03A bottom-left viewport conversion intact.
+- [x] Fix `OutputPipeline.applyBitrateMode()` API ≥ 29 → API ≥ 21 so CBR-capable encoders on API 21–28 match classic rate control (VBR fallback preserved).
+- [x] Align local MP4 recording `csd-0` BT.709 colour metadata with patched RTMP streaming SPS via `VideoEncoder.isBt709Forced()` + `DisplayBase.getVideoData.onVideoFormat()`; update both pinned upstream manifests.
+- [x] Align RootEncoder's decrementing `reTries` budget with `StreamRecoveryDriver`'s per-episode remaining attempts before socket-only retry, isolating primary and secondary destinations.
+- [x] Improve exported diagnostics: typed evidence sections with `NOT AVAILABLE` for unknown metrics, honest local-FPS/bitrate boundary lines, framing/recovery JSON + plain-text export (`SAVE TEXT REPORT`), bounded enum-only watchdog/recovery events and ABI header; every string sanitized.
+- [x] Local validation: framing matrix 9/9 (573 placements), Phase 03B clarity 11/11, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, manifests, privacy/signing/wiring/duplicate-import checks and `git diff --check` PASS.
+- [ ] Kotlin/JVM compilation and new/extended JUnit tests remain **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Physical-device, receiver, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no "video output fixed" claim.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,

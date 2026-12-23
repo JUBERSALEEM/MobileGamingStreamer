@@ -1388,6 +1388,10 @@ internal class DualOutputEngine(
     /** Immutable requested settings only; never exposes transport endpoints/keys. */
     fun diagnosticProfile(slot: Int): DestinationProfile? = inputs.getOrNull(slot)?.profile
 
+    /** Captured frame dims used by this engine's placements, or null before start. */
+    fun diagnosticSourceDimensions(): Pair<Int, Int>? =
+        sourceWidth.takeIf { it > 0 && sourceHeight > 0 }?.let { it to sourceHeight }
+
     fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         return synchronized(stateLock) { outputs[id] }?.deliverySnapshot()

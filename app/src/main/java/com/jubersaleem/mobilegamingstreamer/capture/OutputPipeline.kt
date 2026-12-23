@@ -396,7 +396,10 @@ internal class OutputPipeline(
      * hardware encoder advertises it, VBR otherwise. VBR leaves static-then-motion
      * gameplay starved and macroblocked on codecs that conserve bits too eagerly. */
     private fun applyBitrateMode(format: MediaFormat, codecInfo: MediaCodecInfo) {
-        if (android.os.Build.VERSION.SDK_INT < 29) return
+        // KEY_BITRATE_MODE and CodecUtil.isCBRModeSupported are available from
+        // API 21 (matching RootEncoder's VideoEncoder). Guarding at 29 used to
+        // leave API 21-28 devices on default VBR even when CBR was advertised.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP) return
         val cbr = try {
             CodecUtil.isCBRModeSupported(codecInfo, MediaFormat.MIMETYPE_VIDEO_AVC)
         } catch (_: Exception) { false }

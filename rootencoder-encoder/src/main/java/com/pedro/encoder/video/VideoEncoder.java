@@ -358,6 +358,11 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
     this.forceBt709Color = enabled;
   }
 
+  /** Whether the streaming SPS VUI patch is also applied to the recording format. */
+  public boolean isBt709Forced() {
+    return forceBt709Color;
+  }
+
   @Override
   public void inputYUVData(@NonNull Frame frame) {
     if (running && !queue.offer(frame)) {

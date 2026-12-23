@@ -12,6 +12,12 @@ import com.jubersaleem.mobilegamingstreamer.capture.sanitizeDiagnosticText
  * production, per-output connection truth, YouTube error categories,
  * chat worker truth, and quota ledger state with timestamps.
  *
+ * Phase 03B follow-up adds typed, optional evidence sections for
+ * framing, rendering, encoding, per-destination transport, audio and
+ * health. Every field is sourced from session-scoped counters or system
+ * identity; absent measurements render `NOT AVAILABLE`, never an
+ * invented number or a claim of receiver playback.
+ *
  * Privacy (pinned by tests): the inputs carry NO key material — keys
  * and tokens never enter this builder (callers pass presence flags
  * and redacted labels only) — and every free-text detail passes
@@ -21,6 +27,9 @@ import com.jubersaleem.mobilegamingstreamer.capture.sanitizeDiagnosticText
  * Pure Kotlin with no Android dependencies.
  */
 object DiagnosticsReport {
+    /** Marker used whenever a measurement is genuinely unavailable. */
+    const val NOT_AVAILABLE = "NOT AVAILABLE"
+
     /** One redacted destination row (key-free by construction). */
     data class DestinationRow(
         val label: String,
@@ -37,6 +46,105 @@ object DiagnosticsReport {
         val offsetSec: Long,
         val id: String,
         val detail: String
+    )
+
+    /** Build and device identity; only fields actually supplied are printed. */
+    data class DeviceEvidence(
+        val versionName: String? = null,
+        val versionCode: Long? = null,
+        val androidApi: Int? = null,
+        val deviceModel: String? = null,
+        val abi: String? = null,
+        val encoderIdentity: String? = null,
+        val codec: String? = null,
+        val selectedWidth: Int? = null,
+        val selectedHeight: Int? = null,
+        val selectedFps: Int? = null
+    )
+
+    /** Resolved geometry for one output; all rectangles in top-left pixels. */
+    data class FramingEvidence(
+        val sourceWidth: Int? = null,
+        val sourceHeight: Int? = null,
+        val canvasWidth: Int? = null,
+        val canvasHeight: Int? = null,
+        val scaling: String? = null,
+        val rotationDegrees: Int? = null,
+        val cropRect: String? = null,
+        val destinationRect: String? = null,
+        val encoderWidth: Int? = null,
+        val encoderHeight: Int? = null,
+        val frameSizeMismatch: Boolean? = null
+    )
+
+    /** Local rendering evidence; stage event rates are not receiver FPS. */
+    data class RenderingEvidence(
+        val renderedFrames: Long? = null,
+        val localRenderCadenceFps: Double? = null,
+        val droppedFrames: Long? = null,
+        val gpuTimingMs: Double? = null,
+        val eglContextLossCount: Int? = null,
+        val shaderOrRenderErrorCount: Int? = null,
+        val stageEventCounts: List<String> = emptyList()
+    )
+
+    /** Local codec evidence; configured and encoded bitrates are distinct. */
+    data class EncoderEvidence(
+        val encodedFrames: Long? = null,
+        val localEncodedFps: Double? = null,
+        val encoderQueueDepth: Int? = null,
+        val ptsProgression: String? = null,
+        val encoderErrorCount: Int? = null,
+        val encoderRecreationCount: Int? = null,
+        val configuredBitrateBps: Long? = null,
+        val encodedBitrateBps: Long? = null
+    )
+
+    /** Per-destination transport evidence; no credentials or endpoints. */
+    data class TransportEvidence(
+        val slot: Int,
+        val state: String? = null,
+        val videoBytesWritten: Long? = null,
+        val confirmedVideoProgress: Boolean? = null,
+        val writeFailureCount: Int? = null,
+        val queueDepth: Int? = null,
+        val writeIntervalMeanMs: Double? = null,
+        val reconnectAttempts: Int? = null,
+        val recoveryResult: String? = null,
+        val stalledMs: Long? = null,
+        val deliveredBitrateBps: Long? = null
+    )
+
+    /** Audio route/progress evidence; no microphone content. */
+    data class AudioEvidence(
+        val source: String? = null,
+        val route: String? = null,
+        val encodingStatus: String? = null,
+        val packetProgress: Long? = null,
+        val timestampDiscontinuities: Long? = null,
+        val avSyncEvidence: String? = null
+    )
+
+    /** Process health evidence already supported by the phone recorder. */
+    data class HealthEvidence(
+        val cpuMs: Long? = null,
+        val pssKb: Int? = null,
+        val thermalStatus: String? = null,
+        val gcCount: Long? = null,
+        val workloadAdmissionEvents: Long? = null,
+        val watchdogTransitions: Long? = null,
+        val captureInterruptions: Long? = null
+    )
+
+    /** Optional structured evidence assembled from real session counters. */
+    data class Evidence(
+        val device: DeviceEvidence? = null,
+        val framing: FramingEvidence? = null,
+        val rendering: RenderingEvidence? = null,
+        val encoder: EncoderEvidence? = null,
+        val transport: List<TransportEvidence> = emptyList(),
+        val audio: AudioEvidence? = null,
+        val health: HealthEvidence? = null
     )
 
     /** All report inputs (assembled by the Android collector). */
@@ -58,7 +166,8 @@ object DiagnosticsReport {
         val outputsLine: String = "",
         val youTubeErrorsLine: String = "",
         val chatLine: String = "",
-        val quotaLine: String = ""
+        val quotaLine: String = "",
+        val evidence: Evidence? = null
     )
 
     /** Render the full report. Never throws. */
@@ -121,12 +230,77 @@ object DiagnosticsReport {
                 lines.appendLine("  $offset ${safe(incident.id)} ${safe(incident.detail)}")
             }
         }
+        input.evidence?.let { appendEvidence(lines, it) }
+        lines.appendLine("Evidence boundaries: local render/encoder FPS are NOT receiver playback FPS (receiver FPS $NOT_AVAILABLE).")
+        lines.appendLine("Bitrates: configured (requested) ≠ encoded (compressed codec output) ≠ delivered (socket bytes written); none is receiver throughput.")
         lines.append(
             "Privacy: stream keys, OAuth tokens, passwords and chat " +
                 "message text are never included in this report."
         )
         return lines.toString()
     }
+
+    private fun appendEvidence(lines: StringBuilder, evidence: Evidence) {
+        lines.appendLine("--- Measured evidence ---")
+        evidence.device?.let { d ->
+            lines.appendLine("Build and device:")
+            lines.appendLine("  version ${v(d.versionName)} (code ${v(d.versionCode)}) • Android API ${v(d.androidApi)} • model ${v(d.deviceModel)} • ABI ${v(d.abi)}")
+            lines.appendLine("  encoder ${v(d.encoderIdentity)} (${v(d.codec)}) • output ${dim(d.selectedWidth, d.selectedHeight)} @ ${v(d.selectedFps)} fps")
+        }
+        evidence.framing?.let { f ->
+            lines.appendLine("Video framing (top-left pixels):")
+            lines.appendLine("  source ${dim(f.sourceWidth, f.sourceHeight)} → canvas ${dim(f.canvasWidth, f.canvasHeight)} • scaling ${v(f.scaling)} • rotation ${v(f.rotationDegrees)}°")
+            lines.appendLine("  crop ${v(f.cropRect)} → destination ${v(f.destinationRect)} • encoder ${dim(f.encoderWidth, f.encoderHeight)} • frame-size mismatch ${v(f.frameSizeMismatch)}")
+        }
+        evidence.rendering?.let { r ->
+            lines.appendLine("Rendering (local stage evidence):")
+            lines.appendLine("  rendered frames ${v(r.renderedFrames)} • local render cadence ${v(r.localRenderCadenceFps)} fps • dropped frames ${v(r.droppedFrames)}")
+            lines.appendLine("  GPU timing ${ms(r.gpuTimingMs)} • EGL/context loss ${v(r.eglContextLossCount)} • shader/render errors ${v(r.shaderOrRenderErrorCount)}")
+            if (r.stageEventCounts.isNotEmpty()) {
+                lines.appendLine("  stage event counts (5s window):")
+                for (entry in r.stageEventCounts.take(12)) lines.appendLine("    - ${safe(entry)}")
+            }
+        }
+        evidence.encoder?.let { e ->
+            lines.appendLine("Encoder (local):")
+            lines.appendLine("  encoded frames ${v(e.encodedFrames)} • local encoded cadence ${v(e.localEncodedFps)} fps • queue depth ${v(e.encoderQueueDepth)}")
+            lines.appendLine("  PTS progression ${v(e.ptsProgression)} • encoder errors ${v(e.encoderErrorCount)} • recreations ${v(e.encoderRecreationCount)}")
+            lines.appendLine("  configured bitrate ${bps(e.configuredBitrateBps)} • encoded bitrate ${bps(e.encodedBitrateBps)}")
+        }
+        if (evidence.transport.isNotEmpty()) {
+            lines.appendLine("Transport (per destination, socket-level only):")
+            for (t in evidence.transport.take(3)) {
+                lines.appendLine("  slot ${v(t.slot)}: state ${v(t.state)} • video bytes written ${v(t.videoBytesWritten)} • confirmed video progress ${v(t.confirmedVideoProgress)}")
+                lines.appendLine("    write failures ${v(t.writeFailureCount)} • queue depth ${v(t.queueDepth)} • write-interval mean ${ms(t.writeIntervalMeanMs)}")
+                lines.appendLine("    reconnect attempts ${v(t.reconnectAttempts)} • recovery ${v(t.recoveryResult)} • time stalled ${v(t.stalledMs)} ms • delivered bitrate ${bps(t.deliveredBitrateBps)}")
+            }
+        }
+        evidence.audio?.let { a ->
+            lines.appendLine("Audio:")
+            lines.appendLine("  source ${v(a.source)} • route ${v(a.route)} • encoding ${v(a.encodingStatus)} • packet progress ${v(a.packetProgress)}")
+            lines.appendLine("  timestamp discontinuities ${v(a.timestampDiscontinuities)} • A/V sync evidence ${v(a.avSyncEvidence)}")
+        }
+        evidence.health?.let { h ->
+            lines.appendLine("Health:")
+            lines.appendLine("  CPU ${v(h.cpuMs)} ms • PSS ${v(h.pssKb)} KB • thermal ${v(h.thermalStatus)} • GC count ${v(h.gcCount)}")
+            lines.appendLine("  workload admission events ${v(h.workloadAdmissionEvents)} • watchdog transitions ${v(h.watchdogTransitions)} • capture interruptions ${v(h.captureInterruptions)}")
+        }
+    }
+
+    private fun v(raw: Any?): String = when (raw) {
+        null -> NOT_AVAILABLE
+        is String -> if (raw.isBlank()) NOT_AVAILABLE else safe(raw)
+        else -> safe(raw.toString())
+    }
+
+    private fun dim(width: Int?, height: Int?): String =
+        if (width != null && height != null) "${width}x$height" else NOT_AVAILABLE
+
+    private fun ms(value: Double?): String =
+        if (value != null && value.isFinite()) "%.2f ms".format(value) else NOT_AVAILABLE
+
+    private fun bps(value: Long?): String =
+        if (value != null && value >= 0L) "$value bps" else NOT_AVAILABLE
 
     private fun safe(raw: String): String {
         return try {

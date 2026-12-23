@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries.",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI.",
   "files": [
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
@@ -742,7 +742,7 @@
     {
       "path": "com/pedro/encoder/video/VideoEncoder.java",
       "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
-      "localSha256": "369b8a46843202312d026abc4304356056ca2ee93d736fd1d86c38a2ddd7d57a"
+      "localSha256": "c91cb8c82f71cdb8f07dedf44619aa89b6ca275f8f67d6e4a83c44692f0df123"
     },
     {
       "path": "com/pedro/encoder/video/VideoEncoderHelper.java",

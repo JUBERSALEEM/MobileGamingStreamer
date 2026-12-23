@@ -27,7 +27,14 @@ internal object PipelineRecording {
         val selectedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
         val originalRequest: com.jubersaleem.mobilegamingstreamer.capture.RequestedMediaEvidence.Entry? = null,
         val sentVideoTotal: Long? = null,
-        val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null)
+        val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null,
+        // Phase 03B follow-up: framing and socket-only recovery evidence.
+        val sourceWidth: Int? = null, val sourceHeight: Int? = null,
+        val scaling: String? = null, val rotationDegrees: Int? = null,
+        val cropRect: String? = null, val destinationRect: String? = null,
+        val frameSizeMismatch: Boolean? = null,
+        val recoveryPhase: String? = null, val retryAttemptsUsed: Int? = null,
+        val retryBudgetRemaining: Int? = null, val stalledMs: Long? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after one hour.",
         val exportAvailable: Boolean = false)
@@ -77,6 +84,7 @@ internal object PipelineRecording {
         header = JSONObject().put("schema", 3).put("version", info.versionName)
             .put("versionCode", info.longVersionCode).put("package", application.packageName)
             .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
+            .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: DiagnosticsReport.NOT_AVAILABLE)
             .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
             .put("windowSeconds", 5).put("rateWindowsSeconds", JSONArray(listOf(5, 30)))
             .put("sampleIntervalSeconds", 30).put("maxSeconds", 3600)
@@ -183,7 +191,24 @@ internal object PipelineRecording {
                 .put("width", r.width).put("height", r.height).put("fps", r.fps)
                 .putNullable("explicitBitrateKbps", r.explicitBitrateKbps)
             } ?: JSONObject.NULL)
-            .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)) }
+            .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)
+            .put("framing", JSONObject()
+                .putNullable("sourceWidth", value.sourceWidth)
+                .putNullable("sourceHeight", value.sourceHeight)
+                .putNullable("scaling", value.scaling?.takeIf { it in setOf("FIT", "FILL", "CROP") })
+                .putNullable("rotationDegrees", value.rotationDegrees?.takeIf { it in setOf(0, 90, 180, 270) })
+                .putNullable("cropRect", value.cropRect)
+                .putNullable("destinationRect", value.destinationRect)
+                .putNullable("encoderWidth", value.codecWidth)
+                .putNullable("encoderHeight", value.codecHeight)
+                .putNullable("frameSizeMismatch", value.frameSizeMismatch))
+            .put("recovery", JSONObject()
+                .putNullable("phase", value.recoveryPhase?.takeIf { it in setOf(
+                    "IDLE", "STARTING", "LIVE", "RECONNECTING", "STOPPING", "STOPPED") })
+                .putNullable("retryAttemptsUsed", value.retryAttemptsUsed)
+                .putNullable("retryBudgetRemaining", value.retryBudgetRemaining)
+                .putNullable("stalledMs", value.stalledMs)
+                .putNullable("lastDeliveryEvent", value.delivery?.event?.name))) }
         val elapsed = ((SystemClock.elapsedRealtime() - startedMs) / 1000).toInt()
         val resources = JSONObject()
         Probe.resourceCounts().forEach { (key, value) -> resources.put(key.name, value) }
@@ -345,6 +370,162 @@ internal object PipelineRecording {
             .put("header", header).put("samples", JSONArray(records.toList()))
             .put("events", history).put("eventsDropped", events.dropped)
             .put("asiDecisionEvents", decisionHistory).put("asiDecisionEventsDropped", decisionsDropped).toString(2)
+    }
+
+    /**
+     * Phase 03B follow-up: explicit, user-controlled plain-text diagnostic
+     * export assembled from the SAME bounded session counters as [json].
+     * Only fixed-schema numbers, enum names and system identity enter the
+     * builder; every text field is sanitized again by [DiagnosticsReport].
+     * Unavailable metrics stay null so the report prints NOT AVAILABLE.
+     */
+    @Synchronized fun textReport(): String {
+        val last = records.lastOrNull()
+        val capture = last?.optJSONObject("capture")
+        val first = status.destinations.firstOrNull()
+        val incidents = events.snapshot().map { entry ->
+            DiagnosticsReport.Incident(
+                offsetSec = entry.elapsedMs / 1000L,
+                id = entry.type.name,
+                detail = "slot=${entry.slot}" +
+                    (entry.state?.let { " state=${it.name}" } ?: "") +
+                    (entry.durationMs?.let { " toLiveMs=$it" } ?: "")
+            )
+        }
+        val stageCounts = last?.optJSONArray("stages")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val stage = array.optJSONObject(index) ?: return@mapNotNull null
+                if (stage.optInt("windowSeconds", 0) != 5) return@mapNotNull null
+                "%s lane %d: %d events (%.1f/s, local stage only)".format(
+                    stage.optString("stage"), stage.optInt("lane"),
+                    stage.optInt("events"), stage.optDouble("eventRate", 0.0))
+            }
+        } ?: emptyList()
+        val transport = status.destinations.map { d ->
+            val delivery = d.delivery
+            DiagnosticsReport.TransportEvidence(
+                slot = d.slot,
+                state = d.state,
+                videoBytesWritten = delivery?.videoBytes,
+                confirmedVideoProgress = delivery?.videoPackets?.let { it > 0L },
+                writeFailureCount = delivery?.failure?.takeIf {
+                    it == com.pedro.rtmp.rtmp.DeliveryStats.Event.WRITE_FAILED
+                }?.let { 1 },
+                writeIntervalMeanMs = delivery?.video5?.intervalMeanMs,
+                reconnectAttempts = d.retryAttemptsUsed ?: d.reconnects,
+                recoveryResult = d.recoveryPhase?.takeIf { it == "RECONNECTING" }
+                    ?.let { "IN_PROGRESS" } ?: delivery?.failure?.name,
+                stalledMs = d.stalledMs,
+                deliveredBitrateBps = delivery?.video5?.bitrateBps?.takeIf { it.isFinite() }?.toLong()
+            )
+        }
+        val evidence = DiagnosticsReport.Evidence(
+            device = DiagnosticsReport.DeviceEvidence(
+                versionName = header.optString("version").ifBlank { null },
+                versionCode = header.optLong("versionCode", -1L).takeIf { it > 0L },
+                androidApi = header.optInt("androidApi", 0).takeIf { it > 0 },
+                deviceModel = header.optString("deviceModel").ifBlank { null },
+                abi = header.optString("abi").ifBlank { null },
+                codec = "avc",
+                selectedWidth = first?.selectedWidth,
+                selectedHeight = first?.selectedHeight,
+                selectedFps = first?.selectedFps
+            ),
+            framing = first?.let { d ->
+                DiagnosticsReport.FramingEvidence(
+                    sourceWidth = d.sourceWidth,
+                    sourceHeight = d.sourceHeight,
+                    canvasWidth = d.selectedWidth,
+                    canvasHeight = d.selectedHeight,
+                    scaling = d.scaling,
+                    rotationDegrees = d.rotationDegrees,
+                    cropRect = d.cropRect,
+                    destinationRect = d.destinationRect,
+                    encoderWidth = d.codecWidth,
+                    encoderHeight = d.codecHeight,
+                    frameSizeMismatch = d.frameSizeMismatch
+                )
+            },
+            rendering = DiagnosticsReport.RenderingEvidence(
+                // Stage rates are local producer/encoder events, never receiver FPS.
+                localRenderCadenceFps = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .firstOrNull { it.optString("stage") == "SCENE_DRAW" && it.optInt("windowSeconds", 0) == 5 }
+                        ?.optDouble("eventRate", Double.NaN)?.takeIf { it.isFinite() }
+                },
+                gpuTimingMs = null,
+                eglContextLossCount = null,
+                shaderOrRenderErrorCount = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .filter { it.optString("stage") == "STAGE_ERROR" && it.optInt("windowSeconds", 0) == 5 }
+                        .sumOf { it.optInt("events", 0) }.takeIf { it > 0 }
+                },
+                stageEventCounts = stageCounts
+            ),
+            encoder = DiagnosticsReport.EncoderEvidence(
+                localEncodedFps = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .firstOrNull { it.optString("stage") == "ENCODED_VIDEO" && it.optInt("windowSeconds", 0) == 5 }
+                        ?.optDouble("eventRate", Double.NaN)?.takeIf { it.isFinite() }
+                },
+                configuredBitrateBps = first?.selectedVideoKbps?.toLong()?.times(1000L),
+                // Only the sampled compressed codec-output window counts as
+                // encoded bitrate; socket video bytes/s is delivered bitrate.
+                encodedBitrateBps = last?.optJSONObject("asi")
+                    ?.optJSONArray("lastBitrateCommands")
+                    ?.let { commands ->
+                        (0 until commands.length()).mapNotNull { i -> commands.optJSONObject(i) }
+                            .firstOrNull()?.optJSONObject("codecOutput")
+                            ?.optDouble("bitrateBps", Double.NaN)?.takeIf { it.isFinite() }?.toLong()
+                    }
+            ),
+            transport = transport,
+            audio = DiagnosticsReport.AudioEvidence(
+                source = "shared audio encode",
+                route = null,
+                encodingStatus = if (capture?.optBoolean("projectionActive") == true) "active session" else null,
+                packetProgress = status.destinations.firstOrNull()?.delivery?.audioPackets,
+                avSyncEvidence = null
+            ),
+            health = DiagnosticsReport.HealthEvidence(
+                cpuMs = last?.optLong("processCpuMs", -1L)?.takeIf { it >= 0L },
+                pssKb = last?.optInt("pssKb", -1)?.takeIf { it > 0 },
+                thermalStatus = last?.opt("thermalStatus")?.let {
+                    if (it == JSONObject.NULL) null else it.toString()
+                },
+                gcCount = last?.optJSONObject("gcCumulative")?.optLong("art.gc.gc-count", -1L)?.takeIf { it >= 0L },
+                // Encoded-workload decisions are policy strings, not counted events;
+                // capture interruptions are not exposed by the bounded event history.
+                workloadAdmissionEvents = null,
+                watchdogTransitions = incidents.count {
+                    it.id == "STALL_RECOVERY_SCHEDULED" || it.id == "WATCHDOG_STOP"
+                }.toLong(),
+                captureInterruptions = null
+            )
+        )
+        val input = DiagnosticsReport.Input(
+            appVersion = header.optString("version"),
+            buildFingerprint = header.optString("installedBaseApkSha256").ifBlank { "NOT AVAILABLE" }.take(12),
+            packageName = header.optString("package"),
+            signingSha1 = DiagnosticsReport.NOT_AVAILABLE,
+            generatedAtIso = java.time.Instant.now().toString(),
+            destinations = status.destinations.map { d ->
+                DiagnosticsReport.DestinationRow(
+                    label = "Destination ${d.slot}",
+                    kind = status.route,
+                    status = "SESSION_STATE",
+                    outputState = d.state
+                )
+            },
+            sessionId = status.sessionEpochMs?.let { "epoch=$it" } ?: "",
+            projectionLine = capture?.let { c ->
+                "projection=${c.optBoolean("projectionActive")} virtualDisplay=${c.optBoolean("virtualDisplayActive")} " +
+                    "capturePublishedFrames=${c.optLong("publishedFramesTotal", 0L)} (local capture timestamps; not receiver FPS)"
+            } ?: "",
+            encoderLine = first?.let { "${it.selectedWidth ?: "?"}x${it.selectedHeight ?: "?"} @ ${it.selectedFps ?: "?"} fps" } ?: "",
+            evidence = evidence
+        )
+        return DiagnosticsReport.render(input)
     }
 
     private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)

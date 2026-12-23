@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets.",
+  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets. Phase 03B follow-up: DisplayBase.getVideoData.onVideoFormat patches recording format csd-0 to BT.709 when forceBt709Color is enabled, matching the streaming SPS/PPS.",
   "files": [
     {
       "path": "com/pedro/library/base/Camera1Base.java",
@@ -17,7 +17,7 @@
     {
       "path": "com/pedro/library/base/DisplayBase.java",
       "upstreamSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1",
-      "localSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1"
+      "localSha256": "77ee19ac6ba4f0b07edc8a6d6033e761ecd187f1613e194bbf9d06d295917fce"
     },
     {
       "path": "com/pedro/library/base/FromFileBase.java",

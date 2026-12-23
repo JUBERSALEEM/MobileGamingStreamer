@@ -46,6 +46,7 @@ import com.pedro.encoder.input.audio.CustomAudioEffect;
 import com.pedro.encoder.input.audio.GetMicrophoneData;
 import com.pedro.encoder.input.audio.MicrophoneManager;
 import com.pedro.encoder.utils.CodecUtil;
+import com.pedro.encoder.utils.SpsColorPatcher;
 import com.pedro.encoder.video.FormatVideoEncoder;
 import com.pedro.encoder.video.GetVideoData;
 import com.pedro.encoder.video.VideoEncoder;
@@ -615,6 +616,14 @@ public abstract class DisplayBase {
 
     @Override
     public void onVideoFormat(@NonNull MediaFormat mediaFormat) {
+      // Keep local MP4 recording in the same BT.709 colour space as the
+      // patched RTMP streaming SPS/PPS. Hardware encoders may ignore
+      // KEY_COLOR_* in csd-0, so patch the recording format too when
+      // streaming BT.709 was requested. No extra frame copy or per-frame work:
+      // this runs once on codec format arrival.
+      if (videoEncoder != null && videoEncoder.isBt709Forced()) {
+        new SpsColorPatcher().patchMediaFormatColorToBt709(mediaFormat);
+      }
       recordController.setVideoFormat(mediaFormat);
     }
   };

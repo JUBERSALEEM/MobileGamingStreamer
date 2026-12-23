@@ -38,10 +38,14 @@ class DualRtmpStreamClient(
         return primary.reTry(delay, reason, backupUrl)
     }
 
-    override fun setReTries(reTries: Int) {
-        primary.setReTries(reTries)
-        secondary.setReTries(reTries)
-    }
+  override fun setReTries(reTries: Int) {
+    primary.setReTries(reTries)
+    secondary.setReTries(reTries)
+  }
+
+  /** Realign one destination's retry budget without touching the sibling. */
+  fun setPrimaryReTries(reTries: Int) = primary.setReTries(reTries)
+  fun setSecondaryReTries(reTries: Int) = secondary.setReTries(reTries)
 
     override fun hasCongestion(percentUsed: Float): Boolean {
         return primary.hasCongestion(percentUsed)

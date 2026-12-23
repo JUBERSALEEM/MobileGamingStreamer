@@ -1,3 +1,10 @@
+## 0.5.83-dev (Phase 03B follow-up)
+- Lower dual-path CBR guard to API 21 to match classic rate control when the selected codec advertises CBR (VBR fallback preserved).
+- Align local MP4 recording csd-0 BT.709 colour metadata with patched RTMP streaming SPS/PPS on the classic path.
+- Align RootEncoder's decrementing retry budget with the bounded socket-only recovery driver's remaining attempts without disturbing sibling destinations.
+- Add framing/recovery evidence to PipelineRecording (including ABI and frame-size mismatch) and structured, redacted sections with NOT AVAILABLE handling to DiagnosticsReport/textReport; expose explicit SAVE TEXT REPORT export.
+- Add deterministic framing matrix harness and Kotlin boundary/report regressions; Android compile, physical-device and receiver proof remain BLOCKED / DEVICE PENDING.
+
 ## 0.5.83-dev (Phase 03B, uncommitted)
 - Fix `H264Packet` dropping or mislabelling an IDR access unit when in-band SPS/PPS, AUD or SEI NALs precede the IDR slice; update the pinned RTMP adaptation manifest.
 - Use guarded `highp` fragment precision (mediump fallback) in all five active video shaders to avoid FP16 UV quantization at 1080p/1440p.

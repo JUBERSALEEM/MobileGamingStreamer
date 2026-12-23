@@ -373,6 +373,9 @@ class RtmpBroadcastService : Service() {
             else -> if (recoveryDriver.state.attemptsUsed > attemptsBefore) {
                 recordDiagnostic(DiagnosticEventId.RETRY_FIRED,
                     "attempt ${recoveryDriver.state.attemptsUsed} of ${StreamConnectionPolicy.MAX_ATTEMPTS}")
+                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.STREAM_RETRY_FIRED,
+                    slot = 0)
             }
         }
     }
@@ -388,7 +391,18 @@ class RtmpBroadcastService : Service() {
         }
     }
     private val socketRetrier: SocketRetrier = SocketRetrier { reason ->
-        display?.getStreamClient()?.reTry(0L, reason) == true
+        // RootEncoder tracks its own decrementing reTries counter across all
+        // reconnects, while StreamRecoveryDriver budgets attempts per episode.
+        // Realign the transport budget to the driver's remaining attempts before
+        // this socket-only retry; otherwise earlier transient disconnects could
+        // exhaust reTries and terminate the session even though the driver still
+        // had attempts left. Capture, encoders and MediaProjection are untouched.
+        display?.getStreamClient()?.let { client ->
+            val remaining = StreamConnectionPolicy.MAX_ATTEMPTS - recoveryDriver.state.attemptsUsed + 1
+            if (client is DualRtmpStreamClient) client.setPrimaryReTries(remaining)
+            else client.setReTries(remaining)
+            client.reTry(0L, reason) == true
+        } ?: false
     }
     private val recoveryDriver: StreamRecoveryDriver = StreamRecoveryDriver(recoveryTimer, socketRetrier)
     // Routing seam for async callbacks (Phase E). Owns the session gate and
@@ -428,7 +442,11 @@ class RtmpBroadcastService : Service() {
         }
     }
     private val secondarySocketRetrier: SocketRetrier = SocketRetrier { reason ->
-        display?.getSecondaryStreamClient()?.reTry(0L, reason) == true
+        display?.getSecondaryStreamClient()?.let { client ->
+            client.setReTries(
+                StreamConnectionPolicy.MAX_ATTEMPTS - secondaryRecoveryDriver.state.attemptsUsed + 1)
+            client.reTry(0L, reason) == true
+        } ?: false
     }
     private val secondaryRecoveryDriver: StreamRecoveryDriver =
         StreamRecoveryDriver(secondaryRecoveryTimer, secondarySocketRetrier)
@@ -760,19 +778,30 @@ class RtmpBroadcastService : Service() {
                             lastPositiveBitrateAt = 0L
                             recordDiagnostic(DiagnosticEventId.CONNECTION_FAILED,
                                 "socket_write_silence: bounded socket-only recovery scheduled")
+                            com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.STALL_RECOVERY_SCHEDULED,
+                                slot = 0)
                             handler.removeCallbacks(startupTimeout)
                             update(effect.message, 0L)
                         }
-                        is RecoveryEffect.Stop -> if (anyOutputKeepsSession()) {
-                            failPrimaryOutput(BroadcastStatusMessages.STALL_STOP)
-                        } else {
-                            stopBroadcast(BroadcastStatusMessages.STALL_STOP)
-                            return
+                        is RecoveryEffect.Stop -> {
+                            com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.WATCHDOG_STOP,
+                                slot = 0)
+                            if (anyOutputKeepsSession()) {
+                                failPrimaryOutput(BroadcastStatusMessages.STALL_STOP)
+                            } else {
+                                stopBroadcast(BroadcastStatusMessages.STALL_STOP)
+                                return
+                            }
                         }
                         RecoveryEffect.None -> { }
                     }
                 }
                 WatchdogAction.STOP_RECONNECT_TIMEOUT -> {
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                        com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.WATCHDOG_STOP,
+                        slot = 0)
                     if (anyOutputKeepsSession()) {
                         failPrimaryOutput(StreamConnectionPolicy.exhaustedMessage())
                     } else {
@@ -5339,6 +5368,14 @@ class RtmpBroadcastService : Service() {
                     val requested = profile?.dimensions()
                     val verified = dualLabels.keys.elementAtOrNull(index)?.let { dualVerifiedCanvases[it] }
                         .takeIf { activeDualEngine != null }
+                    val sourceDims = activeDualEngine?.diagnosticSourceDimensions()
+                    val placement = profile?.let { p -> sourceDims?.let { (sw, sh) ->
+                        (OutputTransform.resolveFor(sw, sh, p) as? OutputTransform.Result.Success)?.placement
+                    } }
+                    val driver = if (index == 0) recoveryDriver else secondaryRecoveryDriver
+                    val stallMs = if (index == 0 && primaryConfirmed && lastPositiveBitrateAt > 0L)
+                        (SystemClock.elapsedRealtime() - lastPositiveBitrateAt).coerceAtLeast(0L)
+                    else null
                     com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
                         index + 1, DeliveryHealth.present(value,
                             activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index),
@@ -5357,7 +5394,24 @@ class RtmpBroadcastService : Service() {
                                 }
                             }
                         } catch (_: Exception) { null },
-                        delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index))
+                        delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index),
+                        sourceWidth = sourceDims?.first,
+                        sourceHeight = sourceDims?.second,
+                        scaling = profile?.scaling?.name,
+                        rotationDegrees = placement?.rotationDegrees,
+                        cropRect = placement?.sourceCrop?.let { "(${it.left},${it.top},${it.width},${it.height})" },
+                        destinationRect = placement?.destination?.let { "(${it.left},${it.top},${it.width},${it.height})" },
+                        frameSizeMismatch = when {
+                            requested != null && verified != null -> requested != verified
+                            requested != null && placement != null ->
+                                requested.first != placement.outputWidth || requested.second != placement.outputHeight
+                            else -> null
+                        },
+                        recoveryPhase = driver.state.phase.name.takeIf { index <= 1 },
+                        retryAttemptsUsed = driver.state.attemptsUsed.takeIf { index <= 1 },
+                        retryBudgetRemaining = StreamConnectionPolicy.attemptsRemaining(driver.state.attemptsUsed)
+                            .takeIf { index <= 1 },
+                        stalledMs = stallMs)
                 }, sessionEpochMs = sessionStartElapsedMs, aggregate = workloadSummary)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else ThermalWorkloadMonitor.asi.measuredSocketBitrateBps()

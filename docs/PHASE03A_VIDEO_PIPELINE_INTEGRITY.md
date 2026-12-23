@@ -113,3 +113,7 @@ Pass criteria: central gameplay in #1/#2 matches with no corruption; #2 shows co
 | 16 | Reproducible device/receiver comparison plan (local vs encoder vs YouTube landscape/portrait vs single/multistream) | **COMPLETE** (plan); execution **DEVICE PENDING / BLOCKED** |
 | 17 | Focused regression tests + feasible local Kotlin/JVM, Python, source integrity, duplicate-import and `git diff --check` checks | **COMPLETE** |
 | 18 | Preserve low CPU/memory/heat/latency/AV sync, Phase 03A boundary, CI freeze and docs/roadmap update | **COMPLETE** (code/scope); CI qualification **BLOCKED — global CI freeze** |
+
+## Cross-phase note (Phase 03B follow-up, 2026-12-15)
+
+Row D above stated "RootEncoder `VideoEncoder` additionally sets BT.709 VUI". At HEAD `e9a108e` (v0.5.83), `forceBt709Color` defaulted to `false` and was never enabled by the app, so neither encoder path requested BT.709. Phase 03B enabled it on the classic path and added BT.709 keys + SPS VUI patching on the dual path; the Phase 03B follow-up additionally aligned recording `csd-0` colour with streaming. The earlier sentence is retained for history and corrected here; no Phase 03A conclusion about physical-device or receiver playback is upgraded by this note.

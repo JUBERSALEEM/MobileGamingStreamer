@@ -67,3 +67,54 @@ To attribute the user-visible symptoms and close these gates, capture on the tar
 - No version bump, APK/AAB build, workflow dispatch, PlayRelease task, Google Play submission, or production signing credentials. CI freeze remains active.
 - Direct GPU texture-to-encoder path, RootEncoder integration, low-allocation streaming, ABI support, RTMP security hardening, YouTube chat quota controls, session fencing and destination isolation are preserved. No ImageReader/Bitmap/CPU frame copy, no blanket resolution/FPS/bitrate cap, no speculative dependency upgrade.
 - **No claim that user-visible blur, pixelation, cuts or pauses are resolved** without the device and receiver recordings above. All physical-device, receiver, thermal, six-hour and 16 KB runtime results remain `DEVICE PENDING` / `MISSING`; Phase 06/07/08 qualification gates remain open.
+
+---
+
+## Phase 03B follow-up — deep framing, quality and diagnostic corrections
+
+Date: 2026-12-15 (UTC)
+Starting HEAD: `dc663a1cc97bdf19728d58c36e2654eac502d315`
+Branch: `arena/5d8f3871-mobilegamingstreamer`
+Status: **CODE CORRECTIONS + LOCAL DETERMINISTIC VALIDATION COMPLETE / ANDROID COMPILE BLOCKED / DEVICE + RECEIVER PENDING**
+
+All five Phase 03B fixes above (`H264Packet` IDR access units, conditional `highp`, `DirectSceneBlur` symmetric radius, BT.709/CBR dual paths, `socket_write_silence` bounded recovery) remain intact and were re-verified.
+
+### New confirmed defects and corrections
+
+| ID | Confirmed source-level defect | Correction implemented and why |
+|---|---|---|
+| **03B-6** | `OutputPipeline.applyBitrateMode()` guarded CBR at API ≥ 29, while `KEY_BITRATE_MODE` and `CodecUtil.isCBRModeSupported` are available from API 21 (matching classic RootEncoder `VideoEncoder`). API 21–28 devices with CBR-capable encoders stayed on default VBR on the dual path. | Guard lowered to `Build.VERSION_CODES.LOLLIPOP`, with CBR only when the actual codec advertises it and explicit VBR fallback. No bitrate target or FPS cap changed. |
+| **03B-7** | Recording and streaming colour metadata disagreed on the classic path: `VideoEncoder.sendSPSandPPS()` patched the streaming SPS VUI to BT.709 when `forceBt709Color(true)`, but `DisplayBase.getVideoData.onVideoFormat()` passed the raw hardware `csd-0` to `recordController` for local MP4 recording. Hardware that ignores `KEY_COLOR_*` produced BT.601 MP4 alongside BT.709 RTMP. | Added `VideoEncoder.isBt709Forced()` and patched `csd-0` via `SpsColorPatcher.patchMediaFormatColorToBt709()` once on format arrival in `DisplayBase`. Both upstream adaptation manifests updated with exact local SHA-256. No per-frame work or frame copy. |
+| **03B-8** | Two independent retry budgets were not aligned: `StreamRecoveryDriver` budgets 5 attempts per episode, while `RtmpClient.reTries` decrements monotonically across all reconnects and `shouldRetry()` requires `reTries > 0`. After earlier transient disconnects, a 20 s silent-socket stall could be refused by `reTry()` and stop the session even though the driver had attempts left. | `socketRetrier` / `secondarySocketRetrier` realign the transport's retry budget to the driver's remaining attempts immediately before `reTry()` (`DualRtmpStreamClient.setPrimaryReTries` / `setSecondaryReTries` keep sibling destinations isolated). Socket-only: capture, encoders and MediaProjection untouched. Strict per-episode count/backoff/deadline caps remain. |
+| **03B-9** | The exported diagnostic report (`DiagnosticsReport`) had no structured framing/rendering/encoder/transport/audio/health evidence and no explicit separation of local stage event rates from receiver playback FPS or configured vs encoded vs delivered bitrate. | Added typed optional evidence sections to `DiagnosticsReport.Input`, rendered with `NOT AVAILABLE` for missing metrics, explicit boundary lines, and `safe()` redaction on every string field. `PipelineRecording.textReport()` populates them only from real bounded session counters; `PipelineDiagnosticsCard` exposes explicit user-controlled **SAVE TEXT REPORT**. No automatic upload, no high-frequency frame-loop logging. |
+| **03B-10** | `PipelineRecording` exported no source/canvas/crop/destination/rotation/scaling/frame-size mismatch or socket-recovery phase/attempt/stalled-time evidence, so a failed destination could not be distinguished from rendering or encoder starvation. | Extended `PipelineRecording.Destination` with framing + recovery fields (allowlisted enum states only), `framing` and `recovery` JSON subobjects, `abi` in header, and bounded enum-only watchdog/recovery events (`STALL_RECOVERY_SCHEDULED`, `STREAM_RETRY_FIRED`, `WATCHDOG_STOP`). `RtmpBroadcastService.publish()` supplies real `OutputTransform.resolveFor()` geometry and driver state. |
+
+### Framing, crop, rotation and viewport audit result
+
+Audited `OutputTransform.kt`, `OutputGlProgram.kt`, `CaptureTextureTransform.kt`, `DualOutputEngine.drawPipeline()`, `DirectSceneGlRenderer.kt`, `DestinationSceneGlRenderer.kt`, `FitMath.place` and `DestinationProfileRules.dimensionsOf`. **No additional geometry defect was demonstrated:** the Phase 03A bottom-left `glViewport` conversion is intact, `FitMath` FILL mirrors FIT correctly, and the top-left crop → bottom-left V flip → `CaptureTextureTransform.compose` chain agrees across 573 deterministic placement checks (14 source/output pairs × 3 modes, 10 pairs × 4 rotations × 3 modes × 4 pan/tilt boundaries, simultaneous multi-aspect destinations, odd canvas dimensions). FIT preserves aspect with symmetric bars (odd remainder <= 1 px per documented half-up rounding), FILL/CROP cover with centred pan/tilt bounded to frame edges, and rotated crop coordinates map back to the original texture without double-swapping dimensions.
+
+Source-level uncertainty (not changed without device evidence): production `DualOutputEngine` always calls `OutputTransform.resolveFor()` with `rotationDegrees = 0`; display/sensor rotation arrives via `SurfaceTexture.getTransformMatrix`. `DirectSceneGlRenderer` computes `aspect = sw/sh` from capture dimensions, so if a producer matrix ever supplies a 90°/270° rotation itself, the blur cover quad's aspect assumption would need device verification. No speculative rotation rewrite was made.
+
+### Foreground / background validation
+
+The background blur quad sets `blurX`/`blurY` through `DirectSceneBlur`; foreground layer quads are drawn with default `blurX = 0f, blurY = 0f`, so the shader's blur branch is bypassed for foreground gameplay. `direct GPU texture → encoder` remains intact; `DirectSceneGlRenderer` has no `ImageReader(` or screen-frame `Bitmap.createBitmap` path before its cached non-capture background helper. Highp conditional precision and symmetric blur radius from Phase 03B remain.
+
+### SPS / colour / bitrate review
+
+`SpsColorPatcher` parses the full SPS VUI before any byte write and returns the original buffer on malformed/truncated/missing-VUI SPS; repeat patching is idempotent (writes constant 1 to primaries/transfer/matrix only when `colour_description_present_flag=1`). H.264 and H.265 branches are intact upstream files. Dual `OutputPipeline` is AVC-only; classic `VideoEncoder` handles both AVC and HEVC when `forceBt709Color(true)`. Recording now uses the same patch before `MediaMuxer.addTrack`.
+
+### Local validation (exact counts for this follow-up)
+
+| Check | Result |
+|---|---|
+| `scripts/test_phase03b_framing_matrix.py` | **9 / 9 OK** (573 deterministic placement checks + 6 production-source contract tests) |
+| `scripts/test_phase03b_video_clarity.py` | **11 / 11 OK** (existing Phase 03B regressions, unchanged) |
+| Full `python3 -m unittest discover -s scripts -p 'test_*.py'` | **442 discovered / 433 passed / 0 failed / 9 BLOCKED** (`SystemExit: Missing local JVM/Kotlin compiler`) |
+| `verify_rtmp_transport.py`, `verify_rootencoder_lineage.py`, `verify_scene_engine_upstream.py` | **PASS** — `68 exact + 8 adaptations`; `147 exact + 2`, `75 exact + 3`; `48 exact + 17 adaptations` |
+| `test_play_privacy_boundaries.py`, `verify_play_signing.py --source`, `verify_streaming_wiring.py`, `check_duplicate_imports.py` | **PASS** — 9/9, 2/2, 9/9 wiring entrypoints, 985 files / 0 duplicate imports |
+| `py_compile`, `git diff --check` | **PASS** |
+| Kotlin/JVM compilation and new JUnit tests (`OutputFramingMatrixTest`, `PipelineRecordingTextReportTest`, extended `DiagnosticsReportTest`) | **BLOCKED** — no local `java`/`kotlinc`/Android SDK/Gradle; CI freeze |
+
+### Evidence still required (DEVICE PENDING)
+
+Local screen recording, local RTMP receiver capture (`ffprobe` BT.709 VUI/IDR/PTS/bitrate), YouTube landscape vs portrait receiver comparison, silent-socket stall drill, dual-destination isolation under stall, and thermal/6 h runtime remain **DEVICE PENDING / MISSING**. No CI, APK/AAB build, PlayRelease or Play submission was executed.
