@@ -60,7 +60,8 @@ class ServiceWiringStructureTest {
         // HTTP-vs-ambiguous transport is recorded separately.
         assertTrue(service.contains("reserved = directStatsSpend(cost, sessionUnits, workerToken)"))
         assertTrue("stats spend from their own partition slot", service.contains("DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER"))
-        assertTrue(service.contains("if (directStatsGate.accepts(workerToken) && reserved)"))
+        assertTrue(service.contains("if (reserved && outcome.requestAttempted)"))
+        assertTrue(service.contains("if (!directStatsGate.accepts(workerToken)) return false"))
         assertTrue(service.contains("cause = if (responseReceived) \"stats_http_response\" else \"stats_transport_unknown\""))
     }
 
