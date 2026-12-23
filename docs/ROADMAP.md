@@ -347,3 +347,16 @@ Dev `45179632339`); PR #2 stays OPEN. Nothing below is device-verified.
   S25 Ultra still REQUIRED, now extended with: Connecting stuck-drill (airplane/link-cancel
   mid-flow), stats/elapsed/chat lines, Layer-2 cards during gameplay, dual kill-one-leg
   drill. Device validation is the user's; nothing here claims it.
+
+## Phase 04 — Floating chat and overlay optimization (current workstream)
+
+Detailed record: [`Phase 04 floating chat and overlay optimization`](PHASE04_FLOATING_CHAT_OVERLAY_OPTIMIZATION.md). Starting HEAD `5cdb9c48bd8da32185b57cfa12e6b47af149d038`. Scoped to the production floating overlay, chat update/delivery efficiency, display metrics/status truth, overlay lifecycle/concurrency and provider icon verification. Preserves Phase 01/02/03/03A evidence, the original 11-phase roadmap, gRPC-primary/REST-fallback chat and six-hour quota target, endpoint-based provider identity, and the global CI freeze.
+
+- [x] Complete audit and COMPLETE/PARTIAL/MISSING/BLOCKED/DEVICE PENDING gap matrix across `overlay/` (4,916 lines), `chat/` (7,308 lines), `OutputStatusCodec`, `RtmpBroadcastService` status/stats, `WidgetMetricsBus`, `ChatStatusPanel` and `ProviderMarks`/`ic_provider_*.xml`.
+- [x] Fix `ChatBus` duplicate/redundant snapshot allocations (single-pass dedupe + early-return on identical state/notes), expose new-delivery result and gate `ChatSessionManager.sessionCounts` on it.
+- [x] Fix Layer-2 chat cards: visibility tied to ticking/hidden state, hidden on stop, ticker re-armable, `OverlayPosition.restore`/`clampDraggedTo` drag/restore, `fitToDisplay()` on rotation/display change, keyed card-view reuse and theme repaint.
+- [x] Fix panel chat ticker rescheduling on transient hide, baseline-on-start, and clear stale session chat (`ChatBus.clearMessages()` + overlay reset on session end/accepted owner change).
+- [x] Clear stale `directStatsLikes` on session stop; verify all displayed metrics are sourced and gated on active/confirmed state, and seven distinct endpoint-mapped provider icons are rendered 1:1.
+- [x] Local validation: 196 focused chat/direct/overlay JVM tests (27 classes, 0 failed), 113 base chat/direct contracts (0 failed), 1,232 comprehensive + 34 focused Phase 03A Kotlin tests, 304 Python tests, 9 privacy tests, upstream manifests, duplicate-import scan and `git diff --check` all PASS.
+- [ ] Android production/instrumentation compilation, Android lint, emulator and CI qualification are **NOT VERIFIED / BLOCKED** (no Android SDK/Gradle locally; strict global CI freeze). `test_audio_learning_context` remains blocked by missing JVM `kotlinx-coroutines-core-jvm`.
+- [ ] Physical-device and receiver-side validation remain **DEVICE PENDING**; all Phase 03A device/receiver gates stay open and are not closed by Phase 04.

@@ -5017,8 +5017,12 @@ class RtmpBroadcastService : Service() {
         try {
             ChatManagerHolder.bindChatSessionIfPresent(null)
         } catch (_: Exception) { }
+        // The session is over: drop the previous stream's chat ring so no
+        // stale messages appear on the overlay or in the chat status panel.
+        com.jubersaleem.mobilegamingstreamer.chat.ChatBus.clearMessages()
         directStatsConcurrent = null
         directStatsTotal = null
+        directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
         captureState = CaptureSessionPolicy.onStopped(captureState)

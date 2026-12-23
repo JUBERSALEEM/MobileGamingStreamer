@@ -63,6 +63,9 @@ class FloatingControlService : Service() {
         if (windows.allowed()) {
             refreshDashboardForDisplay()
             fitPanelToDisplay()
+            // Rotation or display-size change must re-clamp every overlay
+            // window, not just the compact dashboard and panel.
+            chatCards?.fitToDisplay()
             handler.removeCallbacks(themeRefresh)
             handler.post(themeRefresh)
         }
@@ -248,6 +251,12 @@ class FloatingControlService : Service() {
                     currentActive = broadcastActive || directLiveConfirmed,
                     broadcastOwnsCapture = broadcastOwnsCapture)) return
             if (com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(observedOwner, currentOwner)) {
+                if (lastAcceptedStatusOwner != null && lastAcceptedStatusOwner != currentOwner) {
+                    // A new status owner means a new broadcast session: old
+                    // chat must not survive into it.
+                    chatController?.resetForNewSession()
+                    chatCards?.resetForNewSession()
+                }
                 lastAcceptedStatusOwner = currentOwner
             }
             displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
@@ -255,7 +264,13 @@ class FloatingControlService : Service() {
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
-            if (!broadcastActive && !broadcastStarting) stopRequested = false
+            if (!broadcastActive && !broadcastStarting) {
+                stopRequested = false
+                // A previous session's chat must not remain visible after
+                // the broadcast ends; the next start begins with a clean tail.
+                chatController?.resetForNewSession()
+                chatCards?.resetForNewSession()
+            }
             outputsCodec = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_CODEC) ?: outputsCodec
             outputsLine = com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
                 outputsCodec,

@@ -53,34 +53,49 @@ object ChatBus {
     val current: Snapshot
         get() = snapshot
 
+    /**
+     * Publish one provider message. Returns true only when it is new.
+     *
+     * Dedupe by provider-scoped id, keep arrival order, bound the ring
+     * (per-provider cap × providers, same bound the overlay and popup
+     * share). The common path is one append plus at most one head drop,
+     * not two full-list copies per arrival. A duplicate re-post leaves
+     * the snapshot reference untouched, so every UI fast path based on
+     * `ChatBus.current` identity stays valid.
+     */
     @Synchronized
-    fun postMessage(message: ChatMessage) {
-        try {
+    fun postMessage(message: ChatMessage): Boolean {
+        return try {
             val before = snapshot
-            // Dedupe by provider-scoped id, keep arrival order, bound
-            // the ring (per-provider cap × providers, same bound the
-            // overlay and popup share).
-            val isNew = before.messages.none {
+            val duplicateIndex = before.messages.indexOfFirst {
                 it.provider == message.provider && it.id == message.id
             }
-            val merged = (before.messages.filterNot {
-                it.provider == message.provider && it.id == message.id
-            } + message).takeLast(
-                ChatModelLimits.MAX_MESSAGES_PER_PROVIDER * ChatProviderId.values().size
-            )
+            if (duplicateIndex >= 0) {
+                if (before.messages[duplicateIndex] == message) return false
+                // Content changed for the same provider-scoped id: keep the
+                // original "remove old, append updated" order contract.
+                val replaced = before.messages.toMutableList()
+                replaced.removeAt(duplicateIndex)
+                replaced.add(message)
+                snapshot = before.copy(messages = replaced)
+                return false
+            }
+            val cap = ChatModelLimits.MAX_MESSAGES_PER_PROVIDER * ChatProviderId.values().size
+            val merged = if (before.messages.size >= cap) {
+                before.messages.drop(before.messages.size - cap + 1) + message
+            } else {
+                before.messages + message
+            }
             // Count ONCE per distinct provider id: a re-post of the same
             // message (poll overlap) must not inflate the counter, and
             // the ring dropping an old entry must not deflate it.
-            val counts = if (isNew) {
-                before.receivedCounts + (
-                    message.provider to
-                        ((before.receivedCounts[message.provider] ?: 0L) + 1L)
-                    )
-            } else {
-                before.receivedCounts
-            }
+            val counts = before.receivedCounts + (
+                message.provider to ((before.receivedCounts[message.provider] ?: 0L) + 1L)
+                )
             snapshot = before.copy(messages = merged, receivedCounts = counts)
+            true
         } catch (_: Exception) {
+            false
         }
     }
 
@@ -101,23 +116,34 @@ object ChatBus {
         }
     }
 
+    /**
+     * Publish connection state. Repeated identical states (the YouTube
+     * worker emits LIVE on every receive page) must not allocate a new
+     * snapshot: that would defeat the identity fast path in every UI
+     * consumer and force needless message-list work.
+     */
     @Synchronized
     fun postState(provider: ChatProviderId, state: ChatConnectionState, reason: String? = null) {
         try {
             val before = snapshot
+            val next = ProviderState(state, reason)
+            if (before.providers[provider] == next) return
             val providers = before.providers.toMutableMap()
-            providers[provider] = ProviderState(state, reason)
+            providers[provider] = next
             snapshot = before.copy(providers = providers)
         } catch (_: Exception) {
         }
     }
 
+    /** Publish a side-channel note only when its value actually changed. */
     @Synchronized
     fun postNote(provider: ChatProviderId, key: String, value: String) {
         try {
             val before = snapshot
+            val noteKey = provider.name + ":" + key
+            if (before.notes[noteKey] == value) return
             val notes = before.notes.toMutableMap()
-            notes[provider.name + ":" + key] = value
+            notes[noteKey] = value
             snapshot = before.copy(notes = notes)
         } catch (_: Exception) {
         }
@@ -152,6 +178,19 @@ object ChatBus {
     fun resetSessionCounts() {
         try {
             snapshot = snapshot.copy(receivedCounts = emptyMap())
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * End of a broadcast session: drop the message ring and received counts
+     * so no previous stream's chat survives into a new session, while keeping
+     * provider connection states, notes, and the outbox intact.
+     */
+    @Synchronized
+    fun clearMessages() {
+        try {
+            snapshot = snapshot.copy(messages = emptyList(), receivedCounts = emptyMap())
         } catch (_: Exception) {
         }
     }

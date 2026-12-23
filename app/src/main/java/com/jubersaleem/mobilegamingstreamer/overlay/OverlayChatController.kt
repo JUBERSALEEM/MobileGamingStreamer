@@ -49,7 +49,12 @@ class OverlayChatController(
             // The chat panel lives inside the full panel; while it is hidden
             // the tick must not wake up or read the bus at all. Service-side
             // start/stop is the primary contract; this is the belt-and-braces.
-            if (!service.isPanelVisible()) return
+            if (!service.isPanelVisible()) {
+                // Do not leave ticking=true with no pending callback: a
+                // transient panel hide would permanently kill the ticker.
+                if (ticking) handler.postDelayed(this, TICK_MS)
+                return
+            }
             try {
                 refresh()
             } catch (_: Exception) {
@@ -193,12 +198,26 @@ class OverlayChatController(
     fun start() {
         if (ticking) return
         ticking = true
+        // Baseline on the current bus snapshot: messages accumulated while
+        // the panel was closed are not replayed as a burst on reopen, and
+        // only genuinely new arrivals are appended incrementally.
+        lastSnapshot = ChatBus.current
         handler.post(tick)
     }
 
+    /** Stop the tick without discarding mounted rows (panel is hidden). */
     fun stop() {
         ticking = false
         handler.removeCallbacks(tick)
+        lastSnapshot = null
+    }
+
+    /** Clear a previous session's panel chat before the next broadcast. */
+    fun resetForNewSession() {
+        messageBox?.removeAllViews()
+        renderedKeys = emptyList()
+        hintMounted = false
+        lastSnapshot = null
     }
 
     private fun providerRow(id: ChatProviderId): View {

@@ -44,7 +44,8 @@ class OverlayChatCardsController(
     private var chatColors = OverlayChatColors(palette)
     fun applyTheme(palette: MgsPalette) {
         chatColors = OverlayChatColors(palette)
-        // The next existing tick paints new arrivals with these roles; no extra poller.
+        // Force the next tick to repaint existing card views with the new roles.
+        renderedKeys = emptyList()
     }
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -55,7 +56,11 @@ class OverlayChatCardsController(
             }
             // Stop the whole loop while the overlay is hidden by the user — a
             // waking tick is only useful while something is actually visible.
-            if (ticking && !service.isUserHidden()) handler.postDelayed(this, TICK_MS)
+            // Clear ticking too, so a later start() can re-arm the ticker.
+            if (ticking) {
+                if (!service.isUserHidden()) handler.postDelayed(this, TICK_MS)
+                else stop()
+            }
         }
     }
 
@@ -79,12 +84,51 @@ class OverlayChatCardsController(
         if (ticking) return
         ticking = true
         ensureWindow()
+        // Only arrivals after this start become cards; messages accumulated
+        // while hidden stay in the panel log, never burst onto the screen.
+        val snap = ChatBus.current
+        lastSeenSnapshot = snap
+        lastSeenKey = snap.messages.lastOrNull()?.let { keyOf(it.provider.name, it.id) }
         handler.post(tick)
     }
 
+    /** Hiding the overlay must hide its cards too: no tick runs to clear them. */
     fun stop() {
         ticking = false
         handler.removeCallbacks(tick)
+        container?.visibility = View.GONE
+        renderedKeys = emptyList()
+    }
+
+    /** Clear a previous broadcast session's cards and arrival cursor. */
+    fun resetForNewSession() {
+        cards = emptyList()
+        lastSeenKey = null
+        lastSeenSnapshot = null
+        renderedKeys = emptyList()
+        container?.removeAllViews()
+        container?.visibility = View.GONE
+    }
+
+    /** Re-clamp the card window after rotation or a display-size change. */
+    fun fitToDisplay() {
+        val box = container ?: return
+        val lp = params ?: return
+        val bounds = android.graphics.Rect()
+        try { wm.defaultDisplay.getRectSize(bounds) } catch (_: Exception) { }
+        if (bounds.width() <= 0 || bounds.height() <= 0) return
+        val width = if (box.width > 0) box.width else dp(CARDS_WIDTH_DP)
+        val height = if (box.height > 0) box.height else dp(MAX_CARD_HEIGHT_DP)
+        val clamped = OverlayPosition(lp.x, lp.y).clamp(bounds.width(), bounds.height(), width, height)
+        if (clamped.left == lp.x && clamped.top == lp.y) return
+        lp.x = clamped.left
+        lp.y = clamped.top
+        try { wm.updateViewLayout(box, lp) } catch (_: Exception) { }
+        try {
+            service.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_X, lp.x).putInt(KEY_Y, lp.y).apply()
+        } catch (_: Exception) {
+        }
     }
 
     fun destroy() {
@@ -110,13 +154,23 @@ class OverlayChatCardsController(
             setPadding(dp(4), dp(4), dp(4), dp(4))
             visibility = View.GONE
         }
+        val bounds = android.graphics.Rect()
+        try { wm.defaultDisplay.getRectSize(bounds) } catch (_: Exception) { }
+        val restored = OverlayPosition.restore(
+            savedLeft = prefs.getInt(KEY_X, -1).takeIf { it >= 0 },
+            savedTop = prefs.getInt(KEY_Y, -1).takeIf { it >= 0 },
+            screenWidth = bounds.width(),
+            screenHeight = bounds.height(),
+            width = dp(CARDS_WIDTH_DP),
+            height = dp(MAX_CARD_HEIGHT_DP)
+        )
         val lp = WindowManager.LayoutParams(
             dp(CARDS_WIDTH_DP), WindowManager.LayoutParams.WRAP_CONTENT,
             type, flags, android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt(KEY_X, dp(DEFAULT_X_DP))
-            y = prefs.getInt(KEY_Y, dp(DEFAULT_Y_DP))
+            x = restored.left
+            y = restored.top
         }
         box.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
@@ -130,8 +184,14 @@ class OverlayChatCardsController(
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
                         downY = event.rawY
-                        initialX = lp.x
-                        initialY = lp.y
+                        // Anchor from the real on-screen location so rotation
+                        // or system repositioning cannot make the drag jump.
+                        val live = IntArray(2)
+                        box.getLocationOnScreen(live)
+                        initialX = live[0]
+                        initialY = live[1]
+                        lp.x = initialX
+                        lp.y = initialY
                         dragged = false
                         return false
                     }
@@ -140,12 +200,18 @@ class OverlayChatCardsController(
                         val dy = event.rawY - downY
                         if (abs(dx) > dp(6) || abs(dy) > dp(6)) dragged = true
                         if (!dragged) return false
-                        val bounds = android.graphics.Rect()
-                        wm.defaultDisplay.getRectSize(bounds)
-                        lp.x = (initialX + dx.toInt())
-                            .coerceIn(0, (bounds.width() - dp(120)).coerceAtLeast(0))
-                        lp.y = (initialY + dy.toInt())
-                            .coerceIn(0, (bounds.height() - dp(120)).coerceAtLeast(0))
+                        val display = android.graphics.Rect()
+                        wm.defaultDisplay.getRectSize(display)
+                        val moved = OverlayPosition(initialX, initialY).clampDraggedTo(
+                            dx = dx.toInt(),
+                            dy = dy.toInt(),
+                            screenWidth = display.width(),
+                            screenHeight = display.height(),
+                            width = if (box.width > 0) box.width else dp(CARDS_WIDTH_DP),
+                            height = if (box.height > 0) box.height else dp(MAX_CARD_HEIGHT_DP)
+                        )
+                        lp.x = moved.left
+                        lp.y = moved.top
                         try {
                             wm.updateViewLayout(box, lp)
                         } catch (_: Exception) {
@@ -183,8 +249,8 @@ class OverlayChatCardsController(
 
     private fun refresh() {
         val box = container ?: return
-        // Hidden overlay: nothing is shown, nothing refreshes.
-        if (OverlayRefreshPolicy.chatHidden(true, service.isUserHidden())) {
+        // Hidden/detached/stopped overlay: nothing is shown, nothing refreshes.
+        if (!OverlayRefreshPolicy.cardsVisible(ticking, true, service.isUserHidden())) {
             box.visibility = View.GONE
             return
         }
@@ -240,8 +306,23 @@ class OverlayChatCardsController(
         }
         renderedKeys = keys
         try {
-            box.removeAllViews()
-            for (card in window) box.addView(cardView(card))
+            // Reuse card views by key across sliding-window shifts: on a
+            // steady stream one card expires and one arrives per 8s, so only
+            // the new card should be inflated, not the whole visible stack.
+            val existing = HashMap<String, View>(box.childCount)
+            for (i in 0 until box.childCount) {
+                val child = box.getChildAt(i)
+                (child.tag as? String)?.let { existing[it] = child }
+            }
+            for (index in window.indices) {
+                val card = window[index]
+                val view = existing.remove(card.key) ?: cardView(card)
+                paintCard(view, card)
+                if (view.parent !== box || box.getChildAt(index) !== view) {
+                    box.addView(view, index)
+                }
+            }
+            existing.values.forEach { box.removeView(it) }
             box.visibility = if (window.isEmpty()) View.GONE else View.VISIBLE
         } catch (_: Exception) {
         }
@@ -250,45 +331,56 @@ class OverlayChatCardsController(
     private fun keyOf(providerName: String, id: String): String = "$providerName:$id"
 
     private fun cardView(card: ChatCardPolicy.Card): View {
-        val root = LinearLayout(service).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                // Translucent dark clay (gameplay stays visible behind).
-                setColor(chatColors.cardFill)
-                setStroke(dp(1), chatColors.stroke)
-            }
-            isClickable = true
-            isFocusable = false
-            setOnClickListener { service.openPanelFromCards() }
-        }
         val head = TextView(service).apply {
-            text = "[${card.tag}] ${card.author}"
-            setTextColor(
-                if (card.tag == "YT") chatColors.live else chatColors.accent
-            )
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        root.addView(head)
         val body = TextView(service).apply {
-            text = card.text
-            setTextColor(chatColors.text)
             textSize = 12f
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
         }
-        root.addView(body)
+        val root = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { service.openPanelFromCards() }
+            addView(head)
+            addView(body)
+        }
         val outer = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(5))
+            tag = card.key
+            addView(root)
         }
-        outer.addView(root)
+        paintCard(outer, card)
         return outer
+    }
+
+    /** Update a reused card view's text and theme roles in place. */
+    private fun paintCard(outer: View, card: ChatCardPolicy.Card) {
+        outer.tag = card.key
+        val root = outer as? LinearLayout ?: return
+        val cardRoot = root.getChildAt(0) as? LinearLayout ?: return
+        val background = (cardRoot.background as? GradientDrawable) ?: GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(16).toFloat()
+        }.also { cardRoot.background = it }
+        // Translucent dark clay (gameplay stays visible behind).
+        background.setColor(chatColors.cardFill)
+        background.setStroke(dp(1), chatColors.stroke)
+        (cardRoot.getChildAt(0) as? TextView)?.apply {
+            text = "[${card.tag}] ${card.author}"
+            setTextColor(if (card.tag == "YT") chatColors.live else chatColors.accent)
+        }
+        (cardRoot.getChildAt(1) as? TextView)?.apply {
+            text = card.text
+            setTextColor(chatColors.text)
+        }
     }
 
     private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).toInt()
@@ -299,7 +391,7 @@ class OverlayChatCardsController(
         const val KEY_X = "chat_cards_x"
         const val KEY_Y = "chat_cards_y"
         private const val CARDS_WIDTH_DP = 280
-        private const val DEFAULT_X_DP = 12
-        private const val DEFAULT_Y_DP = 330
+        /** Bounding height used when a card window has not been measured yet. */
+        private const val MAX_CARD_HEIGHT_DP = 180
     }
 }

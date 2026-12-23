@@ -63,7 +63,9 @@ prod = [
     "app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetry.kt",
     "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamUrlValidator.kt",
     "app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/RuntimeBreadcrumbs.kt",
+    "rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpEndpointPolicy.kt",
 ]
+prod += [name.strip() for name in os.environ.get("MGS_CHAT_EXTRA_PROD", "").split(",") if name.strip()]
 
 tests = [
     "app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatQuotaLedgerTest.kt",
@@ -84,6 +86,7 @@ tests = [
     "app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStatsBackoffTest.kt",
     "app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetryTest.kt",
 ]
+tests += [name.strip() for name in os.environ.get("MGS_CHAT_EXTRA_TESTS", "").split(",") if name.strip()]
 selected = {name.strip() for name in os.environ.get("MGS_CHAT_TESTS", "").split(",") if name.strip()}
 if selected:
     tests = [rel for rel in tests if Path(rel).name in selected]

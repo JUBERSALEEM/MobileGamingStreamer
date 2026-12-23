@@ -70,13 +70,16 @@ class ChatSessionManager(
         override fun elapsedMs(): Long = System.nanoTime() / 1_000_000L
 
         override fun postMessage(message: ChatMessage) {
-            try {
-                sessionCounts
-                    .computeIfAbsent(message.provider) { java.util.concurrent.atomic.AtomicLong() }
-                    .incrementAndGet()
-            } catch (_: Exception) {
+            // Count only genuinely new bus deliveries: duplicate poll overlap
+            // must not inflate the Compose status panel's session counter.
+            if (ChatBus.postMessage(message)) {
+                try {
+                    sessionCounts
+                        .computeIfAbsent(message.provider) { java.util.concurrent.atomic.AtomicLong() }
+                        .incrementAndGet()
+                } catch (_: Exception) {
+                }
             }
-            ChatBus.postMessage(message)
         }
 
         override fun postState(
