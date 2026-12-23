@@ -237,7 +237,7 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
       "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
-      "localSha256": "39620cdefacc663c1f49ece0efb92bf972d4920ff622ae5be331de9f848c7a24"
+      "localSha256": "19f0f5274c3f5082b81ee5285ae61ea4e54e725de75bf7d7f395a9038eb261f5"
     },
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",

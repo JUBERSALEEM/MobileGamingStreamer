@@ -57,6 +57,13 @@ jobs:
           cp app/build/outputs/apk/release/output-metadata.json release-evidence/
           cp "$APK" release-evidence/candidate-release.apk
           echo "::notice title=Release candidate identity::source=$GITHUB_SHA; $(cat release-evidence/apk-sha256.txt); development signing key, not Play signing"
+      - name: Verify APK alignment, DEX and native pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          python3 scripts/packaging_attestation.py "$APK"
+          cp "$APK.native-pages.json" release-evidence/native-pages.json
       - name: Preserve evidence without publication
         if: always()
         uses: actions/upload-artifact@v4

@@ -137,28 +137,54 @@ internal class RtmpAuthorizationState {
     }
 
     private var pending: Credentials? = null
-    private var destination: String? = null
+    private var pendingDestination: String? = null
+    private var active: Credentials? = null
+    private var activeDestination: String? = null
 
+    /**
+     * Stage replacement credentials for the next connection attempt. A null or
+     * incomplete pair is an explicit credential-clearing operation, including
+     * for credentials already retained for a same-endpoint reconnect.
+     */
     @Synchronized fun stage(user: String?, password: String?, boundDestination: String?) {
-        pending = if (user != null && password != null) Credentials(user, password) else null
-        destination = if (pending != null) boundDestination else null
+        if (user == null || password == null) {
+            clear()
+            return
+        }
+        pending = Credentials(user, password)
+        pendingDestination = boundDestination
     }
 
-    /** Consume once; a credential staged during a session cannot follow it to another route. */
-    @Synchronized fun consumeFor(candidateDestination: String?): Credentials? {
-        val credentials = pending
-        val boundDestination = destination
+    /**
+     * Consume staged credentials once, or retain the active pair only when the
+     * caller is reconnecting to the same complete endpoint. A staged pair bound
+     * to another route is discarded and cannot fall back to the active pair.
+     */
+    @Synchronized fun credentialsForAttempt(
+        candidateDestination: String?,
+        retainActiveForSameDestination: Boolean
+    ): Credentials? {
+        val staged = pending
+        val stagedDestination = pendingDestination
         pending = null
-        destination = null
-        if (credentials == null) return null
-        if (boundDestination != null && !RtmpEndpointPolicy.sameDestination(boundDestination, candidateDestination)) {
-            return null
+        pendingDestination = null
+
+        val selected = when {
+            staged != null -> if (stagedDestination == null ||
+                RtmpEndpointPolicy.sameDestination(stagedDestination, candidateDestination)) staged else null
+            retainActiveForSameDestination &&
+                RtmpEndpointPolicy.sameDestination(activeDestination, candidateDestination) -> active
+            else -> null
         }
-        return credentials
+        active = selected
+        activeDestination = if (selected != null) candidateDestination else null
+        return selected
     }
 
     @Synchronized fun clear() {
         pending = null
-        destination = null
+        pendingDestination = null
+        active = null
+        activeDestination = null
     }
 }

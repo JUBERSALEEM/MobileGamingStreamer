@@ -128,6 +128,10 @@ class OutputReconnectTest {
     @Test
     fun everyPermanentFailureGivesUpAtOnce() {
         val permanent = listOf(
+            FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.TLS_DOWNGRADE_BLOCKED,
+            FailureReason.INVALID_ENDPOINT,
+            FailureReason.SERVER_REJECTED,
             FailureReason.AUTH_REFUSED,
             FailureReason.ENCODER_UNAVAILABLE,
             FailureReason.CAPTURE_LOST,
@@ -139,6 +143,43 @@ class OutputReconnectTest {
                 "$reason must not be retried",
                 OutputReconnectPolicy.decide(reason, attemptsUsed = 0) is OutputReconnectPolicy.Decision.GiveUp
             )
+        }
+    }
+
+    @Test
+    fun productionRtmpFailureMarkersStayTerminalAcrossAppReconnectPolicy() {
+        val terminal = mapOf(
+            "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at SOCKET_CONNECTING" to FailureReason.TLS_VALIDATION_FAILED,
+            "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)" to FailureReason.TLS_DOWNGRADE_BLOCKED,
+            "RTMP endpoint rejected (ENDPOINT_INVALID)" to FailureReason.INVALID_ENDPOINT,
+            "RTMP server rejected a command" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetConnection.Connect.Rejected)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.BadName)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.Denied)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.Rejected)" to FailureReason.SERVER_REJECTED
+        )
+        for ((message, expected) in terminal) {
+            val classified = FailureReason.fromRtmpConnectionFailure(message)
+            assertEquals(message, expected, classified)
+            assertFalse("$classified must not be retried", classified.isRecoverable)
+            assertTrue(
+                "$classified must fail without an automatic reconnect",
+                OutputReconnectPolicy.decide(classified, attemptsUsed = 0) is OutputReconnectPolicy.Decision.GiveUp
+            )
+        }
+
+        assertEquals(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.fromRtmpConnectionFailure("TRANSPORT_TIMEOUT at SOCKET_CONNECTING")
+        )
+        assertEquals(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.fromRtmpConnectionFailure("RTMP server rejected (NetStream.Publish.Failed)")
+        )
+        for (reason in terminal.values().distinct()) {
+            assertFalse(reason.describe().contains("PRIVATE_KEY"))
+            assertFalse(reason.recovery().contains("PRIVATE_KEY"))
+            assertFalse(reason.recovery().contains("://"))
         }
     }
 

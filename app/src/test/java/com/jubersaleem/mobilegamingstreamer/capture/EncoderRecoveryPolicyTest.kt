@@ -24,6 +24,19 @@ class EncoderRecoveryPolicyTest {
     }
 
     @Test
+    fun terminalTransportFailuresNeverTriggerEncoderRecovery() {
+        for (reason in listOf(
+            FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.TLS_DOWNGRADE_BLOCKED,
+            FailureReason.INVALID_ENDPOINT,
+            FailureReason.SERVER_REJECTED
+        )) {
+            assertEquals(reason.name, EncoderFailureCategory.UNKNOWN, EncoderRecoveryPolicy.classify(reason))
+        }
+        assertFalse(EncoderRecoveryPolicy.isRecoverable(EncoderFailureCategory.UNKNOWN))
+    }
+
+    @Test
     fun captureLossIsNeverEncoderRecovery() {
         for (reason in listOf(FailureReason.CAPTURE_LOST, FailureReason.CAPTURE_NO_FRAMES,
             FailureReason.CAPTURE_RESIZE_NO_FRAMES, FailureReason.CAPTURE_READ_FAILED)) {

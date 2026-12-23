@@ -25,6 +25,10 @@ internal object EncoderRecoveryPolicy {
     fun classify(reason: FailureReason?): EncoderFailureCategory = when (reason) {
         FailureReason.AUTH_REFUSED -> EncoderFailureCategory.AUTH_REFUSED
         FailureReason.TRANSPORT_FAILED -> EncoderFailureCategory.NETWORK
+        FailureReason.TLS_VALIDATION_FAILED,
+        FailureReason.TLS_DOWNGRADE_BLOCKED,
+        FailureReason.INVALID_ENDPOINT,
+        FailureReason.SERVER_REJECTED -> EncoderFailureCategory.UNKNOWN
         FailureReason.CAPTURE_LOST,
         FailureReason.CAPTURE_NO_FRAMES,
         FailureReason.CAPTURE_RESIZE_NO_FRAMES,

@@ -70,6 +70,14 @@ enum class FailureReason {
     ENCODER_UNAVAILABLE,
     /** The RTMP endpoint dropped or refused the connection. Recoverable. */
     TRANSPORT_FAILED,
+    /** TLS chain or peer-name validation failed; never retry the rejected identity. */
+    TLS_VALIDATION_FAILED,
+    /** A reconnect was refused because it would downgrade a secure session. */
+    TLS_DOWNGRADE_BLOCKED,
+    /** The RTMP endpoint failed strict parsing before any protocol bytes were sent. */
+    INVALID_ENDPOINT,
+    /** The server explicitly rejected a command or permanent publish status. */
+    SERVER_REJECTED,
     /** The endpoint refused the stream key. Permanent: retrying cannot help. */
     AUTH_REFUSED,
     /** The capture source went away (projection revoked). */
@@ -94,6 +102,10 @@ enum class FailureReason {
     fun describe(): String = when (this) {
         ENCODER_UNAVAILABLE -> "the device could not start this encoder"
         TRANSPORT_FAILED -> "the stream connection dropped"
+        TLS_VALIDATION_FAILED -> "the secure server identity could not be verified"
+        TLS_DOWNGRADE_BLOCKED -> "a reconnect was blocked to prevent an insecure downgrade"
+        INVALID_ENDPOINT -> "the destination address was invalid"
+        SERVER_REJECTED -> "the RTMP server rejected the publish request"
         AUTH_REFUSED -> "the destination refused the stream key"
         CAPTURE_LOST -> "screen capture ended"
         CAPTURE_NO_FRAMES -> "screen capture produced no first frame"
@@ -112,6 +124,14 @@ enum class FailureReason {
         TRANSPORT_FAILED ->
             "Check the stream URL and stream key for this destination and that the " +
                 "network is connected, then start again."
+        TLS_VALIDATION_FAILED ->
+            "Check the endpoint and its certificate; the app will not retry a failed identity check."
+        TLS_DOWNGRADE_BLOCKED ->
+            "Keep this destination on RTMPS; the app will not reconnect over plaintext RTMP."
+        INVALID_ENDPOINT ->
+            "Review the RTMP server URL and application path, then start again."
+        SERVER_REJECTED ->
+            "Check the RTMP application path, publish name, and destination permissions, then start again."
         AUTH_REFUSED ->
             "Check the stream key for this destination in its settings, then start again."
         CAPTURE_LOST ->
@@ -124,6 +144,29 @@ enum class FailureReason {
             "The capture texture could not be read. Save a pipeline recording of startup."
         INTERNAL ->
             "Start again. If it keeps happening, restart the app and send the diagnostic log."
+    }
+
+    companion object {
+        private val permanentServerStatuses = setOf(
+            "RTMP server rejected (NetConnection.Connect.Rejected)",
+            "RTMP server rejected (NetStream.Publish.BadName)",
+            "RTMP server rejected (NetStream.Publish.Denied)",
+            "RTMP server rejected (NetStream.Publish.Rejected)"
+        )
+
+        /**
+         * Preserve the local RTMP client’s fixed error classifications through
+         * the app-owned reconnect layer. Unknown failures remain transport
+         * failures; only exact, non-secret markers and known permanent statuses
+         * are treated as terminal.
+         */
+        internal fun fromRtmpConnectionFailure(message: String): FailureReason = when {
+            message.startsWith("TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at ") -> TLS_VALIDATION_FAILED
+            message == "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)" -> TLS_DOWNGRADE_BLOCKED
+            message == "RTMP endpoint rejected (ENDPOINT_INVALID)" -> INVALID_ENDPOINT
+            message == "RTMP server rejected a command" || message in permanentServerStatuses -> SERVER_REJECTED
+            else -> TRANSPORT_FAILED
+        }
     }
 }
 

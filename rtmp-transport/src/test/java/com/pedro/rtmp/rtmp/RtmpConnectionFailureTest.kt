@@ -20,6 +20,26 @@ class RtmpConnectionFailureTest {
         assertFalse(message.contains("PRIVATE_KEY"))
     }
 
+    @Test fun permanentCallbackReasonsAreTerminalButAmbiguousDropsRemainRetryable() {
+        listOf(
+            "RTMP endpoint rejected (ENDPOINT_INVALID)",
+            "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at SOCKET_CONNECTING",
+            "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)",
+            "RTMP server rejected a command",
+            "RTMP server rejected (NetConnection.Connect.Rejected)",
+            "RTMP server rejected (NetStream.Publish.BadName)",
+            "RTMP server rejected (NetStream.Publish.Denied)",
+            "RTMP server rejected (NetStream.Publish.Rejected)"
+        ).forEach { assertTrue(it, RtmpConnectionFailure.isTerminalReason(it)) }
+
+        listOf(
+            "TRANSPORT_TIMEOUT at SOCKET_CONNECTING",
+            "RTMP server rejected (NetConnection.Connect.Closed)",
+            "RTMP server rejected (NetConnection.Connect.Failed)",
+            "RTMP server rejected (NetStream.Publish.Failed)"
+        ).forEach { assertFalse(it, RtmpConnectionFailure.isTerminalReason(it)) }
+    }
+
     @Test fun distinguishesTlsValidationDnsAndGenericTransportFailures() {
         assertEquals(
             RtmpConnectionFailure.Kind.TLS_VALIDATION,

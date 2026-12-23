@@ -219,8 +219,15 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     synchronized(lifecycleLock) {
       val sessionBound = isStreaming || jobRetry?.isActive == true
       val destination = if (sessionBound) url else null
-      if (sessionBound && destination == null) authorizationState.clear()
-      else authorizationState.stage(user, password, destination)
+      if (sessionBound && destination == null) {
+        authorizationState.clear()
+        commandsManager.setAuth(null, null)
+      } else {
+        authorizationState.stage(user, password, destination)
+        // Clearing is immediate as well as staged: an auth challenge arriving
+        // before the next retry must not reuse the previous command-manager pair.
+        if (user == null || password == null) commandsManager.setAuth(null, null)
+      }
     }
   }
 
@@ -232,11 +239,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   fun shouldRetry(reason: String): Boolean {
-    val terminal = listOf(
-      "ENDPOINT_INVALID",
-      "TLS_DOWNGRADE_BLOCKED",
-      "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED"
-    ).any { reason.contains(it) }
+    val terminal = RtmpConnectionFailure.isTerminalReason(reason)
     return synchronized(lifecycleLock) {
       doingRetry && !terminal && reTries > 0 && !shutdownRequested && !disconnecting
     }
@@ -288,17 +291,21 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
         // backup/destination replacement must not inherit another destination's
         // username/password unless the caller staged replacement credentials.
         val sameDestination = RtmpEndpointPolicy.sameDestination(this.url, url)
-        val authorization = authorizationState.consumeFor(url)
-        commandsManager.reset(clearCredentials = !sameDestination)
-        if (authorization != null) commandsManager.setAuth(authorization.user, authorization.password)
+        val authorization = authorizationState.credentialsForAttempt(
+          url, retainActiveForSameDestination = sameDestination
+        )
+        commandsManager.reset(clearCredentials = true)
+        commandsManager.setAuth(authorization?.user, authorization?.password)
       } else {
         if (isStreaming || job?.isActive == true) return
         shutdownRequested = false
         doingRetry = true
         reTries = numRetry
         sessionRequiresTlsScheme = null
+        val authorization = authorizationState.credentialsForAttempt(
+          url, retainActiveForSameDestination = false
+        )
         commandsManager.reset(clearCredentials = true)
-        val authorization = authorizationState.consumeFor(url)
         commandsManager.setAuth(authorization?.user, authorization?.password)
       }
 

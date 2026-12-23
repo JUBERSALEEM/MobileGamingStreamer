@@ -908,9 +908,10 @@ internal class OutputPipeline(
         }
 
         override fun onConnectionFailed(reason: String) {
-            Log.w(TAG, sanitizeDiagnosticText("[$id] connection failed (transport $gen): $reason"))
+            val classified = FailureReason.fromRtmpConnectionFailure(reason)
+            Log.w(TAG, "[$id] connection failed (transport $gen): ${classified.name}")
             if (isCurrent(gen)) {
-                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connection failed")
+                transport.onTransportLost(gen, classified, classified.name)
             }
         }
 

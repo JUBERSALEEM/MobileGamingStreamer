@@ -11,6 +11,29 @@ import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Fixed-schema error classification; exception messages and URLs are never forwarded. */
 object RtmpConnectionFailure {
+    private val permanentServerStatuses = setOf(
+        "netconnection.connect.rejected",
+        "netstream.publish.badname",
+        "netstream.publish.denied",
+        "netstream.publish.rejected"
+    )
+    private val permanentReasonMarkers = listOf(
+        "endpoint malformed",
+        "endpoint_invalid",
+        "tls_certificate_hostname_validation_failed",
+        "tls_validation_failed",
+        "tls_downgrade_blocked",
+        "auth",
+        "rtmp server rejected a command"
+    )
+
+    /** True for fixed, non-recoverable callback reasons; ambiguous status drops remain retryable. */
+    fun isTerminalReason(reason: String): Boolean {
+        val normalized = reason.lowercase()
+        return permanentReasonMarkers.any { it in normalized } ||
+            permanentServerStatuses.any { it in normalized }
+    }
+
     enum class Kind {
         TLS_VALIDATION,
         TLS_NEGOTIATION,

@@ -107,19 +107,51 @@ class RtmpEndpointPolicyTest {
         val state = RtmpAuthorizationState()
         val source = "rtmps://live.example.com/app/key?token=one"
         state.stage("private-user", "private-password", source)
-        assertNull(state.consumeFor("rtmps://backup.example.com/app/key?token=one"))
-        assertNull(state.consumeFor(source))
+        assertNull(state.credentialsForAttempt(
+            "rtmps://backup.example.com/app/key?token=one", retainActiveForSameDestination = true
+        ))
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = true))
 
         state.stage("private-user", "private-password", source)
-        val credentials = requireNotNull(state.consumeFor("RTMPS://LIVE.Example.com:443/app/key?token=one"))
+        val credentials = requireNotNull(state.credentialsForAttempt(
+            "RTMPS://LIVE.Example.com:443/app/key?token=one", retainActiveForSameDestination = false
+        ))
         assertEquals("private-user", credentials.user)
         assertEquals("private-password", credentials.password)
         assertFalse(credentials.toString().contains("private-user"))
         assertFalse(credentials.toString().contains("private-password"))
-        assertNull(state.consumeFor(source))
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = false))
+    }
 
-        state.stage("retired-user", "retired-password", source)
-        state.clear()
-        assertNull(state.consumeFor(source))
+    @Test fun activeCredentialsSurviveOnlySameDestinationReconnectAndExplicitClearWins() {
+        val state = RtmpAuthorizationState()
+        val source = "rtmps://live.example.com/app/key?token=one"
+        state.stage("private-user", "private-password", null)
+        assertEquals("private-user", state.credentialsForAttempt(
+            source, retainActiveForSameDestination = false
+        )?.user)
+
+        assertEquals("private-password", state.credentialsForAttempt(
+            "RTMPS://LIVE.Example.com:443/app/key?token=one", retainActiveForSameDestination = true
+        )?.password)
+        assertNull(state.credentialsForAttempt(
+            "rtmps://backup.example.com/app/key?token=one", retainActiveForSameDestination = true
+        ))
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = true))
+
+        state.stage("replacement-user", "replacement-password", source)
+        assertEquals("replacement-user", state.credentialsForAttempt(
+            source, retainActiveForSameDestination = true
+        )?.user)
+        state.stage(null, null, source)
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = true))
+        state.stage("replacement-user", "replacement-password", source)
+        assertEquals("replacement-user", state.credentialsForAttempt(
+            source, retainActiveForSameDestination = true
+        )?.user)
+        state.stage(null, "orphan-password", source)
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = true))
+        state.stage("orphan-user", null, source)
+        assertNull(state.credentialsForAttempt(source, retainActiveForSameDestination = true))
     }
 }
