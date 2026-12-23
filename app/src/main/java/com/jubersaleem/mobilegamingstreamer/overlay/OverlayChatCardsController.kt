@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -52,7 +53,10 @@ class OverlayChatCardsController(
         override fun run() {
             try {
                 refresh()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Surface structural/host failures in Logcat instead of
+                // silently hiding a broken card hierarchy.
+                Log.e("MGS-ChatCards", "card refresh failed", e)
             }
             // Stop the whole loop while the overlay is hidden by the user — a
             // waking tick is only useful while something is actually visible.
@@ -66,6 +70,8 @@ class OverlayChatCardsController(
 
     private var ticking = false
     private var container: LinearLayout? = null
+    /** Card view host bound to [container] once the window is attached. */
+    private var viewHost: CardViewHost<View>? = null
     private var params: WindowManager.LayoutParams? = null
 
     /** Cards queue (policy-owned math, newest last). */
@@ -138,6 +144,7 @@ class OverlayChatCardsController(
         } catch (_: Exception) {
         }
         container = null
+        viewHost = null
         params = null
         cards = emptyList()
         lastSeenKey = null
@@ -239,10 +246,28 @@ class OverlayChatCardsController(
         })
         params = lp
         container = box
+        viewHost = object : CardViewHost<View> {
+            override val childCount: Int get() = box.childCount
+            override fun childAt(index: Int): View = box.getChildAt(index)
+            override fun tagOf(view: View): String? = view.tag as? String
+            override fun indexOf(view: View): Int = box.indexOfChild(view)
+            override fun removeViewAt(index: Int) { box.removeViewAt(index) }
+            override fun addView(view: View, index: Int) {
+                // Android ViewGroup.addView(child, index) throws when child
+                // already has a parent; the reconciler detaches first.
+                if (view.parent != null) {
+                    throw IllegalStateException("card view already has a parent; detach before addView")
+                }
+                box.addView(view, index)
+            }
+            override fun createView(card: ChatCardPolicy.Card): View = cardView(card)
+            override fun bind(view: View, card: ChatCardPolicy.Card) = paintCard(view, card)
+        }
         try {
             wm.addView(box, lp)
         } catch (_: Exception) {
             container = null
+            viewHost = null
             params = null
         }
     }
@@ -304,28 +329,12 @@ class OverlayChatCardsController(
             box.visibility = if (window.isEmpty()) View.GONE else View.VISIBLE
             return
         }
+        val host = viewHost ?: return
+        // Structural errors propagate to the tick's logged catch; never mark
+        // keys as rendered unless the hierarchy actually matches the window.
+        OverlayChatCardsReconciler.reconcile(host, window)
         renderedKeys = keys
-        try {
-            // Reuse card views by key across sliding-window shifts: on a
-            // steady stream one card expires and one arrives per 8s, so only
-            // the new card should be inflated, not the whole visible stack.
-            val existing = HashMap<String, View>(box.childCount)
-            for (i in 0 until box.childCount) {
-                val child = box.getChildAt(i)
-                (child.tag as? String)?.let { existing[it] = child }
-            }
-            for (index in window.indices) {
-                val card = window[index]
-                val view = existing.remove(card.key) ?: cardView(card)
-                paintCard(view, card)
-                if (view.parent !== box || box.getChildAt(index) !== view) {
-                    box.addView(view, index)
-                }
-            }
-            existing.values.forEach { box.removeView(it) }
-            box.visibility = if (window.isEmpty()) View.GONE else View.VISIBLE
-        } catch (_: Exception) {
-        }
+        box.visibility = if (window.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun keyOf(providerName: String, id: String): String = "$providerName:$id"

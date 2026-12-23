@@ -41,9 +41,17 @@ class OverlayChatEfficiencyTest {
         assertTrue(cards.contains("container?.visibility = View.GONE"))
         assertTrue(cards.contains("fun resetForNewSession()"))
         assertTrue(cards.contains("lastSeenSnapshot = snap"))
-        // Card views are reused by key instead of removeAllViews on every tick.
-        assertTrue(cards.contains("existing.remove(card.key)"))
+        // Card views are reused by key through the pure reconciler, which
+        // detaches before re-inserting a view that needs a new child index.
+        assertTrue(cards.contains("OverlayChatCardsReconciler.reconcile(host, window)"))
+        assertTrue(cards.contains("view.parent != null"))
         assertTrue(cards.contains("renderedKeys = emptyList()"))
+        // The old unsafe reorder branch is gone; addView lives only in the
+        // parent-checked host adapter.
+        assertFalse(cards.contains("if (view.parent !== box || box.getChildAt(index) !== view)"))
+        val reconciler = mainSource("overlay/OverlayChatCardsReconciler.kt")
+        assertTrue(reconciler.contains("if (current >= 0) host.removeViewAt(current)"))
+        assertTrue(reconciler.contains("check(host.childCount == window.size)"))
     }
 
     @Test

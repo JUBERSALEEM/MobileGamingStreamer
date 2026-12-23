@@ -76,9 +76,33 @@ Phase 02 qualification evidence preserved: run `#921` `verify_only` PASS, run `#
 - **Chat worker ownership/quota:** single-owner worker architecture, gRPC `StreamList` primary and REST fallback, quota reservations and 6-hour target are intact (no polling loop added; no quota behavior changed).
 - **Compact pill content:** 8 children in the compact row (icon + status + 5 metrics + expand); no oversized blur or continuous animation; text cells are always visible with `—` when unavailable.
 
+## Final review — Overlay chat card view reordering (starting HEAD `27b1ac5`)
+
+**Confirmed defect.** Yes — reproducible. In the Phase 04 initial commit, `OverlayChatCardsController.refresh()` reconciled views with:
+
+```kotlin
+if (view.parent !== box || box.getChildAt(index) !== view) {
+    box.addView(view, index)
+}
+```
+
+Android `ViewGroup.addView(child, index)` throws `IllegalStateException("The specified child already has a parent. You must call removeView() on the child's parent first.")` whenever `child.getParent() != null`, **including when the parent is the same `ViewGroup`**. Whenever a reused card needed a different child index (e.g. sliding window `[a,b,c] → [c,a,b]` on rapid arrivals/expiry), the call threw. The surrounding `catch (_: Exception) {}` hid it, but `renderedKeys` had already been assigned to the desired window — so later ticks with matching keys skipped reconciliation entirely, leaving cards incorrectly ordered or missing until a theme change or session reset.
+
+**Root cause.** Reordering an already-attached view by `addView(view, index)` without first detaching it; plus assigning `renderedKeys` before reconciliation succeeded and swallowing the structural exception.
+
+**Fix.** Extracted the reconciliation algorithm into a pure-Kotlin `OverlayChatCardsReconciler` + `CardViewHost<V>` contract that faithfully mirrors Android `ViewGroup` semantics (`indexOfChild == -1` means unattached, `addView` requires unattached child and `0 <= index <= childCount`, violations throw):
+1. Map attached children by `Card.key`; remove stale, untagged, and duplicate-key children first (from the end so indices stay valid).
+2. For each desired window index, reuse the view by key or inflate a new one, call `bind` (text/theme), and skip structural work when `indexOf(view) == index`. If attached at a different index, `removeViewAt(current)` before `addView(view, index)`; new views are unattached.
+3. Assert final invariants with `check(...)`: no unconsumed views, `childCount == window.size`, exact child tag order; duplicate window keys fail loudly.
+4. `OverlayChatCardsController` adapts its `LinearLayout` through `CardViewHost<View>` with an explicit `view.parent != null` guard, calls `reconcile` outside any swallowing catch, sets `renderedKeys` only after success, and logs tick exceptions via `Log.e("MGS-ChatCards", ...)`.
+
+View reuse is preserved (no `removeAllViews`/re-inflate), operations are minimal when order is already correct, and final child order exactly matches `ChatCardPolicy.visible(cards)`.
+
+**Regression coverage** (`OverlayChatCardsReconcilerTest.kt`, 10 tests): baseline reproduction asserting the old `addView` branch throws Android's `IllegalStateException`; reorder without view recreation; insertion and expiry; removals and empty windows; duplicate message content updates rebind with zero structural churn; duplicate-tagged/untagged child cleanup; rapid 15-step message sequence with bounded unique attached views; repeated-refresh no-op; loud structural failures; and `ChatCardPolicy.visible` ordering parity. `OverlayChatEfficiencyTest.chatCardsTickerAndVisibilityStayCoupled` pins the controller wiring to the reconciler and asserts the old unsafe branch is gone.
+
 ## Exact files changed (Phase 04 production + tests + harness)
 
-Production (7):
+Production (8):
 1. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBus.kt`
 2. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt`
 3. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt`
@@ -86,32 +110,34 @@ Production (7):
 5. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatCardsController.kt`
 6. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatController.kt`
 7. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayRefreshPolicy.kt`
+8. `app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatCardsReconciler.kt` (new; final review)
 
-Tests (5):
-8. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatReceivedCounterTest.kt`
-9. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManagerTest.kt`
-10. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayRefreshPolicyTest.kt`
-11. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatEfficiencyTest.kt` (new)
+Tests (6):
+9. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatReceivedCounterTest.kt`
+10. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManagerTest.kt`
+11. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayRefreshPolicyTest.kt`
+12. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatEfficiencyTest.kt` (new)
+13. `app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatCardsReconcilerTest.kt` (new; final review)
 
 Local harness (1):
-12. `tools/jvm-harness/run-chat-contracts.py` (added `RtmpEndpointPolicy.kt` to compile closure and optional `MGS_CHAT_EXTRA_PROD`/`MGS_CHAT_EXTRA_TESTS` env vars)
+14. `tools/jvm-harness/run-chat-contracts.py` (added `RtmpEndpointPolicy.kt` to compile closure and optional `MGS_CHAT_EXTRA_PROD`/`MGS_CHAT_EXTRA_TESTS` env vars)
 
 Documentation (2):
-13. `docs/PHASE04_FLOATING_CHAT_OVERLAY_OPTIMIZATION.md` (this file)
-14. `docs/ROADMAP.md` (Phase 04 section appended; earlier phases untouched)
+15. `docs/PHASE04_FLOATING_CHAT_OVERLAY_OPTIMIZATION.md` (this file)
+16. `docs/ROADMAP.md` (Phase 04 section appended; earlier phases untouched)
 
 ## Local validation (exact outcomes)
 
 | Check | Result |
 |---|---|
-| Focused chat/direct/overlay JVM harness (`tools/jvm-harness/run-chat-contracts.py`, 27 test classes: 18 base + 9 Phase 04 focused classes, real Kotlin 2.2.20 + JDK 25) | **196 passed, 0 failed** (1 pre-existing deprecation warning) |
+| Focused chat/direct/overlay JVM harness (`tools/jvm-harness/run-chat-contracts.py`, 28 test classes: 18 base + 10 Phase 04 focused classes incl. 10 `OverlayChatCardsReconcilerTest` cases, real Kotlin 2.2.20 + JDK 25) | **206 passed, 0 failed** (1 pre-existing deprecation warning) |
 | Base chat/direct contract suite only (unset extras) | **113 passed, 0 failed** — gRPC primary + REST fallback, quota/reservations, 6-hour simulations, fencing/cancellation/dedup preserved |
 | Kotlin syntax/parse scan over all modified `.kt` files | **PASS** — no syntax errors (Android/Gradle symbols unresolved locally, expected) |
 | Phase 03A focused viewport harness (`bash .cache/phase03a/run_focus.sh`) | **34 passed, 0 failed** |
 | Phase 03A comprehensive JVM harness (`python3 -B .cache/phase03a/run_comprehensive.py`, 165 main + 143 test sources, 144 test classes) | **1,232 passed, 0 failed** (2 pre-existing warnings) |
 | Python unittest sweep (`scripts`, excluding `_FailedTest.test_audio_learning_context`) | **304 OK**, embedded Kotlin harnesses **801 passed, 0 failed** |
 | `scripts/test_play_privacy_boundaries.py -v` | **9 OK** |
-| RTMP/rootencoder/scene-engine upstream manifests, `scripts/check_duplicate_imports.py` | **PASS** — 69+7, 147+2, 76+2, 48 exact + 17 adaptations; 980 Kotlin files, 0 duplicate imports |
+| RTMP/rootencoder/scene-engine upstream manifests, `scripts/check_duplicate_imports.py` | **PASS** — 69+7, 147+2, 76+2, 48 exact + 17 adaptations; 982 Kotlin files, 0 duplicate imports |
 | `git diff --check` | **PASS** |
 | Android production/instrumentation compilation | **NOT VERIFIED** — no Android SDK/Gradle locally |
 | Android lint | **NOT VERIFIED** — no Android SDK/Gradle locally |
@@ -142,3 +168,4 @@ Documentation (2):
 3. **Chat/lifecycle drill**: link YouTube and Twitch, verify gRPC primary + REST fallback under network loss/reconnect, six-hour quota usage against the documented target, duplicate/reordered arrivals, new-session start after stop, old-session events after unlink/re-enable, and no stale messages/cards/likes across sessions.
 4. **Multistream/status drill**: configure multiple destinations, fail one destination and confirm others remain LIVE with distinct correct provider icons and honest unavailable/stale states; verify chat count, viewers, likes, views, elapsed time, bitrate and FPS against provider/receiver truth.
 5. **Android build/lint/emulator + final consolidated CI**: deferred until all planned phases are complete and the user explicitly authorizes final qualification under the global CI freeze.
+6. **Card-reordering runtime limitation**: the fix and its regression tests reproduce Android `ViewGroup.addView(child, index)` parent-ownership semantics on the JVM using a faithful fake host; no Android runtime/emulator or physical-device execution of `OverlayChatCardsController` occurred. On-device rapid-arrival/expiry, rotation and theme-change visual verification of card ordering remains **DEVICE PENDING**.
