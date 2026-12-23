@@ -105,6 +105,21 @@ class PlaySigningSecurity(unittest.TestCase):
             for finding in findings:
                 self.assertNotIn(secret, finding)
 
+    def test_secret_scan_detects_pem_private_key_block_not_header_literal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            (root / "literal.txt").write_text('sample = "-----BEGIN PRIVATE KEY-----"', encoding="utf-8")
+            header = "-----BEGIN " + "PRIVATE KEY-----"
+            footer = "-----END " + "PRIVATE KEY-----"
+            (root / "real.txt").write_text(header + "\nAAAA\nBBBB\n" + footer + "\n", encoding="utf-8")
+            subprocess.run(["git", "add", "literal.txt", "real.txt"], cwd=root, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            findings = vps.secret_scan(root, env={})
+            self.assertTrue(any("real.txt" in f for f in findings))
+            self.assertFalse(any("literal.txt" in f for f in findings))
+
     def test_artifact_checks_are_blocked_when_tools_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             apk = fake_apk_fixture(Path(tmp) / "app.apk")

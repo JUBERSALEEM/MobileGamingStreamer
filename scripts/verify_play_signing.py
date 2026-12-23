@@ -9,7 +9,11 @@ Usage:
   python3 scripts/verify_play_signing.py --source
   python3 scripts/verify_play_signing.py --source --apk <apk> [--aab <aab>] \\
       [--expected-cert <sha256>] [--expect-production]
-  python3 scripts/verify_play_signing.py --source --aab <aab>
+  python3 scripts/verify_play_signing.py --source --aab <aab> --expected-cert <sha256>
+
+APK verification uses aapt + apksigner (APK Signature Schemes).
+AAB verification uses jarsigner -verify + keytool -printcert -jarfile (JAR
+upload signature) and bundletool dump manifest (package identity).
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -38,6 +43,12 @@ REQUIRED_ENV_VARS = (
 )
 SECRET_ENV_VARS = REQUIRED_ENV_VARS[1:]
 PEM_PRIVATE_KEY = re.compile(r"-----BEGIN (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
+# Require a complete PEM block (header + body + footer) before flagging a
+# tracked file: test code may quote the header literal without any key material.
+PEM_PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+    r"[\s\S]*?-----END (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+)
 REDACTED = "[REDACTED]"
 
 
@@ -76,10 +87,38 @@ def find_tool(name: str) -> str | None:
             for version in sorted(os.listdir(bt), key=version_key, reverse=True):
                 candidates.append(bt / version / name)
     candidates.append(Path(name))
+    located = shutil.which(name)
+    if located:
+        candidates.append(Path(located))
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
+
+
+def java_executable() -> str | None:
+    override = os.environ.get("MGS_JAVA")
+    if override and Path(override).is_file() and os.access(override, os.X_OK):
+        return override
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidate = Path(java_home) / "bin" / "java"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which("java")
+
+
+def normalize_fingerprint(value: str) -> str | None:
+    """Accept colon-separated, spaced or bare SHA-256 hex; return 64 lowercase hex."""
+    text = value.strip()
+    if "=" in text:
+        text = text.rsplit("=", 1)[1]
+    cleaned = re.sub(r"[^0-9a-fA-F]", "", text)
+    return cleaned.lower() if len(cleaned) == 64 else None
+
+
+def short_diagnostic(out: str, limit: int = 240) -> str:
+    return redact_secrets(" | ".join(line.strip() for line in out.splitlines() if line.strip()))[:limit]
 
 
 def run_tool(tool: str, args: list[str]) -> tuple[int, str]:
@@ -180,8 +219,8 @@ def secret_scan(root: Path = ROOT, env: dict[str, str] | None = None) -> list[st
             data = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        if PEM_PRIVATE_KEY.search(data):
-            findings.append(f"private key PEM header in tracked file: {name}")
+        if PEM_PRIVATE_KEY_BLOCK.search(data):
+            findings.append(f"private key PEM block in tracked file: {name}")
         for secret in secrets:
             if secret in data:
                 findings.append(f"production credential value present in tracked file: {name} (value redacted)")
@@ -258,12 +297,161 @@ def verify_apk(path: Path, expected_cert: str | None = None,
     return result
 
 
+def aab_signature_entries(path: Path) -> tuple[list[str], list[str]]:
+    """Inspect JAR signature entries in the AAB archive (structure only)."""
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+    upper = [name.upper() for name in names]
+    sf = [name for name, up in zip(names, upper)
+          if up.startswith("META-INF/") and up.endswith(".SF")
+          and "/" not in up[len("META-INF/"):]]
+    blocks = [name for name, up in zip(names, upper)
+              if up.startswith("META-INF/") and up.endswith((".RSA", ".DSA", ".EC"))
+              and "/" not in up[len("META-INF/"):]]
+    return sf, blocks
+
+
+def verify_aab_signature(path: Path, expected_cert: str | None = None) -> dict:
+    """Verify the AAB JAR upload signature with jarsigner + keytool, never apksigner."""
+    out: dict = {"status": "BLOCKED", "cert_sha256": None,
+                 "errors": [], "blocked": [], "tool": "jarsigner -verify / keytool -printcert -jarfile"}
+    jarsigner, keytool = find_tool("jarsigner"), find_tool("keytool")
+    if not jarsigner or not keytool:
+        out["blocked"].append(
+            "jarsigner/keytool not found: install a JDK and set JAVA_HOME or PATH "
+            "(required to verify the AAB JAR upload signature)"
+        )
+        return out
+
+    try:
+        sf, blocks = aab_signature_entries(path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        out["errors"].append(f"AAB archive cannot be read: {short_diagnostic(str(exc))}")
+        out["status"] = "FAILED"
+        return out
+    if not sf or not blocks:
+        out["errors"].append("AAB is unsigned or has incomplete JAR signature metadata "
+                             "(missing META-INF/*.SF or signature block)")
+        out["status"] = "FAILED"
+        return out
+    out["checks"] = {"signature_files": sf, "signature_blocks": blocks}
+
+    code, output = run_tool(jarsigner, ["-verify", "-verbose", "-certs", str(path)])
+    output = redact_secrets(output)
+    if code != 0 or "jar verified" not in output.lower():
+        out["errors"].append(f"jarsigner -verify failed (exit {code}): {short_diagnostic(output)}")
+        out["status"] = "FAILED"
+        return out
+    rejection_markers = ("jar is unsigned", "signature is invalid", "invalid signature",
+                         "tampered", "digest error", "verification failed", "is not signed")
+    for marker in rejection_markers:
+        if marker in output.lower():
+            out["errors"].append(f"jarsigner reported {marker}: {short_diagnostic(output)}")
+            out["status"] = "FAILED"
+            return out
+
+    code, cert_out = run_tool(keytool, ["-printcert", "-jarfile", str(path)])
+    cert_out = redact_secrets(cert_out)
+    if code != 0:
+        out["errors"].append(f"keytool -printcert -jarfile failed (exit {code}): {short_diagnostic(cert_out)}")
+        out["status"] = "FAILED"
+        return out
+    fingerprints = {
+        normalized for line in cert_out.splitlines()
+        if (match := re.match(r"^\s*SHA256:\s*(.+)$", line, re.I))
+        and (normalized := normalize_fingerprint(match.group(1)))
+    }
+    if len(fingerprints) != 1:
+        out["errors"].append(
+            f"expected exactly one AAB signer certificate SHA-256 fingerprint, found {len(fingerprints)}: "
+            + (short_diagnostic(cert_out) if not fingerprints else "multiple signer identities")
+        )
+        out["status"] = "FAILED"
+        return out
+    cert = fingerprints.pop()
+    out["cert_sha256"] = cert
+    if expected_cert is not None:
+        wanted = normalize_fingerprint(expected_cert)
+        if not wanted:
+            out["errors"].append("--expected-cert is not a valid SHA-256 hex fingerprint")
+        elif cert != wanted:
+            out["errors"].append("AAB JAR signer certificate does not match expected fingerprint")
+    out["status"] = "FAILED" if out["errors"] else "COMPLETE"
+    return out
+
+
+def parse_bundletool_node(node: str, output: str) -> str | None:
+    """Parse a single bundletool dump manifest --node=<node> value."""
+    text = output.strip()
+    if not text or len(text.splitlines()) != 1:
+        return None
+    value = text.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    if node == "versionCode":
+        return value if re.fullmatch(r"\d+", value) else None
+    return value or None
+
+
+def verify_aab_identity(path: Path) -> dict:
+    """Require successful bundletool validate + exact package/version manifest values."""
+    out: dict = {"status": "BLOCKED", "errors": [], "blocked": [], "checks": {}}
+    bundletool = os.environ.get("BUNDLETOOL_JAR")
+    java = java_executable()
+    if not bundletool or not Path(bundletool).is_file() or not java:
+        out["blocked"].append(
+            "BUNDLETOOL_JAR (or java/JAVA_HOME/MGS_JAVA) unavailable: "
+            "bundletool validate and manifest dump required for AAB package identity"
+        )
+        return out
+    if str(path) in ("-", ""):
+        out["errors"].append("invalid AAB path")
+        out["status"] = "FAILED"
+        return out
+
+    code, validate_out = run_tool(java, ["-jar", bundletool, "validate", "--bundle", str(path)])
+    out["checks"]["bundletool_validate_exit"] = code
+    if code != 0:
+        out["errors"].append(f"bundletool validate failed (exit {code}): {short_diagnostic(validate_out)}")
+        out["status"] = "FAILED"
+        return out
+
+    expected = {"package": APP_ID, "versionCode": str(VERSION_CODE), "versionName": VERSION_NAME}
+    keys = {"package": "package", "versionCode": "version_code", "versionName": "version_name"}
+    for node, want in expected.items():
+        code, raw = run_tool(java, ["-jar", bundletool, "dump", "manifest",
+                                    "--bundle", str(path), f"--node={node}"])
+        raw = redact_secrets(raw)
+        if code != 0:
+            out["errors"].append(
+                f"bundletool dump manifest --node={node} failed (exit {code}): {short_diagnostic(raw)}"
+            )
+            continue
+        parsed = parse_bundletool_node(node, raw)
+        if parsed is None:
+            out["errors"].append(
+                f"bundletool dump manifest --node={node} returned empty or malformed output: "
+                f"{short_diagnostic(raw) or '<empty>'}"
+            )
+            continue
+        out["checks"][keys[node]] = parsed
+        if parsed != want:
+            out["errors"].append(f"AAB {keys[node]} mismatch: expected {want}, got {parsed[:120]}")
+    out["status"] = "FAILED" if out["errors"] else "COMPLETE"
+    return out
+
+
 def verify_aab(path: Path, expected_cert: str | None = None) -> dict:
     result: dict = {"status": "BLOCKED", "path": str(path),
                     "sha256": sha256_of(path), "bytes": path.stat().st_size,
                     "errors": [], "blocked": [], "checks": {}}
-    with zipfile.ZipFile(path) as archive:
-        names = archive.namelist()
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, OSError) as exc:
+        result["errors"].append(f"AAB archive cannot be read: {short_diagnostic(str(exc))}")
+        result["status"] = "FAILED"
+        return result
     for required in ("BundleConfig.pb", "base/manifest/AndroidManifest.xml"):
         if required not in names:
             result["errors"].append(f"AAB missing required entry: {required}")
@@ -276,49 +464,25 @@ def verify_aab(path: Path, expected_cert: str | None = None) -> dict:
         if len(parts) >= 4
     })
 
-    bundletool = os.environ.get("BUNDLETOOL_JAR")
-    if not bundletool or not Path(bundletool).is_file():
-        result["blocked"].append("BUNDLETOOL_JAR not set: bundletool validate / manifest dump unavailable")
-    else:
-        code, out = run_tool("java", ["-jar", bundletool, "validate", "--bundle", str(path)])
-        out = redact_secrets(out)
-        result["checks"]["bundletool_validate_exit"] = code
-        if code != 0:
-            result["errors"].append("bundletool validate failed")
-        for node, key in (("package", "package"), ("versionCode", "version_code"),
-                          ("versionName", "version_name")):
-            c, manifest_out = run_tool("java", ["-jar", bundletool, "dump", "manifest",
-                                                "--bundle", str(path), f"--node={node}"])
-            manifest_out = redact_secrets(manifest_out)
-            if c == 0:
-                result["checks"][key] = manifest_out.strip()
-        pkg = result["checks"].get("package", "")
-        if pkg and f'"{APP_ID}"' not in pkg and APP_ID not in pkg:
-            result["errors"].append("AAB application ID mismatch")
-        if result["checks"].get("version_code") != str(VERSION_CODE):
-            result["errors"].append("AAB versionCode mismatch")
-        if result["checks"].get("version_name") != VERSION_NAME:
-            result["errors"].append("AAB versionName mismatch")
+    signature = verify_aab_signature(path, expected_cert)
+    result["errors"].extend(signature["errors"])
+    result["blocked"].extend(signature["blocked"])
+    result["checks"]["jar_signature"] = signature["status"]
+    result["checks"]["signature_files"] = signature.get("checks", {}).get("signature_files", [])
+    result["checks"]["signature_blocks"] = signature.get("checks", {}).get("signature_blocks", [])
+    result["checks"]["cert_sha256"] = signature["cert_sha256"]
 
-    # Certificate verification of an AAB upload key requires a tool that can
-    # read the upload signature; never infer it from the keystore filename.
-    apksigner = find_tool("apksigner")
-    cert = None
-    if apksigner:
-        code, out = run_tool(apksigner, ["verify", "--verbose", "--print-certs", str(path)])
-        out = redact_secrets(out)
-        match = re.search(r"certificate SHA-256 digest:\s*(\S+)", out)
-        if code == 0 and match:
-            cert = match.group(1).lower()
-    result["checks"]["cert_sha256"] = cert
-    if expected_cert:
-        if not cert:
-            result["blocked"].append("AAB certificate fingerprint unavailable (apksigner cannot read this AAB); "
-                                     "verify via bundletool-generated APK or Play Console")
-        elif cert != expected_cert.lower():
-            result["errors"].append("AAB certificate does not match expected fingerprint")
-    result["status"] = "COMPLETE" if not result["errors"] and not result["blocked"] else (
-        "FAILED" if result["errors"] else "BLOCKED")
+    identity = verify_aab_identity(path)
+    result["errors"].extend(identity["errors"])
+    result["blocked"].extend(identity["blocked"])
+    result["checks"].update(identity["checks"])
+
+    if result["errors"]:
+        result["status"] = "FAILED"
+    elif result["blocked"]:
+        result["status"] = "BLOCKED"
+    else:
+        result["status"] = "COMPLETE"
     return result
 
 

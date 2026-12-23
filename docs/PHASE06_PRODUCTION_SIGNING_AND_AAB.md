@@ -111,8 +111,13 @@ python3 scripts/verify_play_signing.py --source \
 python3 scripts/verify_play_signing.py --source \
     --aab MobileGamingStreamer-0.5.82-93-playRelease.aab --expected-cert <PUBLIC_PROD_SHA256>
 ```
-- APK checks require `ANDROID_HOME` with `build-tools` (`aapt`, `apksigner`) and compare package identity, versionCode/versionName, min/target SDK, signature schemes, certificate fingerprint, SHA-256, ABI inventory and ELF64 16 KB alignment.
-- AAB checks require `BUNDLETOOL_JAR` pointing to a local `bundletool` jar for `validate` and manifest node dumps; if tools are absent, results are **BLOCKED** — never reported as passing.
+- **APK verification (APK Signature Schemes):** require `ANDROID_HOME` with `build-tools` (`aapt`, `apksigner`). `aapt dump badging` checks package identity/versionCode/versionName/min-target SDK; `apksigner verify --verbose --print-certs` checks APK signature schemes and reports the signer certificate SHA-256; plus SHA-256, ABI inventory and ELF64 16 KB alignment.
+- **AAB verification (JAR upload signature — NOT `apksigner`):** an AAB is a JAR signed with the upload key, so `apksigner` is not used for AAB signatures. `verify_play_signing.py --aab` requires:
+  1. JDK `jarsigner -verify -verbose -certs <aab>` plus `META-INF/*.SF` and matching `.RSA`/`.DSA`/`.EC` signature blocks in the archive, detecting unsigned, invalidly signed, or tampered AABs.
+  2. `keytool -printcert -jarfile <aab>` to extract the **actual** signer certificate SHA-256 fingerprint (exactly one signer identity required; never inferred from a keystore filename or Gradle configuration), compared against `--expected-cert` when provided.
+  3. `bundletool validate --bundle=<aab>` and successful `bundletool dump manifest --node={package,versionCode,versionName}` via `java -jar "$BUNDLETOOL_JAR"`, requiring non-empty, parseable exact values `com.jubersaleem.mobilegamingstreamer`, `0.5.82`, `93`. Any failed command, empty/malformed output, or mismatch is **FAILED**, never a successful check. `java` is resolved from `MGS_JAVA`, `JAVA_HOME/bin/java`, or `PATH`.
+- **BLOCKED behavior:** if `jarsigner`/`keytool` or `BUNDLETOOL_JAR`/`java` are missing, the check returns **BLOCKED** with a clear explanation and a nonzero exit status — never **COMPLETE**. All tool output is redacted before display.
+- **Regression tests vs real verification:** `scripts/test_aab_verification.py` and `scripts/test_play_signing_security.py` mock `jarsigner`, `keytool`, `java`/`bundletool` and `apksigner` to test fail-closed logic and redaction (using temporary OpenSSL-generated non-production X.509 certificate fixtures). Those mocked tests are **not** verification of a real signed AAB; real AAB verification remains **BLOCKED** until an AAB and the JDK/bundletool are available.
 - Any certificate fingerprint printed is public; private keys and passwords are never printed.
 
 ### Key rotation and recovery considerations
@@ -122,7 +127,7 @@ python3 scripts/verify_play_signing.py --source \
 
 ## 4. Blocked work and exact user actions
 
-**BLOCKED locally:** Android SDK/Gradle 8.13/bundletool unavailable → no `:app:bundlePlayRelease` build, no production APK/AAB signing, no `apksigner`/`bundletool` verification, no 16 KB device test. Under global CI freeze, no production AAB CI job or attestation workflow was added or executed.
+**BLOCKED locally:** Android SDK/Gradle 8.13/bundletool/JDK signing tools unavailable → no `:app:bundlePlayRelease` build, no production APK/AAB signing, no `apksigner` (APK) or `jarsigner`/`keytool`/`bundletool` (AAB) verification of a real artifact, no 16 KB device test. Under global CI freeze, no production AAB CI job or attestation workflow was added or executed.
 
 **USER ACTION REQUIRED:**
 1. Securely generate the production upload keystore outside this repository and back it up (Section 3).
