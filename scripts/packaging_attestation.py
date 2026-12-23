@@ -32,7 +32,7 @@ import subprocess
 import sys
 import zipfile
 import zlib
-from verify_native_pages import inspect_apk, native_inventory
+from verify_native_pages import inspect_apk_report
 
 # 64K method-ref limit is PER classesN.dex (multidex APKs carry many).
 METHOD_REF_WARN_PER_DEX = 60000
@@ -277,16 +277,30 @@ def main(argv):
         summary.add("native ABIs in lib/: none (pure bytecode)")
         emit("packaging", "native ABIs none")
 
-    native_checked, native_errors = inspect_apk(apk)
-    summary.add("ELF 16 KB check: %d packaged 64-bit libraries" % len(native_checked))
-    emit("packaging", "ELF 16 KB check: %d packaged 64-bit libraries" % len(native_checked))
+    native = inspect_apk_report(apk)
+    native_errors = native["errors"]
+    summary.add("ELF 16 KB check: %d packaged 64-bit libraries (PT_LOAD, GNU_RELRO, ZIP, ABI)"
+                % len(native["elf64_checked"]))
+    emit("packaging", "ELF 16 KB check: %d packaged 64-bit libraries" % len(native["elf64_checked"]))
+    if not native["libraries"]:
+        summary.add("native libraries in lib/: none (pure bytecode; not runtime-certified)")
+        emit("packaging", "native libraries in lib/: none")
     for error in native_errors:
         fail("packaging", error)
         failures += 1
     native_report = {
         "artifact_sha256": digest, "artifact_bytes": size,
         "source_commit": os.environ.get("GITHUB_SHA"),
-        "libraries": native_inventory(apk), "elf64_alignment_errors": native_errors,
+        "libraries": native["libraries"],
+        "library_count": native["library_count"],
+        "abi_inventory": native["abi_inventory"],
+        "elf64_checked": native["elf64_checked"],
+        "elf64_alignment_errors": native_errors,
+        "elf64_load_errors": native["elf64_load_errors"],
+        "elf64_relro_errors": native["elf64_relro_errors"],
+        "zip_alignment_errors": native["zip_alignment_errors"],
+        "runtime_16kb_test": native["runtime_16kb_test"],
+        "aab_alignment_config": native["aab_alignment_config"],
         "device_16kb_test": "NOT_EXECUTED_BY_THIS_CHECK",
     }
     with open(apk + ".native-pages.json", "w", encoding="utf-8") as report:
