@@ -83,6 +83,18 @@ class CiToolchainConsistency(unittest.TestCase):
         self.assertNotIn("curl -fsSL --retry 5", build)
         self.assertNotIn("14-robolectric-10818077-i7", build)
 
+    def test_app_gradle_kotlin_dsl_avoids_shadowed_java_package_and_closure_overload(self):
+        # Hosted apk-only build run 51358943190 failed on these exact lines:
+        # app/build.gradle.kts:37/152/155 "Unresolved reference: io" (java
+        # extension shadows the java package) and :135 typed whenReady lambda
+        # binding to Closure instead of Action.
+        app = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertTrue(app.startswith("import java.io.File\n"))
+        self.assertNotIn("java.io.File(", app)
+        self.assertNotIn("java.io.File.separator", app)
+        self.assertIn("gradle.taskGraph.whenReady { graph ->", app)
+        self.assertNotIn("whenReady { graph: org.gradle.api.execution.TaskExecutionGraph ->", app)
+
     def test_no_workflow_triggers_another_workflow(self):
         for wf in sorted(WORKFLOWS.glob("*.yml")):
             text = wf.read_text(encoding="utf-8")

@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.google.protobuf")
     id("com.android.application")
@@ -34,7 +36,7 @@ android {
         create("production") {
             storeFile = System.getenv("MGS_PRODUCTION_KEYSTORE")
                 ?.takeIf { it.isNotBlank() }
-                ?.let { java.io.File(it) }
+                ?.let { File(it) }
             storePassword = System.getenv("MGS_PRODUCTION_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("MGS_PRODUCTION_KEY_ALIAS")
             keyPassword = System.getenv("MGS_PRODUCTION_KEY_PASSWORD")
@@ -132,7 +134,7 @@ val productionSigningVars = listOf(
     "MGS_PRODUCTION_KEY_ALIAS",
     "MGS_PRODUCTION_KEY_PASSWORD",
 )
-gradle.taskGraph.whenReady { graph: org.gradle.api.execution.TaskExecutionGraph ->
+gradle.taskGraph.whenReady { graph ->
     val paths = graph.allTasks.map { it.path }
     if (":app:bundleRelease" in paths) {
         throw org.gradle.api.GradleException(
@@ -149,10 +151,10 @@ gradle.taskGraph.whenReady { graph: org.gradle.api.execution.TaskExecutionGraph 
                     "No development-key fallback is permitted. No credential values are logged."
             )
         }
-        val keystore = java.io.File(System.getenv("MGS_PRODUCTION_KEYSTORE"))
+        val keystore = File(System.getenv("MGS_PRODUCTION_KEYSTORE"))
         val repoRoot = rootProject.projectDir.canonicalPath
         val insideRepo = keystore.canonicalPath == repoRoot ||
-            keystore.canonicalPath.startsWith(repoRoot + java.io.File.separator)
+            keystore.canonicalPath.startsWith(repoRoot + File.separator)
         if (!keystore.isAbsolute || !keystore.isFile || keystore.length() == 0L || insideRepo) {
             throw org.gradle.api.GradleException(
                 "MGS_PRODUCTION_KEYSTORE must be an absolute path to a non-empty keystore " +
