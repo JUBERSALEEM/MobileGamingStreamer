@@ -176,7 +176,7 @@ class OutputReconnectTest {
             FailureReason.TRANSPORT_FAILED,
             FailureReason.fromRtmpConnectionFailure("RTMP server rejected (NetStream.Publish.Failed)")
         )
-        for (reason in terminal.values().distinct()) {
+        for (reason in terminal.values.distinct()) {
             assertFalse(reason.describe().contains("PRIVATE_KEY"))
             assertFalse(reason.recovery().contains("PRIVATE_KEY"))
             assertFalse(reason.recovery().contains("://"))
