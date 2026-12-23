@@ -40,7 +40,7 @@ class ArenaIndependentDestinationsStructureTest {
             activity.contains("private fun routeStartupReview(") &&
                 activity.contains("val requested = report.selections.mapNotNull") &&
                 activity.contains("DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)") &&
-                activity.contains("StartupSelectionPipeline.route(") &&
+                activity.contains("StartupSelectionPipeline.routeWithFormatProbe(") &&
                 activity.contains("report, requested, liveCapabilityProbe())") &&
                 activity.contains("private fun liveCapabilityProbe(): (DestinationProfile, Int) -> Boolean?") &&
                 activity.contains("CapabilityRules.advertisedProfileAnswer(") &&
