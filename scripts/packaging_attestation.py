@@ -75,7 +75,11 @@ def find_tool(name):
     if sdk:
         bt = os.path.join(sdk, "build-tools")
         if os.path.isdir(bt):
-            for version in sorted(os.listdir(bt), reverse=True):
+            # Numeric version sort: lexicographic '9.0.0' > '36.0.0'.
+            def version_key(entry):
+                return tuple((0, int(part)) if part.isdigit() else (1, part)
+                             for part in re.split(r"[.\-]", entry))
+            for version in sorted(os.listdir(bt), key=version_key, reverse=True):
                 search.append(os.path.join(bt, version, name))
     search.append(name)
     for candidate in search:

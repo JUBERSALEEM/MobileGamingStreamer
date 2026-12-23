@@ -121,6 +121,12 @@ jobs:
           printf 'MobileGamingStreamer %s (versionCode %s). Pre-release test build; physical device and receiver validation remain outstanding.\n\nCommit: %s\nWorkflow run: https://github.com/%s/actions/runs/%s\nAPK SHA-256: %s\nSigning: repository development key, not a Play production key.\n\n%s\n' "$VERSION" "$CODE" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$SHA256" "$CHANGES" > release-notes.txt
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MobileGamingStreamer $TAG — test build" --notes-file release-notes.txt
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # Prove GitHub serves the exact attested APK bytes (same check as
+          # android-prerelease-publish.yml; no rebuild, no clobbered asset).
+          mkdir -p verify-asset
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$APK")" --dir verify-asset
+          DOWNLOADED="$(sha256sum "verify-asset/$(basename "$APK")" | cut -d' ' -f1)"
+          test "$DOWNLOADED" = "$SHA256" || { echo "::error::Published APK asset differs from the verified build"; exit 1; }
           echo "::notice title=Published APK SHA256::$SHA256"
 
   verify-release-artifact:
@@ -258,24 +264,8 @@ jobs:
           python3 scripts/verify_scene_engine_upstream.py
           python3 scripts/verify_rtmp_transport.py
 
-      - name: Pre-cache Robolectric android-all jar (SDK 34)
-        run: |
-          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
-          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
-          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
-          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
-          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
-          # tests never fetch it at runtime. Idempotent: skipped if already cached.
-          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          mkdir -p "$M2"
-          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          for ext in jar pom; do
-            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
-              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
-                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
-            fi
-          done
-          ls -la "$M2"
+      - name: Pre-cache Robolectric android-all jars (SDK 34 and 35)
+        run: python3 scripts/precache_robolectric_sdks.py
 
       - name: Run broad Gradle JVM verification
         run: bash tools/jvm-harness/run.sh
@@ -474,8 +464,13 @@ jobs:
           VERSION="${{ steps.meta.outputs.version_name }}"
           APK="app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}"
           if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            EXPECTED_SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
             gh release upload "v$VERSION" "$APK" --clobber -R "$GITHUB_REPOSITORY"
-            echo "::notice::APK attached to release v$VERSION"
+            mkdir -p attached-verify
+            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$APK")" --dir attached-verify
+            ACTUAL_SHA="$(sha256sum "attached-verify/$(basename "$APK")" | cut -d' ' -f1)"
+            test "$ACTUAL_SHA" = "$EXPECTED_SHA" || { echo "::error::Attached release APK differs from the verified build"; exit 1; }
+            echo "::notice::APK attached to release v$VERSION (SHA-256 verified)"
           else
             echo "::notice::No existing release v$VERSION; nothing attached (this workflow never creates releases)."
           fi
@@ -677,24 +672,8 @@ jobs:
         run: |
           set -o pipefail
           gradle :scene-engine:compileDebugKotlin :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :scene-engine:compileDebugAndroidTestKotlin --no-daemon 2>&1 | tee scene-compile.log
-      - name: Pre-cache Robolectric android-all jar (SDK 34)
-        run: |
-          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
-          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
-          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
-          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
-          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
-          # tests never fetch it at runtime. Idempotent: skipped if already cached.
-          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          mkdir -p "$M2"
-          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          for ext in jar pom; do
-            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
-              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
-                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
-            fi
-          done
-          ls -la "$M2"
+      - name: Pre-cache Robolectric android-all jars (SDK 34 and 35)
+        run: python3 scripts/precache_robolectric_sdks.py
 
       - name: Execute all Gradle JVM and module tests
         run: bash tools/jvm-harness/run.sh

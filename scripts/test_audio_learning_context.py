@@ -17,9 +17,22 @@ stdlib = glob.glob(str(jars / 'kotlin-stdlib-*.jar'))
 coroutines = jars / 'kotlinx-coroutines-core-jvm.jar'
 if not java.is_file() or not kernel or not stdlib:
     raise SystemExit('Missing local JVM/Kotlin compiler. No checks executed.')
-# Pip kernel bundles may carry coroutines inside the all.jar; standalone
-# compiler distributions keep the JVM runtime in a sibling library jar.
-extra_runtime = [str(coroutines)] if coroutines.is_file() else []
+# The Kotlin compiler distribution ships the real JVM coroutines runtime in
+# kotlin_dist/package/lib/, while pip-style kernel setups may place it beside
+# the compiler kernel jar. Both locations are checked; no test is silently
+# skipped when the dependency is missing.
+candidates = (
+    coroutines,
+    tools / 'kotlin_dist/package/lib/kotlinx-coroutines-core-jvm.jar',
+)
+coroutines_jar = next((path for path in candidates if path.is_file()), None)
+if coroutines_jar is None:
+    raise SystemExit(
+        'Missing kotlinx-coroutines-core-jvm.jar (required by AdaptiveWorkloadStore). '
+        'Point MGS_KOTLIN_TOOLS at a toolchain whose compiler lib/ contains the '
+        'JVM coroutines runtime; no checks executed.'
+    )
+extra_runtime = [str(coroutines_jar)]
 compile_cp = ':'.join([stdlib[0], kernel[0], *extra_runtime])
 out = root / 'tools/jvm-harness/out/audio-learning-context'
 out.mkdir(parents=True, exist_ok=True)
