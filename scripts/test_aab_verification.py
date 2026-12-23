@@ -8,7 +8,9 @@ with OpenSSL; no production credentials are used.
 """
 from __future__ import annotations
 
+import base64
 import contextlib
+import hashlib
 import io
 import os
 import re
@@ -30,12 +32,23 @@ BUNDLETOOL_TOOL = "/tools/java"
 
 
 def aab_fixture(path: Path, signed: bool = True) -> Path:
+    """AAB fixture with valid JAR digest coverage when signed=True."""
+    payload = {"BundleConfig.pb": b"bundle-config",
+               "base/manifest/AndroidManifest.xml": b"<manifest/>"}
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("BundleConfig.pb", b"")
-        archive.writestr("base/manifest/AndroidManifest.xml", b"")
+        for name, data in payload.items():
+            archive.writestr(name, data)
         if signed:
-            archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
-            archive.writestr("META-INF/UPLOAD.SF", "Signature-Version: 1.0\n")
+            def b64(data: bytes) -> str:
+                return base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+            lines = ["Manifest-Version: 1.0", ""]
+            for name, data in payload.items():
+                lines += [f"Name: {name}", f"SHA-256-Digest: {b64(data)}", ""]
+            manifest = "\n".join(lines).encode("ascii")
+            sf = ("Signature-Version: 1.0\n"
+                  f"SHA-256-Digest-Manifest: {b64(manifest)}\n\n").encode("ascii")
+            archive.writestr("META-INF/MANIFEST.MF", manifest)
+            archive.writestr("META-INF/UPLOAD.SF", sf)
             archive.writestr("META-INF/UPLOAD.RSA", b"test-only-signature-block")
     return path
 

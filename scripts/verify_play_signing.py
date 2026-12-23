@@ -18,6 +18,7 @@ upload signature) and bundletool dump manifest (package identity).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -42,12 +43,15 @@ REQUIRED_ENV_VARS = (
     "MGS_PRODUCTION_KEY_PASSWORD",
 )
 SECRET_ENV_VARS = REQUIRED_ENV_VARS[1:]
-PEM_PRIVATE_KEY = re.compile(r"-----BEGIN (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
-# Require a complete PEM block (header + body + footer) before flagging a
-# tracked file: test code may quote the header literal without any key material.
+# Supported PEM private-key header/footer labels (RSA, EC, OPENSSH, DSA,
+# generic PRIVATE KEY and ENCRYPTED PRIVATE KEY variants).
+PEM_KEY_LABEL = r"(?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY"
+PEM_PRIVATE_KEY = re.compile(rf"-----BEGIN {PEM_KEY_LABEL}-----")
+# Matching BEGIN/END label via backreference; spans header, multiline body
+# and footer as one unit. Also used by secret_scan to require a real PEM block
+# (not a quoted header literal in test code).
 PEM_PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
-    r"[\s\S]*?-----END (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+    rf"-----BEGIN ({PEM_KEY_LABEL})-----[\s\S]*?-----END \1-----"
 )
 REDACTED = "[REDACTED]"
 
@@ -59,9 +63,10 @@ def active_secrets(env: dict[str, str] | None = None) -> list[str]:
 
 
 def redact_secrets(text: str, secrets: list[str] | None = None) -> str:
-    """Remove credential values and PEM private-key headers from diagnostics."""
+    """Remove complete PEM private-key blocks, standalone headers and secret values."""
     secrets = active_secrets() if secrets is None else secrets
-    output = PEM_PRIVATE_KEY.sub(REDACTED, str(text))
+    output = PEM_PRIVATE_KEY_BLOCK.sub(REDACTED, str(text))
+    output = PEM_PRIVATE_KEY.sub(REDACTED, output)
     for secret in secrets:
         output = output.replace(secret, REDACTED)
     return output
@@ -311,6 +316,114 @@ def aab_signature_entries(path: Path) -> tuple[list[str], list[str]]:
     return sf, blocks
 
 
+def _is_jar_signature_metadata(name: str) -> bool:
+    """Legitimate top-level JAR signature metadata files (never payload)."""
+    upper = name.upper()
+    if not upper.startswith("META-INF/"):
+        return False
+    base = upper[len("META-INF/"):]
+    if not base or "/" in base:
+        return False
+    return (base == "MANIFEST.MF" or base.endswith(".SF")
+            or base.endswith((".RSA", ".DSA", ".EC")) or base.startswith("SIG-"))
+
+
+def _parse_jar_sections(raw: bytes) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Parse RFC822-style JAR MANIFEST.MF / .SF into main + named sections."""
+    text = raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    main: dict[str, str] = {}
+    sections: dict[str, dict[str, str]] = {}
+    current_name: str | None = None
+    current_key: str | None = None
+    for line in text.split("\n"):
+        if not line.strip():
+            current_key = None
+            continue
+        if line.startswith(" "):
+            if current_key is not None:
+                if current_name is None:
+                    main[current_key] += line[1:]
+                else:
+                    sections[current_name][current_key] += line[1:]
+            continue
+        if ":" not in line:
+            current_key = None
+            continue
+        key, value = line.split(":", 1)
+        key, value = key.strip().lower(), value.strip()
+        if key == "name":
+            current_name = value
+            sections.setdefault(current_name, {})
+            current_key = None
+        elif current_name is None:
+            main[key] = value
+            current_key = key
+        else:
+            sections[current_name][key] = value
+            current_key = key
+    return main, sections
+
+
+def aab_signature_coverage_errors(path: Path) -> list[str]:
+    """Verify every AAB payload entry is covered by a valid manifest/signature digest."""
+    errors: list[str] = []
+    with zipfile.ZipFile(path) as archive:
+        sf, blocks = aab_signature_entries(path)
+        if not sf or not blocks:
+            return ["AAB is missing JAR signature metadata (*.SF / *.RSA|DSA|EC)"]
+        try:
+            manifest_raw = archive.read("META-INF/MANIFEST.MF")
+        except KeyError:
+            return ["AAB is missing META-INF/MANIFEST.MF"]
+        _, manifest_sections = _parse_jar_sections(manifest_raw)
+        sf_main: dict[str, str] = {}
+        sf_sections: dict[str, dict[str, str]] = {}
+        for sf_name in sf:
+            main, sections = _parse_jar_sections(archive.read(sf_name))
+            if not sf_main:
+                sf_main = main
+            sf_sections.update(sections)
+
+        whole_manifest_covered = False
+        for digest_key, hasher in (("sha-256-digest-manifest", hashlib.sha256),
+                                   ("sha1-digest-manifest", hashlib.sha1)):
+            if digest_key in sf_main:
+                whole_manifest_covered = True
+                expected = base64.b64encode(hasher(manifest_raw).digest()).decode("ascii")
+                if sf_main[digest_key] != expected:
+                    errors.append("AAB signature file manifest digest mismatch (tampered manifest)")
+                break
+
+        payload = [name for name in archive.namelist()
+                   if not name.endswith("/") and not _is_jar_signature_metadata(name)]
+        if not payload:
+            errors.append("AAB contains no payload entries")
+        unsigned: list[str] = []
+        for name in payload:
+            section = manifest_sections.get(name)
+            if section is None:
+                unsigned.append(name)
+                continue
+            if "sha-256-digest" in section:
+                actual = base64.b64encode(hashlib.sha256(archive.read(name)).digest()).decode("ascii")
+                if section["sha-256-digest"] != actual:
+                    errors.append(f"tampered AAB payload entry (digest mismatch): {name}")
+            elif "sha1-digest" in section:
+                actual = base64.b64encode(hashlib.sha1(archive.read(name)).digest()).decode("ascii")
+                if section["sha1-digest"] != actual:
+                    errors.append(f"tampered AAB payload entry (digest mismatch): {name}")
+            else:
+                unsigned.append(name)
+                continue
+            if not whole_manifest_covered and name not in sf_sections:
+                unsigned.append(name)
+        if unsigned:
+            preview = ", ".join(unsigned[:5]) + ("..." if len(unsigned) > 5 else "")
+            errors.append(f"partially unsigned AAB: {len(unsigned)} payload entries lack "
+                          f"valid signature coverage ({preview})")
+    return errors
+
+
 def verify_aab_signature(path: Path, expected_cert: str | None = None) -> dict:
     """Verify the AAB JAR upload signature with jarsigner + keytool, never apksigner."""
     out: dict = {"status": "BLOCKED", "cert_sha256": None,
@@ -336,16 +449,35 @@ def verify_aab_signature(path: Path, expected_cert: str | None = None) -> dict:
         return out
     out["checks"] = {"signature_files": sf, "signature_blocks": blocks}
 
+    # Defense in depth: check actual JAR digest coverage of every payload
+    # entry independently of jarsigner's human-readable phrasing.
+    coverage_errors = aab_signature_coverage_errors(path)
+    if coverage_errors:
+        out["errors"].extend(coverage_errors)
+        out["status"] = "FAILED"
+        return out
+    out["checks"]["payload_coverage"] = "COMPLETE"
+
     code, output = run_tool(jarsigner, ["-verify", "-verbose", "-certs", str(path)])
     output = redact_secrets(output)
     if code != 0 or "jar verified" not in output.lower():
         out["errors"].append(f"jarsigner -verify failed (exit {code}): {short_diagnostic(output)}")
         out["status"] = "FAILED"
         return out
-    rejection_markers = ("jar is unsigned", "signature is invalid", "invalid signature",
-                         "tampered", "digest error", "verification failed", "is not signed")
+    # JDK versions phrase partial-signature warnings differently; reject any
+    # unsigned-entry / incomplete-integrity warning even when exit is 0 and
+    # "jar verified." appears. Self-signed / untrusted-chain warnings are OK.
+    rejection_markers = (
+        "jar is unsigned", "signature is invalid", "invalid signature",
+        "tampered", "digest error", "verification failed", "is not signed",
+        "unsigned entries", "unsigned entry", "not been integrity-checked",
+        "not integrity checked", "not integrity-checked",
+        "entries not listed in manifest", "partially signed",
+        "missing signature", "without a signature",
+    )
+    lowered = output.lower()
     for marker in rejection_markers:
-        if marker in output.lower():
+        if marker in lowered:
             out["errors"].append(f"jarsigner reported {marker}: {short_diagnostic(output)}")
             out["status"] = "FAILED"
             return out
@@ -470,6 +602,7 @@ def verify_aab(path: Path, expected_cert: str | None = None) -> dict:
     result["checks"]["jar_signature"] = signature["status"]
     result["checks"]["signature_files"] = signature.get("checks", {}).get("signature_files", [])
     result["checks"]["signature_blocks"] = signature.get("checks", {}).get("signature_blocks", [])
+    result["checks"]["payload_coverage"] = signature.get("checks", {}).get("payload_coverage")
     result["checks"]["cert_sha256"] = signature["cert_sha256"]
 
     identity = verify_aab_identity(path)
