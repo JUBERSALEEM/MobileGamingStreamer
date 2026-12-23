@@ -555,5 +555,145 @@ class AabSectionDigestCoverage(unittest.TestCase):
         self.assertEqual("FAILED", report["status"], report)
         self.assertTrue(any("BAD.SF" in e for e in report["errors"]), report["errors"])
 
+def build_payload_digest_aab(path: Path, digest_lines: dict[str, list[str]],
+                             *, eol: bytes = b"\n",
+                             payload: dict[str, bytes] | None = None) -> str:
+    """Write AAB fixture with exact manifest digest attributes and whole-manifest .SF."""
+    payload = dict(AabSectionDigestCoverage.PAYLOAD) if payload is None else payload
+
+    def section(lines: list[str]) -> bytes:
+        return eol.join(line.encode("ascii") for line in lines) + eol + eol
+
+    parts = [section(["Manifest-Version: 1.0", "Created-By: MGS-TEST-FIXTURE"])]
+    for name, data in payload.items():
+        parts.append(section([f"Name: {name}"] + digest_lines[name]))
+    manifest = b"".join(parts)
+    sf = make_sf(manifest, eol=eol, whole=True)
+    fp, _ = coverage_archive(path, payload, manifest, {"TEST": sf})
+    return fp
+
+
+def digest_attrs(data: bytes) -> dict[str, str]:
+    return {
+        "sha256": "SHA-256-Digest: " + b64(hashlib.sha256(data).digest()),
+        "sha1": "SHA1-Digest: " + b64(hashlib.sha1(data).digest()),
+        "sha512": "SHA-512-Digest: " + b64(hashlib.sha512(data).digest()),
+    }
+
+
+class AabPayloadDigestValidation(unittest.TestCase):
+    ENTRY = "BundleConfig.pb"
+
+    def _run(self, digest_lines: dict[str, list[str]], *, tamper: bool = False):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.aab"
+            payload = dict(AabSectionDigestCoverage.PAYLOAD)
+            fp = build_payload_digest_aab(path, digest_lines, payload=payload)
+            if tamper:
+                with zipfile.ZipFile(path) as archive:
+                    entries = {n: archive.read(n) for n in archive.namelist()}
+                with zipfile.ZipFile(path, "w") as archive:
+                    for n, data in entries.items():
+                        if n == self.ENTRY:
+                            data = b"TAMPERED-" + data
+                        archive.writestr(n, data)
+            return self._verify_with_fp(path, fp)
+
+    def _verify_with_fp(self, path: Path, fp: str):
+        with tempfile.TemporaryDirectory() as tool_tmp:
+            bundletool = Path(tool_tmp) / "bundletool.jar"
+            bundletool.write_bytes(b"")
+            with mock.patch.object(vps, "find_tool", side_effect=jdk_tools), \
+                 mock.patch.object(vps, "java_executable", return_value="/tools/java"), \
+                 mock.patch.object(vps, "run_tool", side_effect=tool_dispatcher(fp)), \
+                 mock.patch.dict(os.environ, {"BUNDLETOOL_JAR": str(bundletool)}):
+                return vps.verify_aab(path, expected_cert=fp)
+
+    def _lines_for(self, entry: str, *attrs: str) -> dict[str, list[str]]:
+        return {name: (list(attrs) if name == entry else [
+            digest_attrs(AabSectionDigestCoverage.PAYLOAD[name])["sha256"]])
+            for name in AabSectionDigestCoverage.PAYLOAD}
+
+    def test_a_sha256_only_payload_digest_accepted(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha256"]))
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_b_sha1_only_payload_digest_accepted(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha1"]))
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_c_both_sha256_and_sha1_valid_accepted(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha256"], d["sha1"]))
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_d_sha256_valid_sha1_incorrect_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha256"], "SHA1-Digest: " + "A" * 28 + "="))
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("sha1-digest mismatch" in e for e in report["errors"]), report["errors"])
+
+    def test_e_sha1_valid_sha256_incorrect_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, "SHA-256-Digest: " + "B" * 44 + "=", d["sha1"]))
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("sha-256-digest mismatch" in e for e in report["errors"]), report["errors"])
+
+    def test_f_unsupported_payload_digest_alone_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha512"]))
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("unsupported payload digest" in e and "sha-512-digest" in e
+                            for e in report["errors"]), report["errors"])
+
+    def test_g_supported_plus_unsupported_payload_digest_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha256"], d["sha512"]))
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("unsupported payload digest" in e for e in report["errors"]), report["errors"])
+
+    def test_h_malformed_base64_in_either_supported_digest_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        for bad_key in ("sha256", "sha1"):
+            with self.subTest(bad_key=bad_key):
+                lines = [d["sha256"], d["sha1"]]
+                idx = 0 if bad_key == "sha256" else 1
+                attr = "SHA-256-Digest" if bad_key == "sha256" else "SHA1-Digest"
+                lines[idx] = attr + ": !!!not-base64!!!"
+                report = self._run(self._lines_for(self.ENTRY, *lines))
+                self.assertEqual("FAILED", report["status"])
+                attr_key = "sha-256-digest" if bad_key == "sha256" else "sha1-digest"
+                self.assertTrue(any(attr_key + " mismatch or malformed base64" in e
+                                    for e in report["errors"]), report["errors"])
+
+    def test_i_missing_payload_digest_rejected(self):
+        lines = {name: (["X-NonDigest-Metadata: harmless"] if name == self.ENTRY else
+                        [digest_attrs(AabSectionDigestCoverage.PAYLOAD[name])["sha256"]])
+                 for name in AabSectionDigestCoverage.PAYLOAD}
+        report = self._run(lines)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("missing manifest digest" in e for e in report["errors"]), report["errors"])
+
+    def test_j_tampered_payload_bytes_rejected(self):
+        d = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        report = self._run(self._lines_for(self.ENTRY, d["sha256"], d["sha1"]), tamper=True)
+        self.assertEqual("FAILED", report["status"])
+        self.assertEqual(2, sum("mismatch or malformed base64" in e for e in report["errors"]),
+                         report["errors"])
+
+    def test_k_multiple_payload_entries_one_invalid_rejects_entire_aab(self):
+        second = "base/manifest/AndroidManifest.xml"
+        d1 = digest_attrs(AabSectionDigestCoverage.PAYLOAD[self.ENTRY])
+        d2 = digest_attrs(AabSectionDigestCoverage.PAYLOAD[second])
+        lines = {self.ENTRY: [d1["sha256"]],
+                 second: [d2["sha256"], "SHA1-Digest: " + "C" * 28 + "="]}
+        report = self._run(lines)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("sha1-digest mismatch" in e and second in e
+                            for e in report["errors"]), report["errors"])
+
+
 if __name__ == "__main__":
     unittest.main()

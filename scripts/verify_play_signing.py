@@ -471,12 +471,19 @@ def _payload_digest_errors(manifest: JarManifest, path: Path,
                 continue
             data = archive.read(name)
             digests[name] = data
-            for digest_key, hasher in SECTION_DIGEST_ATTRS:
-                if digest_key in section:
-                    if not _digest_matches(section[digest_key], data, hasher):
-                        errors.append(f"tampered AAB payload entry ({digest_key} mismatch): {name}")
-                    break
-            else:
+            supported = dict(SECTION_DIGEST_ATTRS)
+            supported_present = 0
+            for key, value in section.items():
+                if not key.endswith("-digest") or key.endswith("-digest-manifest"):
+                    continue  # non-digest metadata / unrelated attributes
+                hasher = supported.get(key)
+                if hasher is None:
+                    errors.append(f"unsupported payload digest in MANIFEST.MF for {name}: {key}")
+                    continue
+                supported_present += 1
+                if not _digest_matches(value, data, hasher):
+                    errors.append(f"tampered AAB payload entry ({key} mismatch or malformed base64): {name}")
+            if supported_present == 0:
                 errors.append(f"unsigned AAB payload entry (missing manifest digest): {name}")
     return errors, digests
 
