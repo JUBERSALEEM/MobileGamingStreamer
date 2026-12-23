@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "RTMP transport hardening: generation-owned lifecycle, bounded media-write evidence, strict endpoint policy, verified direct/tunneled TLS, and buffered RTMPT(S) delivery.",
+  "purpose": "RTMP transport hardening: generation-owned lifecycle, bounded media-write evidence, strict endpoint policy, verified direct/tunneled TLS, and buffered RTMPT(S) delivery. Phase 03B adaptation: H264Packet filters in-band SPS/PPS per NAL and detects IDR across the whole access unit.",
   "files": [
     {
       "path": "com/pedro/rtmp/amf/AmfBoolean.kt",
@@ -202,7 +202,7 @@
     {
       "path": "com/pedro/rtmp/flv/video/packet/H264Packet.kt",
       "upstreamSha256": "001e27df71d9d0ce55bfbe0f5c669aa5c3c018b9b5745092c21bfc41af8cd37d",
-      "localSha256": "001e27df71d9d0ce55bfbe0f5c669aa5c3c018b9b5745092c21bfc41af8cd37d"
+      "localSha256": "9b8db44cb7e6595680bbbac5e63d835a3fda0740bd9e79cb69ac30dce6e3b858"
     },
     {
       "path": "com/pedro/rtmp/flv/video/packet/H265Packet.kt",

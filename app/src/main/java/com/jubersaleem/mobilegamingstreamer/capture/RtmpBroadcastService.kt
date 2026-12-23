@@ -744,11 +744,32 @@ class RtmpBroadcastService : Service() {
                 action
             }) {
                 WatchdogAction.STOP_STALLED -> {
-                    if (anyOutputKeepsSession()) {
-                        failPrimaryOutput(BroadcastStatusMessages.STALL_STOP)
-                    } else {
-                        stopBroadcast(BroadcastStatusMessages.STALL_STOP)
-                        return
+                    // A socket that stays open but stops accepting bytes used to
+                    // terminate the session and require fresh MediaProjection consent.
+                    // Recover through the existing bounded, socket-only driver first:
+                    // attempts, exponential backoff and the episode deadline still cap
+                    // recovery; only budget exhaustion stops the broadcast.
+                    val effect = recoveryDriver.onConnectionFailed(
+                        "socket_write_silence", stopping, display != null,
+                        SystemClock.elapsedRealtime())
+                    when (effect) {
+                        is RecoveryEffect.Publish -> {
+                            primaryConfirmed = false
+                            recomputeAggregate()
+                            lastBitrate = 0L
+                            lastPositiveBitrateAt = 0L
+                            recordDiagnostic(DiagnosticEventId.CONNECTION_FAILED,
+                                "socket_write_silence: bounded socket-only recovery scheduled")
+                            handler.removeCallbacks(startupTimeout)
+                            update(effect.message, 0L)
+                        }
+                        is RecoveryEffect.Stop -> if (anyOutputKeepsSession()) {
+                            failPrimaryOutput(BroadcastStatusMessages.STALL_STOP)
+                        } else {
+                            stopBroadcast(BroadcastStatusMessages.STALL_STOP)
+                            return
+                        }
+                        RecoveryEffect.None -> { }
                     }
                 }
                 WatchdogAction.STOP_RECONNECT_TIMEOUT -> {
@@ -3195,6 +3216,10 @@ class RtmpBroadcastService : Service() {
                 destinationMediaReady = { now -> sharedDestinationsMediaReady(stream, this, now) }
             }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            // RootEncoder's BT.709 VUI is opt-in (forceBt709Color defaults false).
+            // Without it hardware AVC encoders typically emit BT.601/SMPTE170M,
+            // so receivers decode 720p/1080p with the wrong colour matrix.
+            stream.forceBt709Color(true)
 
             var selectedProfile: VideoProfile? = null
             var selectedBitrate = 0

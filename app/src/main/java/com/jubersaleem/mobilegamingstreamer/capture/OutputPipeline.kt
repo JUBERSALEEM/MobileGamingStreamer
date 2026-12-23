@@ -9,6 +9,8 @@ import android.util.Log
 import android.view.Surface
 import com.pedro.common.ConnectChecker
 import com.pedro.common.VideoCodec
+import com.pedro.encoder.utils.CodecUtil
+import com.pedro.encoder.utils.SpsColorPatcher
 import com.pedro.rtmp.rtmp.RtmpClient
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
@@ -370,6 +372,41 @@ internal class OutputPipeline(
         return frameCount * 1000.0 / elapsed
     }
 
+    private val spsColorPatcher = SpsColorPatcher()
+
+    /** Shared AVC MediaFormat for initial and switched codecs. BT.709 colour
+     * keys are required on API 24+ so the codec emits an SPS VUI matching the
+     * SDR signal; hardware otherwise defaults to BT.601/SMPTE170M on 720p/1080p
+     * and receivers decode with the wrong colour matrix. */
+    private fun configureVideoFormat(format: MediaFormat, requestedBitrateBps: Int,
+        requestedFps: Int, iframeSeconds: Int) {
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, requestedBitrateBps)
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, requestedFps)
+        format.setInteger(MediaFormat.KEY_ROTATION, 0)
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        }
+    }
+
+    /** Match RootEncoder's classic codec rate control: CBR when the selected
+     * hardware encoder advertises it, VBR otherwise. VBR leaves static-then-motion
+     * gameplay starved and macroblocked on codecs that conserve bits too eagerly. */
+    private fun applyBitrateMode(format: MediaFormat, codecInfo: MediaCodecInfo) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        val cbr = try {
+            CodecUtil.isCBRModeSupported(codecInfo, MediaFormat.MIMETYPE_VIDEO_AVC)
+        } catch (_: Exception) { false }
+        format.setInteger(
+            MediaFormat.KEY_BITRATE_MODE,
+            if (cbr) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+            else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+        )
+    }
+
     /**
      * Create and start this pipeline's encoder.
      *
@@ -381,24 +418,8 @@ internal class OutputPipeline(
     fun startEncoder(): Surface? {
         if (codec != null) return inputSurface
         Log.i(TAG, "[$id] encoder I-frame interval configured: ${iframeSeconds}s")
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-            )
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_ROTATION, 0)
-            // Requested per pipeline from the workspace setting. Whether the
-            // hardware honours it is device-verified only, not assumed here.
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                setInteger(
-                    MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                )
-            }
-        }
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        configureVideoFormat(format, bitrateBps, fps, iframeSeconds)
         val candidates = try {
             // A generic MIME lookup can choose software despite hardware preflight.
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
@@ -435,6 +456,7 @@ internal class OutputPipeline(
                 val created = MediaCodec.createByCodecName(hardware.name)
                 active = created
                 configureAttempted = true
+                applyBitrateMode(format, hardware)
                 created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = created.createInputSurface()
                 createdSurface = surface
@@ -687,22 +709,8 @@ internal class OutputPipeline(
 
     internal fun prepareCandidateCodec(requested: MediaGraphTransaction.Spec): PreparedCodecCandidate? {
         if (encoderParent != null || closed || !running.get()) return null
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, requested.width, requested.height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-            )
-            setInteger(MediaFormat.KEY_BIT_RATE, requested.bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, requested.fps)
-            setInteger(MediaFormat.KEY_ROTATION, 0)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                setInteger(
-                    MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                )
-            }
-        }
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, requested.width, requested.height)
+        configureVideoFormat(format, requested.bitrateBps, requested.fps, iframeSeconds)
         val candidates = try {
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
             val requestedName = requested.encoderName.ifBlank { activeEncoderName }
@@ -744,6 +752,7 @@ internal class OutputPipeline(
                 val created = MediaCodec.createByCodecName(hardware.name)
                 candidateCodec = created
                 configureAttempted = true
+                applyBitrateMode(format, hardware)
                 created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = created.createInputSurface()
                 createdSurface = surface
@@ -1027,7 +1036,11 @@ internal class OutputPipeline(
                             reportDrainDeath(geometryError, active, activeGeneration)
                             break
                         }
+                        // Hardware encoders often ignore KEY_COLOR_* when building the
+                        // SPS VUI; patch colour_primaries/transfer/matrix to BT.709
+                        // before the AVCC sequence header reaches any receiver.
                         val sps = format?.getByteBuffer("csd-0")
+                            ?.let { spsColorPatcher.patchSpsNalColorToBt709(it.duplicate(), false) }
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
                             // Cache this encoder's own SPS/PPS for every later transport.

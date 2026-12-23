@@ -197,17 +197,22 @@ internal class DirectSceneGlRenderer {
             val bg = plan.background
             val cover = FitMath.place(width.toFloat(), height.toFloat(), aspect, LayerFit.FILL)
             val blur = target("$id:blur", width, height)
+            val radiusPx = DirectSceneBlur.radiusPixels(bg.blurRadiusFraction, width, height)
             bind(blur.framebuffer, width, height)
             clear(0xff000000.toInt())
             // Separable GPU blur at the requested output size, not a reduced-resolution stream.
+            // Both passes must produce the same radius in OUTPUT pixels: pass 1 stretches
+            // one unit of source UV across cover.width FBO pixels, pass 2 samples the
+            // full-width FBO across height pixels. Dividing pass 1 by the capture width
+            // instead over-blurred landscape captures on a portrait canvas.
             sampledScreen = true
             quad(screen, true, true, matrix, width, height, cover.left, cover.top,
                 cover.left + cover.width, cover.top + cover.height,
-                blurX = bg.blurRadiusFraction * minOf(width, height) / sw.coerceAtLeast(1) / 4f)
+                blurX = DirectSceneBlur.stepUv(radiusPx, cover.width))
             bind(framebuffer, width, height)
             clear(bg.fallback.toInt())
             quad(blur.texture, false, true, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat(),
-                blurY = bg.blurRadiusFraction * minOf(width, height) / height / 4f,
+                blurY = DirectSceneBlur.stepUv(radiusPx, height.toFloat()),
                 dim = bg.effectiveDim, tint = bg.tint?.toInt() ?: 0, tintAlpha = bg.effectiveTintAlpha)
         } else if (plan.background.mode == BackgroundMode.SOLID && (plan.background.color ushr 24 and 255) == 255L) {
             clear(plan.background.color.toInt())
@@ -339,7 +344,11 @@ internal class DirectSceneGlRenderer {
         val header = if (oes) "#extension GL_OES_EGL_image_external : require\n" else ""
         val sampler = if (oes) "samplerExternalOES" else "sampler2D"
         val fragment = shader(GL.GL_FRAGMENT_SHADER, header + """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform $sampler source; uniform float opacity; uniform vec2 stepUV;
             uniform float dimming; uniform vec4 wash; varying vec2 uv;
             void main() {
@@ -412,4 +421,15 @@ internal class DirectSceneGlRenderer {
         if (imageProgram != 0) GL.glDeleteProgram(imageProgram)
         oesProgram = 0; imageProgram = 0; locations.clear()
     }
+}
+
+/** Pure UV-step for the 9-tap separable background blur (4 taps per side).
+ * Radius is defined in output pixels from the frame's short edge, so pass 1
+ * uses the width of the stretched cover quad and pass 2 uses the FBO height. */
+internal object DirectSceneBlur {
+    const val TAPS_PER_SIDE = 4f
+    fun radiusPixels(radiusFraction: Float, width: Int, height: Int): Float =
+        radiusFraction * minOf(width, height).toFloat()
+    fun stepUv(radiusPx: Float, sampledSpanPx: Float): Float =
+        if (sampledSpanPx <= 0f) 0f else radiusPx / sampledSpanPx / TAPS_PER_SIDE
 }

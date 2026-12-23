@@ -1,3 +1,11 @@
+## 0.5.83-dev (Phase 03B, uncommitted)
+- Fix `H264Packet` dropping or mislabelling an IDR access unit when in-band SPS/PPS, AUD or SEI NALs precede the IDR slice; update the pinned RTMP adaptation manifest.
+- Use guarded `highp` fragment precision (mediump fallback) in all five active video shaders to avoid FP16 UV quantization at 1080p/1440p.
+- Fix asymmetric portrait background blur in `DirectSceneGlRenderer` so horizontal and vertical separable passes use the same output-pixel radius.
+- Align BT.709 colourimetry and CBR-capable rate control across the classic RootEncoder and dual `OutputPipeline` paths, including SPS VUI patching.
+- Route 20-second silent-socket stalls through the bounded socket-only reconnect driver instead of immediately terminating MediaProjection consent.
+- Add deterministic local regressions; Android compile, device screen recording, RTMP receiver capture and YouTube playback proof remain BLOCKED / DEVICE PENDING.
+
 ## 0.5.83-dev
 - Fix the Phase 09 acceptance-analyzer threshold defect: COMPLETE now requires the measured value to satisfy the configured threshold; violations report FAILED, and missing evidence remains MISSING/PARTIAL with physical-device qualification still DEVICE PENDING.
 - Add boundary and negative regression coverage for reconnects, encoded cadence, PSS growth, thermal status, stalled transitions, missing metrics and non-contiguous separate exports; preserve the 3600-second single-export limit.

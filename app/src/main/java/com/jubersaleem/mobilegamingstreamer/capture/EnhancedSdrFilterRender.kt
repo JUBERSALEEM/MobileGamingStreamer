@@ -61,7 +61,11 @@ class EnhancedSdrFilterRender : BaseFilterRender() {
                 "}\n"
 
         private const val FRAGMENT_SHADER =
-            "precision mediump float;\n" +
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
+                "precision highp float;\n" +
+                "#else\n" +
+                "precision mediump float;\n" +
+                "#endif\n" +
                 "varying vec2 vTextureCoord;\n" +
                 "uniform sampler2D uSampler;\n" +
                 "uniform float uBrightness;\n" +

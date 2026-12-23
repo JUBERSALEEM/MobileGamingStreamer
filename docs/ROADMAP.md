@@ -309,6 +309,18 @@ Detailed record: [`Phase 03A production video pipeline integrity`](PHASE03A_VIDE
 - [ ] Android/Gradle build, Android lint and CI qualification of this worktree are NOT VERIFIED (global CI freeze; no Android SDK/Gradle locally). `test_audio_learning_context` remains blocked by missing JVM `kotlinx-coroutines-core-jvm` in the reconstructed local toolchain.
 - [ ] Reproducible device/receiver comparison plan defined; local screen recording, encoder/receiver recording, YouTube landscape/portrait comparison, single/multistream and thermal/latency/AV-sync proof remain **DEVICE PENDING / BLOCKED**.
 
+## Phase 03B — Video output clarity and continuity (root-cause audit and fixes)
+
+Detailed record: [`Phase 03B video output clarity and continuity`](PHASE03B_VIDEO_OUTPUT_CLARITY_AND_CONTINUITY.md). Starting HEAD `e9a108e78c69b0614d3307532cd2c7ab32c14a4a`. Corrects Phase 03A's structural-only verification and false BT.709 VUI claim; preserves direct GPU-to-encoder architecture, Phase 03A viewport fix, and all Phase 01–09 evidence. No CI dispatch, APK/AAB build, version bump, or Play submission.
+
+- [x] Fix `H264Packet` AVC access-unit defect: filter in-band SPS/PPS per NAL and detect IDR across all picture NALs instead of inspecting only `nals[0]` (previously dropped or mislabelled IDR frames); update pinned RTMP adaptation manifest.
+- [x] Replace `mediump` with guarded `highp` (mediump fallback) in all 5 active video fragment shaders to remove FP16 UV quantization at 1080p/1440p.
+- [x] Fix asymmetric portrait background blur UV step (`DirectSceneBlur` uses cover width for pass 1, output height for pass 2) so both passes share one output-pixel radius.
+- [x] Align encoder colourimetry and rate control: enable `forceBt709Color(true)` on the classic RootEncoder path; request BT.709 colour keys, CBR-when-supported and BT.709 SPS VUI patching on the dual `OutputPipeline` path.
+- [x] Route 20-second silent-socket stalls through the existing bounded socket-only reconnect driver (`socket_write_silence`) before any consent-losing session stop.
+- [x] Local validation: 11/11 Phase 03B harness tests PASS; full Python discovery **433 / 424 passed / 0 failed / 9 BLOCKED**; pinned manifests, duplicate imports and `git diff --check` PASS.
+- [ ] Kotlin/JVM compilation and 7 new Kotlin regression tests are **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Local screen recording, RTMP receiver capture (BT.709 VUI/IDR/PTS), YouTube portrait comparison and uplink-stall drill remain **DEVICE PENDING / BLOCKED**; no user-visible blur/cut/pause resolution is claimed.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,
