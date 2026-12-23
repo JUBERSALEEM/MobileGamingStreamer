@@ -262,17 +262,27 @@ def zip_entry_data_offset(archive, info):
 
 
 def zip_alignment_errors(archive, info, abi):
-    """Check ZIP alignment for a lib/<abi>/<name>.so entry."""
+    """Check ZIP alignment for uncompressed lib/<abi>/<name>.so entries only.
+
+    Official zipalign guidance (developer.android.com/tools/zipalign):
+    zipalign aligns *uncompressed* archive files so they can be accessed via
+    mmap(2); -P 16 aligns uncompressed .so files to a 16 KiB boundary, and the
+    mandatory alignment argument aligns other uncompressed files to 4 bytes.
+    Compressed entries are decompressed before use and have no ZIP data-offset
+    alignment requirement, so their offset is never checked here. All entries
+    (compressed or not) still undergo ELF PT_LOAD, GNU_RELRO, class, machine
+    and ABI validation in _inspect_entry().
+    """
+    if info.compress_type != zipfile.ZIP_STORED:
+        return []
     offset = zip_entry_data_offset(archive, info)
     if offset is None:
         return ["invalid local ZIP header"]
-    if info.compress_type == zipfile.ZIP_STORED:
-        if abi in ELF64_ABIS and offset % PAGE != 0:
+    if abi in ELF64_ABIS:
+        if offset % PAGE != 0:
             return [f"uncompressed {abi} .so not 16 KB ZIP aligned (offset mod 16384 = {offset % PAGE})"]
-        if offset % 4 != 0:
-            return [f"ZIP entry not 4-byte aligned (offset mod 4 = {offset % 4})"]
     elif offset % 4 != 0:
-        return [f"compressed ZIP entry not 4-byte aligned (offset mod 4 = {offset % 4})"]
+        return [f"uncompressed ZIP entry not 4-byte aligned (offset mod 4 = {offset % 4})"]
     return []
 
 
@@ -304,8 +314,12 @@ def _inspect_entry(archive, info):
     zip_errors = zip_alignment_errors(archive, info, abi)
     errors.extend(f"{info.filename}: {e}" for e in zip_errors)
     if info.compress_type == zipfile.ZIP_STORED:
-        zip_status = ("ALIGNED_16K" if offset is not None and offset % PAGE == 0
-                      else "MISALIGNED" if abi in ELF64_ABIS else "ALIGNED_4B_32BIT")
+        if abi in ELF64_ABIS:
+            zip_status = ("ALIGNED_16K" if offset is not None and offset % PAGE == 0
+                          else "MISALIGNED")
+        else:
+            zip_status = ("ALIGNED_4B_32BIT" if offset is not None and offset % 4 == 0
+                          else "MISALIGNED_4B")
     else:
         zip_status = "COMPRESSED_NO_16K_ZIP_ALIGNMENT"
     item = {

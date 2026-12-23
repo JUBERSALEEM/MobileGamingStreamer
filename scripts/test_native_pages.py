@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Synthetic parser regressions only; no app build or real-library certification."""
+"""Synthetic ZIP/ELF fixture regressions only; no app build or real-library certification.
+
+Fixtures cover compressed vs uncompressed native-library ZIP data offsets,
+ELF64/ELF32 PT_LOAD and GNU_RELRO checks, ABI/class/machine matching and
+metadata extraction. Synthetic archives are NOT real APK/AAB validation and
+never establish 16 KB runtime compatibility; real artifacts require Android
+SDK zipalign/bundletool and a 16 KB Android device/emulator.
+"""
 import json
 import struct
 import subprocess
@@ -26,6 +33,16 @@ def elf(align=16384, file_offset=0, vaddr=0):
     struct.pack_into("<I", data, 64, 1)
     struct.pack_into("<QQ", data, 72, file_offset, vaddr)
     struct.pack_into("<Q", data, 112, align)
+    return bytes(data)
+
+
+def elf32():
+    """Minimal valid ELF32 ARM shared object fixture."""
+    data = bytearray(84)
+    data[:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<HHIIIIIHHHHHH", data, 16,
+                     3, 40, 1, 0, 52, 0, 0, 52, 32, 1, 40, 0, 0)
+    struct.pack_into("<IIIIIIII", data, 52, 1, 0, 0, 0, 64, 4096, 5, 4096)
     return bytes(data)
 
 
@@ -104,6 +121,20 @@ def aligned_zip(path, entries, align_64bit=True):
             info.extra = extra
             archive.writestr(info, data)
             archive.fp.flush()
+
+
+def zip_with_entry_offset(path, entry_name, data, compress, modulus, remainder):
+    """Write one native entry at a ZIP data offset with a chosen residue."""
+    with zipfile.ZipFile(path, "w") as archive:
+        # Start from a 1-mod-4 boundary so alignment is exercised by padding.
+        archive.writestr("pad.bin", b"x" * 3, compress_type=zipfile.ZIP_STORED)
+        base = archive.fp.tell() + 30 + len(entry_name)
+        pad = (remainder - base) % modulus
+        info = zipfile.ZipInfo(entry_name)
+        info.compress_type = compress
+        info.extra = b"\x00" * pad
+        archive.writestr(info, data)
+        archive.fp.flush()
 
 
 class NativePages(unittest.TestCase):
@@ -194,6 +225,116 @@ class NativePages(unittest.TestCase):
             item = next(lib for lib in report["libraries"] if lib["abi"] == "x86_64")
             self.assertEqual("COMPRESSED_NO_16K_ZIP_ALIGNMENT", item["zip_alignment"])
             self.assertEqual([], report["zip_alignment_errors"])
+
+    def test_compressed_non_4byte_offset_is_not_rejected_for_zip_offset(self):
+        """Synthetic fixture: compressed .so at a 1-mod-4 ZIP offset must pass ZIP checks."""
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "synthetic.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libtest.so", elf64_full(),
+                                  zipfile.ZIP_DEFLATED, 4, 1)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "arm64-v8a")
+            self.assertEqual(1, item["zip_data_offset"] % 4)
+            self.assertEqual("COMPRESSED_NO_16K_ZIP_ALIGNMENT", item["zip_alignment"])
+            self.assertEqual([], item["zip_alignment_errors"])
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertEqual([], report["elf64_load_errors"])
+            self.assertEqual([], report["elf64_relro_errors"])
+            self.assertEqual([], report["errors"])
+            self.assertEqual("libtest.so", item["soname"])
+            self.assertEqual("01020304", item["build_id"])
+            self.assertEqual(["libc.so"], item["needed"])
+            self.assertEqual("NOT_VERIFIED_BY_STATIC_CHECK", item["runtime_16kb_test"])
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("verify_native_pages.py")),
+                 "--json", str(apk)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual([], json.loads(proc.stdout)["errors"])
+
+    def test_compressed_so_still_undergoes_elf_relro_abi_and_malformed_checks(self):
+        """Synthetic fixtures: compressed entries keep all ELF/RELRO/ABI checks."""
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "bad-relro.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libtest.so",
+                                  elf64_full(relro_mode="bad"),
+                                  zipfile.ZIP_DEFLATED, 4, 1)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "arm64-v8a")
+            self.assertEqual(1, item["zip_data_offset"] % 4)
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertTrue(report["elf64_relro_errors"])
+            self.assertTrue(any("GNU_RELRO" in e for e in report["errors"]))
+
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "bad-load.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libtest.so", elf(align=4096),
+                                  zipfile.ZIP_DEFLATED, 4, 3)
+            report = inspect_apk_report(apk)
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertTrue(report["elf64_load_errors"])
+
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "bad-abi.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libwrong.so",
+                                  elf64_full(machine=62), zipfile.ZIP_DEFLATED, 4, 1)
+            report = inspect_apk_report(apk)
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertTrue(any("does not match arm64-v8a" in e for e in report["errors"]))
+
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "malformed.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libbroken.so", b"not ELF",
+                                  zipfile.ZIP_DEFLATED, 4, 1)
+            report = inspect_apk_report(apk)
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertTrue(report["errors"])
+
+    def test_uncompressed_native_alignment_still_enforced(self):
+        """Synthetic fixtures: misaligned uncompressed .so entries are rejected."""
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "4k-only.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libtest.so", elf64_full(),
+                                  zipfile.ZIP_STORED, 16384, 4096)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "arm64-v8a")
+            self.assertEqual("STORED", item["compression"])
+            self.assertEqual("MISALIGNED", item["zip_alignment"])
+            self.assertEqual(1, len(report["zip_alignment_errors"]))
+            self.assertIn("not 16 KB ZIP aligned", report["zip_alignment_errors"][0])
+            self.assertTrue(report["errors"])
+
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "32bit-unaligned.apk"
+            zip_with_entry_offset(apk, "lib/armeabi-v7a/libtest.so", elf32(),
+                                  zipfile.ZIP_STORED, 4, 1)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "armeabi-v7a")
+            self.assertEqual("MISALIGNED_4B", item["zip_alignment"])
+            self.assertTrue(any("not 4-byte aligned" in e for e in report["zip_alignment_errors"]))
+
+    def test_correctly_aligned_uncompressed_native_libraries_pass(self):
+        """Synthetic fixtures: properly aligned uncompressed entries pass ZIP checks."""
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "aligned64.apk"
+            zip_with_entry_offset(apk, "lib/arm64-v8a/libtest.so", elf64_full(),
+                                  zipfile.ZIP_STORED, 16384, 0)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "arm64-v8a")
+            self.assertEqual("ALIGNED_16K", item["zip_alignment"])
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertEqual([], report["errors"])
+
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "aligned32.apk"
+            zip_with_entry_offset(apk, "lib/armeabi-v7a/libtest.so", elf32(),
+                                  zipfile.ZIP_STORED, 4, 0)
+            report = inspect_apk_report(apk)
+            item = next(lib for lib in report["libraries"] if lib["abi"] == "armeabi-v7a")
+            self.assertEqual("ALIGNED_4B_32BIT", item["zip_alignment"])
+            self.assertEqual([], report["zip_alignment_errors"])
+            self.assertEqual([], report["errors"])
 
 
 if __name__ == "__main__":

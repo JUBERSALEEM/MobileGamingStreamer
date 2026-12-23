@@ -1,9 +1,9 @@
 # Phase 08 — Native library and Android 16 KB page-size compatibility
 
 **Status: IMPLEMENTATION COMPLETE / QUALIFICATION BLOCKED (no 16 KB PASS claimed).**
-Branch `arena/5d8f3871-mobilegamingstreamer`, starting HEAD verified from live remote and locally as `d5f8fab2715cebbf3fa16c5efbb2a46b731cd71e` (equal to live remote before edits; clean worktree, no PR). Phase 08 is the final workstream of this session; no Phase 09+ work was started.
+Branch `arena/5d8f3871-mobilegamingstreamer`; Phase 08 baseline HEAD verified from live remote and locally as `d5f8fab2715cebbf3fa16c5efbb2a46b731cd71e` (equal to live remote before edits; clean worktree, no PR). Final ZIP alignment correction starting HEAD verified as `2b96ac4d3f8bc0c07eed27d44d93c7cc08814092`; see §6.1. Phase 08 is the final workstream of this session; no Phase 09+ work was started.
 
-**Authoritative source:** [Android Developers — Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes) (chunks 0–4 fetched 2026-12-15). Google Play requires apps targeting Android 15 (API 35)+ to support 16 KB memory page sizes on 64-bit devices; the current official page states that starting **February 1, 2027** updates without 16 KB support cannot be released. This app has `targetSdk = 36`, so the requirement applies to it **if** any packaged native code is present directly or via an SDK/AAR. Java/Kotlin-only apps (including all Java/Kotlin libraries) already support 16 KB, but that must be established from the *resolved* artifact set, not assumed from a dependency's source tree.
+**Authoritative sources:** [Android Developers — Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes) (chunks 0–4 fetched 2026-12-15) and [Android Developers — zipalign](https://developer.android.com/tools/zipalign) (fetched for the final ZIP alignment correction). Google Play requires apps targeting Android 15 (API 35)+ to support 16 KB memory page sizes on 64-bit devices; the current official page states that starting **February 1, 2027** updates without 16 KB support cannot be released. This app has `targetSdk = 36`, so the requirement applies to it **if** any packaged native code is present directly or via an SDK/AAR. Java/Kotlin-only apps (including all Java/Kotlin libraries) already support 16 KB, but that must be established from the *resolved* artifact set, not assumed from a dependency's source tree.
 
 ---
 
@@ -59,7 +59,7 @@ Every row is tied to an official requirement from [page-sizes](https://developer
 | 3 | Links third-party native libraries or SDKs that include `.so` (`#native-code`, `#check-sdks`) | **UNKNOWN / BLOCKED** | Resolved AARs/APK unavailable; RootEncoder 2.8.1 source has no native files but does not prove published AAR contents. |
 | 4 | ELF `PT_LOAD` `p_align >= 0x4000` and congruent file/vaddr offsets for 64-bit `.so` (`#elf-alignment`) | **UNKNOWN / BLOCKED** for app artifact; **NOT APPLICABLE FOR IN-REPO FILES**; static checker **PASS (9 synthetic tests)** | `scripts/verify_native_pages.py` enforces the rule; no real packaged `.so` inspected. |
 | 5 | `GNU_RELRO` compliance: absent, `(VirtAddr + MemSiz) % 0x4000 == 0`, or no writable data after RELRO in the same `LOAD` (`#relro-flag`) | **UNKNOWN / BLOCKED** for app artifact; static checker **PASS (synthetic)** | Implemented in `elf_relro_errors()`, cross-checked against official examples 1–4; no real packaged `.so` inspected. |
-| 6 | APK ZIP alignment: uncompressed 64-bit `.so` 16 KB aligned (`zipalign -c -P 16 4` / `zipalign -c -P 16 -v 4`) (`#update-packaging`, `#test`) | **UNKNOWN / BLOCKED** | `zipalign` ABSENT locally; no APK built; `scripts/packaging_attestation.py` gates this in CI when an APK exists. |
+| 6 | APK ZIP alignment: **uncompressed** 64-bit `.so` 16 KB aligned, other uncompressed entries 4-byte aligned; compressed entries have no ZIP data-offset alignment requirement (`zipalign -c -P 16 4` / `zipalign -c -P 16 -v 4`, [zipalign](https://developer.android.com/tools/zipalign)) (`#update-packaging`, `#test`) | **UNKNOWN / BLOCKED** | `zipalign` ABSENT locally; no APK built; `scripts/packaging_attestation.py` gates this in CI when an APK exists. Static checker corrected in §6.1. |
 | 7 | AGP >= 8.5.1 with uncompressed native libs; legacy `jniLibs { useLegacyPackaging = true }` fallback only for AGP <= 8.5 (`#update-packaging`) | **PASS (configuration only)** | Root `build.gradle.kts:3-4`: AGP `8.13.2` ≥ 8.5.1; no legacy fallback needed; no `gradle.properties` `android.bundle.enableUncompressedNativeLibs=false` override (only needed for AGP <= 8.0). Effective packaging still unverified without a built APK/AAB. |
 | 8 | AAB alignment config `bundletool dump config --bundle=<aab> | grep alignment` = `PAGE_ALIGNMENT_16K`, not `4K` (`#update-packaging`) | **UNKNOWN / BLOCKED** | No AAB and no `bundletool` locally; no CI run. |
 | 9 | NDK r28+ default 16 KB; r27- linker flags `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` (`#compile-16-kb-alignment`) | **NOT APPLICABLE FOR IN-REPO FILES** | No NDK/CMake/ndk-build compilation in this repo; transitive prebuilt `.so` rebuilds belong to SDK vendors (row 10). |
@@ -76,11 +76,26 @@ Every row is tied to an official requirement from [page-sizes](https://developer
 No incompatible in-repo `.so` or misconfigured Gradle native packaging option was found, so **no dependency upgrade, `.so` removal, ABI filter, legacy packaging fallback, manifest `pageSizeCompat` flag or capture/encoding rewrite was made**. Speculative changes would risk breaking direct GPU capture, encoding, audio, RTMP, multistream or ABI coverage.
 
 The **demonstrated verification gaps** in the existing local static checker were fixed with narrow, test-backed changes:
-1. `scripts/verify_native_pages.py` previously checked only ELF64 `PT_LOAD` alignment and hashed library bytes. It now additionally checks official `GNU_RELRO` compliance (all three official conditions), ZIP local-header data-offset alignment (16 KB for uncompressed 64-bit `.so`, 4-byte general minimum), ELF class/machine against declared `lib/<abi>/`, and extracts `SONAME`, GNU build ID and `DT_NEEDED` (bounded parsing; no raw binary content printed). `inspect_apk_report()` separates static results from `runtime_16kb_test: NOT_EXECUTED_BY_THIS_CHECK` and `aab_alignment_config: NOT_INSPECTED_BY_APK_CHECK`; `--json` emits structured evidence and exits 1 on any error. Original `inspect_apk()` / `native_inventory()` APIs are preserved for `scripts/verify_play_signing.py`, which now inherits the wider checks.
-2. `scripts/test_native_pages.py` grew from 5 to **9** synthetic parser tests covering RELRO examples (aligned, whole-LOAD, non-compliant, absent), ZIP 16 KB vs 4-byte alignment, ABI/machine mismatch, metadata extraction, CLI `--json`, compressed-library honesty, and legacy API compatibility. These are **synthetic fixture tests, not real-library certification**.
+1. `scripts/verify_native_pages.py` previously checked only ELF64 `PT_LOAD` alignment and hashed library bytes. It now additionally checks official `GNU_RELRO` compliance (all three official conditions), ZIP local-header data-offset alignment (**uncompressed entries only**: 16 KB for uncompressed 64-bit `.so`, 4-byte general minimum), ELF class/machine against declared `lib/<abi>/`, and extracts `SONAME`, GNU build ID and `DT_NEEDED` (bounded parsing; no raw binary content printed). `inspect_apk_report()` separates static results from `runtime_16kb_test: NOT_EXECUTED_BY_THIS_CHECK` and `aab_alignment_config: NOT_INSPECTED_BY_APK_CHECK`; `--json` emits structured evidence and exits 1 on any error. Original `inspect_apk()` / `native_inventory()` APIs are preserved for `scripts/verify_play_signing.py`, which now inherits the wider checks.
+2. `scripts/test_native_pages.py` grew from 5 to **13** synthetic fixture tests covering RELRO examples (aligned, whole-LOAD, non-compliant, absent), compressed vs uncompressed ZIP alignment, ABI/machine mismatch, metadata extraction, CLI `--json`, compressed-library honesty, and legacy API compatibility. These are **synthetic fixture tests, not real-library certification**.
 3. `scripts/packaging_attestation.py` now consumes `inspect_apk_report()` and writes PT_LOAD, GNU_RELRO, ZIP alignment, ABI inventory, `elf64_checked`, `runtime_16kb_test`, `aab_alignment_config` and explicit `native libraries in lib/: none` into `<apk>.native-pages.json`, while retaining the existing `libraries`, `elf64_alignment_errors` and `device_16kb_test` keys used by workflows. This prevents an empty or misaligned native set from being silently reported as a clean 16 KB PASS.
 
 No Gradle, manifest, Kotlin, workflow or CI file was modified in Phase 08.
+
+### 6.1 Final correction — compressed vs uncompressed ZIP data-offset alignment
+
+**Demonstrated defect:** the initial Phase 08 `zip_alignment_errors()` ended with `elif offset % 4 != 0:` for compressed entries, rejecting a compressed `.so` solely because its ZIP local-header data offset was not divisible by 4. That invented an alignment requirement not present in official Android guidance and created a false-positive APK rejection risk (e.g. a compressed library with 4 KB-aligned ELF PT_LOAD and compliant GNU_RELRO could fail on an arbitrary ZIP offset).
+
+**Evidence:** [Android Developers — zipalign](https://developer.android.com/tools/zipalign) states that `zipalign` "helps ensure that all **uncompressed** files in the archive are aligned relative to the start of the file" so they can be accessed directly via `mmap(2)`; `-P <pagesize_kb>` "aligns **uncompressed `.so` files** to the specified page size in KiB", and other files' alignment is determined by the mandatory 4-byte alignment argument. Compressed entries are decompressed before use and are not mmap-aligned at their ZIP data offset, so no ZIP data-offset alignment applies to them.
+
+**Correction (`scripts/verify_native_pages.py`):**
+- `zip_alignment_errors()` returns `[]` immediately for non-`ZIP_STORED` (compressed) entries; ZIP offset alignment is applied only to uncompressed entries where required.
+- Uncompressed 64-bit `.so` (`arm64-v8a`, `x86_64`): still requires `zip_data_offset % 16384 == 0`; misalignment is rejected.
+- Other uncompressed native entries (32-bit ABIs): still requires `zip_data_offset % 4 == 0`, matching the mandatory 4-byte alignment argument; `zip_alignment` status now reports `MISALIGNED_4B` when that fails.
+- Compressed entries keep `zip_alignment: COMPRESSED_NO_16K_ZIP_ALIGNMENT` (an informational label, never a claim of 16 KB ZIP alignment or a runtime PASS).
+- **No ELF checks were weakened:** `PT_LOAD` alignment/congruence, GNU_RELRO compliance, ELF class, machine/ABI matching, `SONAME`, build ID and `DT_NEEDED` extraction all continue to run on compressed and uncompressed entries alike; invalid local ZIP headers on uncompressed entries are still errors.
+
+**Correction tests (`scripts/test_native_pages.py`, 4 new tests, 13 total):** synthetic compressed `.so` at a 1-mod-4 ZIP offset passes (CLI `--json` exit 0); synthetic compressed `.so` still fails on bad GNU_RELRO, 4 KB `PT_LOAD`, ABI/machine mismatch and malformed ELF; synthetic misaligned uncompressed 64-bit (4 KB only) and 32-bit (1-mod-4) entries are rejected; synthetic correctly aligned uncompressed 64-bit (`ALIGNED_16K`) and 32-bit (`ALIGNED_4B_32BIT`) entries pass. All fixtures are synthetic ZIP/ELF files — **not real APK/AAB validation**, and no 16 KB runtime claim follows.
 
 ## 7. Stage 4 — Packaging configuration audit (AGP/NDK, extracted/uncompressed, zipalign, AAB, runtime linker, ABIs)
 
@@ -101,7 +116,7 @@ Absent: `java`, `javac`, `jarsigner`, `keytool`, `gradle`, `gradlew`, `bundletoo
 
 | Command | Result | Meaning |
 | --- | --- | --- |
-| `python3 -m unittest discover -s scripts -p 'test_native_pages.py' -v` | **9 tests OK (0 failed, 0 errors)** | Synthetic ELF64 PT_LOAD, GNU_RELRO, ZIP alignment, ABI/class/machine, SONAME/build ID/NEEDED, CLI `--json` and XML-free metadata parsing. |
+| `python3 -m unittest discover -s scripts -p 'test_native_pages.py' -v` | **13 tests OK (0 failed, 0 errors)** | Synthetic ELF64/ELF32 PT_LOAD, GNU_RELRO, compressed-vs-uncompressed ZIP alignment, ABI/class/machine, SONAME/build ID/NEEDED, CLI `--json` and metadata parsing; includes the 4 final correction regression tests (§6.1). |
 | Cross-check on host ELF: pack `/lib/x86_64-linux-gnu/libc.so.6` as `lib/x86_64/libc.so` in a temporary STORED ZIP, run `inspect_apk_report()` vs `readelf -l -d -n` | **Agreed** on ELF64 / `EM_X86_64`, `SONAME=libc.so.6`, build ID `93ac61ec5a8eb1396f9fbd350e3169a558528a40`, `NEEDED=[ld-linux-x86-64.so.2]`, `PT_LOAD` aligns `[4096,4096,4096,4096]`; correctly reported `MISALIGNED` for unaligned ZIP entry and `NOT_VERIFIED_BY_STATIC_CHECK` for runtime | Parser sanity check on a real host ELF only — **not** an Android library, not a 16 KB PASS. |
 | `python3 -m py_compile scripts/verify_native_pages.py scripts/test_native_pages.py scripts/packaging_attestation.py` | **OK** | Syntax check. |
 | `git diff --check` | **OK** | Whitespace check. |
@@ -135,21 +150,21 @@ Exact SHA-256 of anchor files at the verified Phase 08 state (recomputed after f
 | `app/build.gradle.kts` | `8e98ed9b02f2b49ac830c0b9b5383430fc415dc24cb05f2e85f07d6bab3a986e` |
 | `app/src/main/AndroidManifest.xml` | `7e9d254e4fc533f08cbfb261b318d4bc023dcf1f27a1f2b2c2d514e4fef85ac3` |
 | `app/proguard-rules.pro` | `30966d00c351831e36cc02191a3ca7b02858afaac3eb5aeb7b501d5888103d55` |
-| `scripts/verify_native_pages.py` | `c2a8e3674872556102f67f8cbf4f3fa1387b942d4954d7deb7c0dfb5c48943fc` |
-| `scripts/test_native_pages.py` | `da554a25b8e7b68444d797e5ec1227a4e255609d701a1c586bd40fd45ed05033` |
+| `scripts/verify_native_pages.py` | `a707ea3d2aa00554c05c5761299a449353b496e3aed20579fea255b5f0a473e2` |
+| `scripts/test_native_pages.py` | `217cae87f18f5d3efe13c11d99890fee42b6e14aef07186e4438bd2be577272e` |
 | `scripts/packaging_attestation.py` | `370ffeccc04f5a94489f2e630e3eb724b7708289e5ac5a27cb33dce88ab197be` |
-| `docs/ROADMAP.md` | `4b7879f2ce2f640bbb332a4234ebc8e18088d742d7a7552bd67ced110785129c` |
+| `docs/ROADMAP.md` | `bc3cb2781bcc849ef23e9cbb160bf42607369bdf61428238781eec961d296dcb` |
 
 **Full local validation (exact commands and results):**
-- `python3 -m unittest discover -s scripts -p 'test_native_pages.py' -v` → **9 OK** (0 failed, 0 errors).
-- `python3 -m unittest discover -s scripts -p 'test_*.py'` → **400 tests: 391 passed, 0 failed, 9 BLOCKED** (the same 9 JVM/Kotlin harness modules that require an absent local JVM/Kotlin compiler; `SystemExit: Missing local JVM/Kotlin compiler. No checks executed.`). Phase 07 was 396/387 passed/9 BLOCKED; Phase 08 adds exactly 4 synthetic tests.
+- `python3 -m unittest discover -s scripts -p 'test_native_pages.py' -v` → **13 OK** (0 failed, 0 errors).
+- `python3 -m unittest discover -s scripts -p 'test_*.py'` → **404 tests: 395 passed, 0 failed, 9 BLOCKED** (the same 9 JVM/Kotlin harness modules that require an absent local JVM/Kotlin compiler; `SystemExit: Missing local JVM/Kotlin compiler. No checks executed.`). Phase 07 was 396/387 passed/9 BLOCKED; Phase 08 adds 8 synthetic tests (9 after initial Phase 08, 13 after the final ZIP alignment correction).
 - `python3 scripts/verify_play_signing.py --source` → `source audit: COMPLETE / PASS`, `secret scan: COMPLETE / PASS`.
 - `python3 scripts/verify_release_readiness.py` → `Release-readiness source audit passed.`
 - `python3 scripts/test_release_verification_workflow.py` → **1 OK**.
 - Repository-wide duplicate-import scan → **1,301 Kotlin files, 0 duplicate imports** (superset of the earlier 982-file main-source scan).
 - `python3 -m py_compile` on all four touched/related Python scripts → **OK**; `bash -n` on workflow shell scripts → **OK**; `git diff --check` → **OK**; diff/new-doc credential scan → **no credentials found**.
 
-**Diff / behavior review:** only 5 files changed — 3 Python verification/attestation scripts plus 2 documentation files (`docs/PHASE08_NATIVE_16KB_COMPATIBILITY.md` created, `docs/ROADMAP.md` Phase 08 section appended). No Kotlin/Java source, Gradle, manifest, ProGuard, signing or workflow file was modified; direct GPU capture/encoding, audio, RTMP, multistream, overlay and chat behavior are untouched; ABI coverage is unchanged. Existing script APIs and `.native-pages.json` keys used by CI remain compatible.
+**Diff / behavior review:** initial Phase 08 changed 5 files (3 Python verification/attestation scripts plus 2 documentation files); the final ZIP alignment correction changed 4 files (`scripts/verify_native_pages.py`, `scripts/test_native_pages.py`, `docs/PHASE08_NATIVE_16KB_COMPATIBILITY.md`, `docs/ROADMAP.md`). No Kotlin/Java source, Gradle, manifest, ProGuard, signing or workflow file was modified; direct GPU capture/encoding, audio, RTMP, multistream, overlay and chat behavior are untouched; ABI coverage is unchanged. Existing script APIs and `.native-pages.json` keys used by CI remain compatible.
 
 **Commit/push safety check against every applicable trigger (all 7 workflows inspected):**
 - `android-build.yml`: `push` branches `main`, `fix/stream-key-claymorphism`; `pull_request` branch `main`; `workflow_dispatch`.
