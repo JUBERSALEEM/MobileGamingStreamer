@@ -44,7 +44,7 @@ def aab_fixture(path: Path, signed: bool = True) -> Path:
             lines = ["Manifest-Version: 1.0", ""]
             for name, data in payload.items():
                 lines += [f"Name: {name}", f"SHA-256-Digest: {b64(data)}", ""]
-            manifest = "\n".join(lines).encode("ascii")
+            manifest = ("\n".join(lines) + "\n").encode("ascii")
             sf = ("Signature-Version: 1.0\n"
                   f"SHA-256-Digest-Manifest: {b64(manifest)}\n\n").encode("ascii")
             archive.writestr("META-INF/MANIFEST.MF", manifest)

@@ -71,15 +71,15 @@ def signed_aab_fixture(path: Path, *, extra_unsigned: bool = False,
         manifest_lines = ["Manifest-Version: 1.0", "Created-By: MGS-TEST-FIXTURE", ""]
         sf_entry_lines = []
         for name, data in signed_payload.items():
-            section = f"Name: {name}\nSHA-256-Digest: {b64(hashlib.sha256(data).digest())}\n"
+            section = f"Name: {name}\nSHA-256-Digest: {b64(hashlib.sha256(data).digest())}\n\n"
             manifest_lines += [f"Name: {name}",
                                f"SHA-256-Digest: {b64(hashlib.sha256(data).digest())}", ""]
             sf_entry_lines += [f"Name: {name}",
                                f"SHA-256-Digest: {b64(hashlib.sha256(section.encode()).digest())}", ""]
-        manifest_raw = ("\n".join(manifest_lines)).encode("ascii")
+        manifest_raw = ("\n".join(manifest_lines) + "\n").encode("ascii")
         sf_raw = ("\n".join(["Signature-Version: 1.0",
                              f"SHA-256-Digest-Manifest: {b64(hashlib.sha256(manifest_raw).digest())}", ""]
-                            + sf_entry_lines)).encode("ascii")
+                            + sf_entry_lines) + "\n").encode("ascii")
         if corrupt_sf:
             sf_raw = sf_raw.replace(b"SHA-256-Digest-Manifest: ",
                                     b"SHA-256-Digest-Manifest: " + b"A" * 44 + b"\nX-Dummy: ")
@@ -164,7 +164,7 @@ class AabPartialSignatureCoverage(unittest.TestCase):
             # No warning from mocked jarsigner: coverage check must still reject.
             report, _ = self._verify(aab, fp, expected_cert=fp, jarsigner_out=JARSIGNER_CLEAN)
         self.assertEqual("FAILED", report["status"])
-        self.assertTrue(any("partially unsigned" in e and "unsigned-entry.txt" in e
+        self.assertTrue(any("unsigned-entry.txt" in e and "missing manifest section" in e
                             for e in report["errors"]), report["errors"])
 
     def test_unsigned_payload_entry_warning_rejected(self):
@@ -191,7 +191,7 @@ class AabPartialSignatureCoverage(unittest.TestCase):
             fp, _ = signed_aab_fixture(aab, corrupt_sf=True)
             report, _ = self._verify(aab, fp, expected_cert=fp)
         self.assertEqual("FAILED", report["status"])
-        self.assertTrue(any("manifest digest mismatch" in e for e in report["errors"]))
+        self.assertTrue(any("invalid whole-manifest digest" in e for e in report["errors"]))
 
     def test_missing_signature_metadata_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -324,6 +324,236 @@ class PemPrivateKeyRedaction(unittest.TestCase):
             self.assertNotIn(fragment, out)
         self.assertEqual("context " + vps.REDACTED + " tail password=" + vps.REDACTED, out)
 
+
+def make_manifest(payload: dict[str, bytes], *, eol: bytes = b"\n",
+                  wrap_digest: bool = False) -> tuple[bytes, dict[str, bytes]]:
+    """Build exact raw manifest bytes plus raw bytes of each named section."""
+    def section(lines: list[str]) -> bytes:
+        return eol.join(line.encode("ascii") for line in lines) + eol + eol
+    parts = [section(["Manifest-Version: 1.0", "Created-By: MGS-TEST-FIXTURE"])]
+    raw_sections: dict[str, bytes] = {}
+    for name, data in payload.items():
+        digest = b64(hashlib.sha256(data).digest())
+        lines = [f"Name: {name}"]
+        if wrap_digest:
+            lines += [f"SHA-256-Digest: {digest[:24]}", " " + digest[24:]]
+        else:
+            lines += [f"SHA-256-Digest: {digest}"]
+        raw = section(lines)
+        raw_sections[name] = raw
+        parts.append(raw)
+    return b"".join(parts), raw_sections
+
+
+def make_sf(manifest: bytes, *, eol: bytes = b"\n", whole: bool = True,
+            algo: str = "sha256",
+            sections: dict[str, bytes | None] | None = None) -> bytes:
+    """Build .SF bytes; sections values are raw MANIFEST.MF section bytes or None."""
+    lines = ["Signature-Version: 1.0", "Created-By: MGS-TEST-FIXTURE"]
+    if whole:
+        hasher = hashlib.sha256 if algo == "sha256" else hashlib.sha1
+        attr = "SHA-256-Digest-Manifest" if algo == "sha256" else "SHA1-Digest-Manifest"
+        lines.append(f"{attr}: {b64(hasher(manifest).digest())}")
+    out = eol.join(line.encode("ascii") for line in lines) + eol + eol
+    if sections:
+        for name, raw in sections.items():
+            if raw is None:
+                out += eol.join([b"Name: " + name.encode("ascii"), b""]) + eol
+                continue
+            hasher = hashlib.sha1 if algo == "sha1" else hashlib.sha256
+            attr = "SHA1-Digest" if algo == "sha1" else "SHA-256-Digest"
+            out += (eol.join([b"Name: " + name.encode("ascii"),
+                              (attr + ": " + b64(hasher(raw).digest())).encode("ascii"),
+                              b""]) + eol)
+    return out
+
+
+def coverage_archive(path: Path, payload: dict[str, bytes], manifest: bytes,
+                     sf_files: dict[str, bytes]) -> tuple[str, str]:
+    """Write archive with real payload, manifest, .SF files and dummy RSA blocks."""
+    _, _, fp = real_test_certificate(path.parent)
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in payload.items():
+            archive.writestr(name, data)
+        archive.writestr("META-INF/MANIFEST.MF", manifest)
+        for sf_name, sf_bytes in sf_files.items():
+            archive.writestr(f"META-INF/{sf_name}.SF", sf_bytes)
+            archive.writestr(f"META-INF/{sf_name}.RSA", b"test-only-signature-block")
+    return fp, "MGS-TEST-SIGNER"
+
+
+class AabSectionDigestCoverage(unittest.TestCase):
+    PAYLOAD = {"BundleConfig.pb": b"bundle-config-payload",
+               "base/manifest/AndroidManifest.xml": b"<manifest/>"}
+
+    def _verify(self, path: Path, fp: str):
+        with tempfile.TemporaryDirectory() as tool_tmp:
+            bundletool = Path(tool_tmp) / "bundletool.jar"
+            bundletool.write_bytes(b"")
+            dispatch = tool_dispatcher(fp)
+            with mock.patch.object(vps, "find_tool", side_effect=jdk_tools), \
+                 mock.patch.object(vps, "java_executable", return_value="/tools/java"), \
+                 mock.patch.object(vps, "run_tool", side_effect=dispatch), \
+                 mock.patch.dict(os.environ, {"BUNDLETOOL_JAR": str(bundletool)}):
+                return vps.verify_aab(path, expected_cert=fp)
+
+    def _fixture(self, tmp: str, *, eol: bytes = b"\n", whole: bool = True,
+                 algo: str = "sha256", wrap_digest: bool = False,
+                 sf_sections: dict[str, bytes | None] | None = None,
+                 manifest_modifier=None, sf_modifier=None,
+                 extra_sf: dict[str, bytes] | None = None,
+                 raw_manifest: bytes | None = None):
+        path = Path(tmp) / "app.aab"
+        manifest, raw_sections = make_manifest(self.PAYLOAD, eol=eol, wrap_digest=wrap_digest)
+        base_sections = (raw_sections if sf_sections is None
+                         else {k: raw_sections[k] for k in sf_sections})
+        sf = make_sf(manifest, eol=eol, whole=whole, algo=algo, sections=base_sections)
+        if sf_sections is not None:
+            sf = make_sf(manifest, eol=eol, whole=whole, algo=algo, sections=sf_sections)
+        if manifest_modifier:
+            manifest = manifest_modifier(manifest)
+        if sf_modifier:
+            sf = sf_modifier(sf)
+        sf_files = {"TEST": sf}
+        if extra_sf:
+            sf_files.update(extra_sf)
+        fp, _ = coverage_archive(path, self.PAYLOAD,
+                                 raw_manifest if raw_manifest is not None else manifest,
+                                 sf_files)
+        return path, fp
+
+    def test_a_valid_whole_manifest_digest_coverage_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=True)
+            report = self._verify(path, fp)
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_b_valid_per_section_sha256_digest_without_whole_manifest_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=False, algo="sha256")
+            report = self._verify(path, fp)
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_c_valid_per_section_sha1_digest_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=False, algo="sha1")
+            report = self._verify(path, fp)
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_d_matching_sf_section_name_with_missing_digest_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=False,
+                                     sf_sections={"BundleConfig.pb": None,
+                                                  "base/manifest/AndroidManifest.xml": None})
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("no supported digest" in e for e in report["errors"]), report["errors"])
+
+    def test_e_matching_sf_section_name_with_incorrect_digest_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=False)
+            _, raw_sections = make_manifest(self.PAYLOAD)
+            wrong = {name: b"AAAA" + raw[4:] for name, raw in raw_sections.items()}
+            sf = make_sf(b"", whole=False, sections=wrong)
+            _, fp = coverage_archive(path, self.PAYLOAD,
+                                      make_manifest(self.PAYLOAD)[0], {"TEST": sf})
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("section digest mismatch" in e for e in report["errors"]), report["errors"])
+
+    def test_f_correct_digest_for_a_different_manifest_section_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.aab"
+            manifest, raw = make_manifest(self.PAYLOAD)
+            names = list(raw)
+            swapped = {names[0]: raw[names[1]], names[1]: raw[names[0]]}
+            sf = make_sf(manifest, whole=False, sections=swapped)
+            _, fp = coverage_archive(path, self.PAYLOAD, manifest, {"TEST": sf})
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"])
+        self.assertEqual(2, sum("section digest mismatch" in e for e in report["errors"]),
+                         report["errors"])
+
+    def test_g_modified_manifest_section_after_sf_generation_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(
+                tmp, whole=False,
+                manifest_modifier=lambda m: m.replace(
+                    b"Name: BundleConfig.pb\n", b"Name: BundleConfig.pb\nX-Tamper: yes\n", 1))
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("section digest mismatch" in e for e in report["errors"]), report["errors"])
+
+    def test_h_continuation_line_section_digest_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, whole=False, wrap_digest=True)
+            report = self._verify(path, fp)
+            self.assertEqual("COMPLETE", report["status"], report)
+        with tempfile.TemporaryDirectory() as tmp:
+            # Digest over normalized (unwrapped) bytes rather than exact raw
+            # continuation-line bytes must be rejected.
+            path = Path(tmp) / "app.aab"
+            manifest, raw = make_manifest(self.PAYLOAD, wrap_digest=True)
+            normalized = {name: b"Name: " + name.encode("ascii") + b"\n"
+                          + section.split(b"\n", 2)[1] + b"\n\n"
+                          for name, section in raw.items()}
+            sf = make_sf(manifest, whole=False, sections=normalized)
+            _, fp = coverage_archive(path, self.PAYLOAD, manifest, {"TEST": sf})
+            report = self._verify(path, fp)
+            self.assertEqual("FAILED", report["status"])
+            self.assertTrue(any("section digest mismatch" in e for e in report["errors"]))
+
+    def test_i_crlf_manifest_and_sf_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, eol=b"\r\n", whole=False)
+            report = self._verify(path, fp)
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_j_lf_manifest_and_sf_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(tmp, eol=b"\n", whole=False)
+            report = self._verify(path, fp)
+        self.assertEqual("COMPLETE", report["status"], report)
+
+    def test_k_missing_corresponding_manifest_section_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, fp = self._fixture(
+                tmp, whole=False,
+                sf_sections={"BundleConfig.pb": None,
+                             "base/manifest/AndroidManifest.xml": None})
+            dummy_raw = make_manifest(self.PAYLOAD)[1]["BundleConfig.pb"]
+            sf = make_sf(b"", whole=False, sections={"ghost.txt": dummy_raw})
+            _, fp = coverage_archive(path, self.PAYLOAD,
+                                      make_manifest(self.PAYLOAD)[0], {"TEST": sf})
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"])
+        self.assertTrue(any("missing manifest section" in e for e in report["errors"]))
+
+    def test_l_malformed_or_duplicate_section_names_rejected(self):
+        for label, modifier in (
+            ("duplicate", lambda m: m + make_manifest(self.PAYLOAD)[1]["BundleConfig.pb"]),
+            ("malformed", lambda m: m.replace(b"Name: BundleConfig.pb", b"BadLineNoColon")),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                path, fp = self._fixture(tmp, whole=True, manifest_modifier=modifier)
+                report = self._verify(path, fp)
+                self.assertEqual("FAILED", report["status"], report)
+                self.assertTrue(any("META-INF/MANIFEST.MF" in e or "ambiguous" in e
+                                    for e in report["errors"]), report["errors"])
+
+    def test_m_multiple_sf_files_one_invalid_cannot_establish_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.aab"
+            manifest, raw = make_manifest(self.PAYLOAD)
+            good_sf = make_sf(manifest, whole=True, sections=raw)
+            bad_sections = dict(raw)
+            bad_sections["BundleConfig.pb"] = None
+            bad_sf = make_sf(manifest, whole=False, sections=bad_sections)
+            fp, _ = coverage_archive(path, self.PAYLOAD, manifest,
+                                     {"GOOD": good_sf, "BAD": bad_sf})
+            report = self._verify(path, fp)
+        self.assertEqual("FAILED", report["status"], report)
+        self.assertTrue(any("BAD.SF" in e for e in report["errors"]), report["errors"])
 
 if __name__ == "__main__":
     unittest.main()

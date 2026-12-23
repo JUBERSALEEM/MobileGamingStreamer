@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -328,100 +330,255 @@ def _is_jar_signature_metadata(name: str) -> bool:
             or base.endswith((".RSA", ".DSA", ".EC")) or base.startswith("SIG-"))
 
 
-def _parse_jar_sections(raw: bytes) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """Parse RFC822-style JAR MANIFEST.MF / .SF into main + named sections."""
-    text = raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
-    main: dict[str, str] = {}
-    sections: dict[str, dict[str, str]] = {}
-    current_name: str | None = None
-    current_key: str | None = None
-    for line in text.split("\n"):
-        if not line.strip():
-            current_key = None
-            continue
-        if line.startswith(" "):
-            if current_key is not None:
-                if current_name is None:
-                    main[current_key] += line[1:]
+MANIFEST_DIGEST_ATTRS = (("sha-256-digest-manifest", hashlib.sha256),
+                         ("sha1-digest-manifest", hashlib.sha1))
+SECTION_DIGEST_ATTRS = (("sha-256-digest", hashlib.sha256),
+                        ("sha1-digest", hashlib.sha1))
+
+
+class JarManifestError(ValueError):
+    """Malformed or ambiguous JAR manifest / .SF structure."""
+
+
+class JarManifest:
+    """Byte-preserving RFC822 JAR manifest parser (MANIFEST.MF or .SF)."""
+
+    __slots__ = ("main_attrs", "main_raw", "sections", "section_raw", "eol")
+
+    def __init__(self, main_attrs: dict[str, str], main_raw: bytes,
+                 sections: dict[str, dict[str, str]], section_raw: dict[str, bytes],
+                 eol: bytes):
+        self.main_attrs = main_attrs
+        self.main_raw = main_raw
+        self.sections = sections
+        self.section_raw = section_raw
+        self.eol = eol
+
+    @classmethod
+    def parse(cls, raw: bytes) -> "JarManifest":
+        if not raw:
+            raise JarManifestError("empty JAR manifest")
+        first_lf = raw.find(b"\n")
+        if first_lf == -1:
+            raise JarManifestError("JAR manifest has no line endings")
+        eol = b"\r\n" if first_lf > 0 and raw[first_lf - 1] == 13 else b"\n"
+        parts = raw.split(eol)
+        if parts[-1] != b"":
+            raise JarManifestError("JAR manifest final line is not terminated")
+        lines = [(part, eol) for part in parts[:-1]]
+        for content, _ in lines:
+            if b"\r" in content or b"\n" in content:
+                raise JarManifestError("mixed or unsupported JAR manifest line endings")
+
+        main_attrs: dict[str, str] = {}
+        main_raw = b""
+        sections: dict[str, dict[str, str]] = {}
+        section_raw: dict[str, bytes] = {}
+        cur_attrs: dict[str, str] = {}
+        cur_raw = bytearray()
+        cur_name: str | None = None
+        last_key: str | None = None
+        section_count = 0
+
+        for content, eol_bytes in lines:
+            line_bytes = content + eol_bytes
+            if content == b"":
+                if not cur_raw:
+                    raise JarManifestError("empty or ambiguous manifest section separator")
+                cur_raw.extend(line_bytes)
+                if section_count == 0:
+                    if cur_name is not None:
+                        raise JarManifestError("manifest has no main section")
+                    main_attrs = cur_attrs
+                    main_raw = bytes(cur_raw)
+                    section_count += 1
                 else:
-                    sections[current_name][current_key] += line[1:]
+                    if cur_name is None:
+                        raise JarManifestError("named manifest section missing Name attribute")
+                    if cur_name in sections:
+                        raise JarManifestError(f"duplicate manifest section name: {cur_name[:120]}")
+                    sections[cur_name] = cur_attrs
+                    section_raw[cur_name] = bytes(cur_raw)
+                    section_count += 1
+                cur_attrs, cur_raw, cur_name, last_key = {}, bytearray(), None, None
+                continue
+            if content.startswith(b" "):
+                if last_key is None:
+                    raise JarManifestError("manifest continuation line without preceding attribute")
+                try:
+                    extra = content[1:].decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise JarManifestError("non-UTF-8 manifest continuation line") from exc
+                cur_attrs[last_key] = cur_attrs.get(last_key, "") + extra
+                if last_key == "name":
+                    cur_name = cur_attrs["name"]
+                cur_raw.extend(line_bytes)
+                continue
+            if b":" not in content:
+                raise JarManifestError("malformed manifest attribute line")
+            key_b, _, value_b = content.partition(b":")
+            try:
+                key = key_b.decode("ascii")
+                value = value_b.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise JarManifestError("non-ASCII attribute name or non-UTF-8 value") from exc
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", key):
+                raise JarManifestError("malformed manifest attribute name")
+            key_norm = key.lower()
+            if key_norm in cur_attrs:
+                raise JarManifestError("duplicate attribute in manifest section")
+            if value.startswith(" "):
+                value = value[1:]
+            if section_count > 0 and cur_name is None and key_norm != "name":
+                raise JarManifestError("named manifest section does not begin with Name attribute")
+            cur_attrs[key_norm] = value
+            if key_norm == "name":
+                cur_name = value
+            last_key = key_norm
+            cur_raw.extend(line_bytes)
+        if cur_raw:
+            raise JarManifestError("unterminated manifest section (missing blank line)")
+        if section_count == 0:
+            raise JarManifestError("JAR manifest contains no sections")
+        return cls(main_attrs, main_raw, sections, section_raw, eol)
+
+
+def _parse_jar_sections(raw: bytes) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Compatibility wrapper returning main + named attributes."""
+    parsed = JarManifest.parse(raw)
+    return parsed.main_attrs, parsed.sections
+
+
+def _digest_matches(value: str, data: bytes, hasher) -> bool:
+    """Strict base64 decoding and constant-time digest comparison."""
+    try:
+        expected = base64.b64decode(value.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return hmac.compare_digest(expected, hasher(data).digest())
+
+
+def _payload_digest_errors(manifest: JarManifest, path: Path,
+                           payload: list[str]) -> tuple[list[str], dict[str, bytes]]:
+    """Verify each payload entry's MANIFEST.MF section digest against its bytes."""
+    errors: list[str] = []
+    digests: dict[str, bytes] = {}
+    with zipfile.ZipFile(path) as archive:
+        for name in payload:
+            section = manifest.sections.get(name)
+            if section is None:
+                errors.append(f"unsigned AAB payload entry (missing manifest section): {name}")
+                continue
+            data = archive.read(name)
+            digests[name] = data
+            for digest_key, hasher in SECTION_DIGEST_ATTRS:
+                if digest_key in section:
+                    if not _digest_matches(section[digest_key], data, hasher):
+                        errors.append(f"tampered AAB payload entry ({digest_key} mismatch): {name}")
+                    break
+            else:
+                errors.append(f"unsigned AAB payload entry (missing manifest digest): {name}")
+    return errors, digests
+
+
+def _valid_signature_files(archive: zipfile.ZipFile, sf: list[str], blocks: list[str],
+                           manifest: JarManifest, manifest_bytes: bytes) -> tuple[list[JarManifest], list[str]]:
+    """Validate every .SF independently against exact raw manifest bytes."""
+    valid: list[JarManifest] = []
+    errors: list[str] = []
+    block_bases = {
+        block[len("META-INF/"):].rsplit(".", 1)[0].upper()
+        for block in blocks
+    }
+    for sf_name in sf:
+        sf_base = sf_name[len("META-INF/"):].rsplit(".", 1)[0].upper()
+        if sf_base not in block_bases:
+            errors.append(f"{sf_name} has no matching signature block")
             continue
-        if ":" not in line:
-            current_key = None
+        try:
+            sf_manifest = JarManifest.parse(archive.read(sf_name))
+        except JarManifestError as exc:
+            errors.append(f"malformed {sf_name}: {exc}")
             continue
-        key, value = line.split(":", 1)
-        key, value = key.strip().lower(), value.strip()
-        if key == "name":
-            current_name = value
-            sections.setdefault(current_name, {})
-            current_key = None
-        elif current_name is None:
-            main[key] = value
-            current_key = key
-        else:
-            sections[current_name][key] = value
-            current_key = key
-    return main, sections
+        sf_ok = True
+        whole_valid = False
+        present_whole = [(key, hasher) for key, hasher in MANIFEST_DIGEST_ATTRS
+                         if key in sf_manifest.main_attrs]
+        for key in sf_manifest.main_attrs:
+            if key.endswith("-digest-manifest") and key not in dict(MANIFEST_DIGEST_ATTRS):
+                errors.append(f"unsupported whole-manifest digest in {sf_name}: {key}")
+                sf_ok = False
+        for key, hasher in present_whole:
+            if not _digest_matches(sf_manifest.main_attrs[key], manifest_bytes, hasher):
+                errors.append(f"invalid whole-manifest digest in {sf_name} ({key})")
+                sf_ok = False
+            else:
+                whole_valid = True
+        for sec_name, sec_attrs in sf_manifest.sections.items():
+            raw_section = manifest.section_raw.get(sec_name)
+            if raw_section is None:
+                errors.append(f"{sf_name} references missing manifest section: {sec_name[:120]}")
+                sf_ok = False
+                continue
+            present_section = [(key, hasher) for key, hasher in SECTION_DIGEST_ATTRS
+                               if key in sec_attrs]
+            for key in sec_attrs:
+                if (key.endswith("-digest") and not key.endswith("-digest-manifest")
+                        and key not in dict(SECTION_DIGEST_ATTRS)):
+                    errors.append(f"unsupported section digest in {sf_name} for {sec_name[:120]}: {key}")
+                    sf_ok = False
+            if not present_section:
+                errors.append(f"{sf_name} section for {sec_name[:120]} has no supported digest")
+                sf_ok = False
+                continue
+            for key, hasher in present_section:
+                if not _digest_matches(sec_attrs[key], raw_section, hasher):
+                    errors.append(f"{sf_name} section digest mismatch for {sec_name[:120]} ({key})")
+                    sf_ok = False
+        if sf_ok:
+            valid.append(sf_manifest)
+    return valid, errors
 
 
 def aab_signature_coverage_errors(path: Path) -> list[str]:
-    """Verify every AAB payload entry is covered by a valid manifest/signature digest."""
-    errors: list[str] = []
+    """Verify every AAB payload entry is covered by a cryptographically valid digest."""
     with zipfile.ZipFile(path) as archive:
         sf, blocks = aab_signature_entries(path)
         if not sf or not blocks:
             return ["AAB is missing JAR signature metadata (*.SF / *.RSA|DSA|EC)"]
         try:
             manifest_raw = archive.read("META-INF/MANIFEST.MF")
+            manifest = JarManifest.parse(manifest_raw)
         except KeyError:
             return ["AAB is missing META-INF/MANIFEST.MF"]
-        _, manifest_sections = _parse_jar_sections(manifest_raw)
-        sf_main: dict[str, str] = {}
-        sf_sections: dict[str, dict[str, str]] = {}
-        for sf_name in sf:
-            main, sections = _parse_jar_sections(archive.read(sf_name))
-            if not sf_main:
-                sf_main = main
-            sf_sections.update(sections)
-
-        whole_manifest_covered = False
-        for digest_key, hasher in (("sha-256-digest-manifest", hashlib.sha256),
-                                   ("sha1-digest-manifest", hashlib.sha1)):
-            if digest_key in sf_main:
-                whole_manifest_covered = True
-                expected = base64.b64encode(hasher(manifest_raw).digest()).decode("ascii")
-                if sf_main[digest_key] != expected:
-                    errors.append("AAB signature file manifest digest mismatch (tampered manifest)")
-                break
+        except JarManifestError as exc:
+            return [f"malformed META-INF/MANIFEST.MF: {exc}"]
 
         payload = [name for name in archive.namelist()
                    if not name.endswith("/") and not _is_jar_signature_metadata(name)]
+        errors: list[str] = []
         if not payload:
             errors.append("AAB contains no payload entries")
-        unsigned: list[str] = []
+
+        valid_sf, sf_errors = _valid_signature_files(archive, sf, blocks, manifest, manifest_raw)
+        errors.extend(sf_errors)
+        payload_errors, _ = _payload_digest_errors(manifest, path, payload)
+        errors.extend(payload_errors)
+
+        # Each accepted coverage path must come from one valid .SF file whose
+        # whole-manifest digest matches manifest.main_raw OR whose per-section
+        # digest matches the exact raw bytes of that manifest section.
+        whole_valid = any(
+            any(key in sf_file.main_attrs for key, _ in MANIFEST_DIGEST_ATTRS)
+            for sf_file in valid_sf
+        )
         for name in payload:
-            section = manifest_sections.get(name)
-            if section is None:
-                unsigned.append(name)
-                continue
-            if "sha-256-digest" in section:
-                actual = base64.b64encode(hashlib.sha256(archive.read(name)).digest()).decode("ascii")
-                if section["sha-256-digest"] != actual:
-                    errors.append(f"tampered AAB payload entry (digest mismatch): {name}")
-            elif "sha1-digest" in section:
-                actual = base64.b64encode(hashlib.sha1(archive.read(name)).digest()).decode("ascii")
-                if section["sha1-digest"] != actual:
-                    errors.append(f"tampered AAB payload entry (digest mismatch): {name}")
-            else:
-                unsigned.append(name)
-                continue
-            if not whole_manifest_covered and name not in sf_sections:
-                unsigned.append(name)
-        if unsigned:
-            preview = ", ".join(unsigned[:5]) + ("..." if len(unsigned) > 5 else "")
-            errors.append(f"partially unsigned AAB: {len(unsigned)} payload entries lack "
-                          f"valid signature coverage ({preview})")
-    return errors
+            if name not in manifest.section_raw:
+                continue  # already reported by _payload_digest_errors
+            covered = whole_valid or any(name in sf_file.sections for sf_file in valid_sf)
+            if not covered:
+                errors.append(f"partially unsigned AAB: {name} lacks valid signature coverage")
+        return errors
 
 
 def verify_aab_signature(path: Path, expected_cert: str | None = None) -> dict:
