@@ -283,7 +283,7 @@ jobs:
           from pathlib import Path as _P
           def _esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", " ")
-          for _name in ("qualification-instrumentation.log", "emulator.log"):
+          for _name in ("qualification-instrumentation-targeted.log", "qualification-instrumentation.log", "emulator.log"):
               _p = _P(_name)
               if _p.exists():
                   _tail = " || ".join(x.strip() for x in _p.read_text(errors="replace").splitlines()[-60:] if x.strip())
