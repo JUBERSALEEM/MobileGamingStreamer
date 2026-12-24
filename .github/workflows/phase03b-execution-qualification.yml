@@ -203,6 +203,7 @@ jobs:
           } | tee qualification-emulator.txt
           RC=0
           gradle :app:connectedDebugAndroidTest --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
+          adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -277,6 +278,23 @@ jobs:
                   print("::error::" + f"[Phase03B {_name} tail] " + _esc(_tail[:3000]))
           _xmls = [str(x) for x in _P("app/build/outputs").rglob("TEST-*.xml")]
           print("::notice title=Phase03B instrumentation XMLs::" + _esc(" ; ".join(_xmls[:20])))
+          import xml.etree.ElementTree as _ET
+          _fails = []
+          for _xml in _xmls:
+              try:
+                  _root = _ET.parse(_xml).getroot()
+                  for _case in _root.iter("testcase"):
+                      for _tag in ("failure", "error"):
+                          _node = _case.find(_tag)
+                          if _node is not None:
+                              _fails.append(f"{_case.get('classname')}.{_case.get('name')}: {(_node.get('message') or '')[:400]} :: {( _node.text or '')[:600]}")
+              except Exception:
+                  pass
+          print("::error::[Phase03B instrumentation JUnit] " + _esc(" || ".join(_fails)[:3000]))
+          _lc = _P("qualification-logcat.txt")
+          if _lc.exists():
+              _lct = " || ".join(x.strip() for x in _lc.read_text(errors="replace").splitlines()[-120:] if x.strip())
+              print("::error::[Phase03B logcat tail] " + _esc(_lct[:2500]))
           priority = ("error:", "e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:")
           logs = sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log"))
           all_lines = [(p.name, line) for p in logs for line in p.read_text(errors="replace").splitlines()]
@@ -300,6 +318,7 @@ jobs:
             qualification-jvm-classes.txt
             qualification-emulator.txt
             qualification-instrumentation.log
+            qualification-logcat.txt
             qualification-instrumentation-summary.txt
             emulator.log
             app/build/test-results/**/*.xml
