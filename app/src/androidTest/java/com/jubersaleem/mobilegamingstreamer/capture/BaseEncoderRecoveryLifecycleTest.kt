@@ -121,7 +121,8 @@ class BaseEncoderRecoveryLifecycleTest {
         val quiescenceMs: Long? = null,
         val failPreparation: Boolean = false,
         val audioMode: Boolean = false,
-        val onCheckBuffer: () -> Unit = {}
+        val onCheckBuffer: () -> Unit = {},
+        val ownershipRef: AtomicReference<CodecCallbackOwnership<MediaCodec>>? = null
     ) : BaseEncoder() {
         val initial = RecoveryFakeCodec(timeline, "initial", onCheckBuffer)
         val replacements = Collections.synchronizedList(mutableListOf<MediaCodec>())
@@ -132,6 +133,7 @@ class BaseEncoderRecoveryLifecycleTest {
         val forwardedFormats = AtomicInteger()
 
         init {
+            ownershipRef?.set(getCallbackOwnership())
             if (audioMode) {
                 type = AudioCodec.AAC
                 typeError = CodecUtil.CodecTypeError.AUDIO_CODEC
@@ -144,6 +146,10 @@ class BaseEncoderRecoveryLifecycleTest {
         }
 
         fun ownership(): CodecCallbackOwnership<MediaCodec> = getCallbackOwnership()
+        var isRunning: Boolean get() = running; set(value) { running = value }
+        fun isRecoveryExecutorStopped(): Boolean = isRecoveryExecutorShutdown()
+        fun activeRecoveryTasks(): Int = activeRecoveryTaskCount()
+        fun isPrepared(): Boolean = prepared
         fun prepareAsync(): MediaCodec.Callback {
             setCallback()
             initial.start()
@@ -304,8 +310,10 @@ class BaseEncoderRecoveryLifecycleTest {
         val tl = timeline()
         val leasesAtStage2 = AtomicInteger(-1)
         val recoveryDone = CountDownLatch(1)
+        val ownershipRef = AtomicReference<CodecCallbackOwnership<MediaCodec>>()
         val encoder = object : RecoveryEncoder(tl,
-            onRecoveryStage2 = { leasesAtStage2.set(ownership().activeExecutionCount()) }) {
+            onRecoveryStage2 = { leasesAtStage2.set(ownershipRef.get().activeExecutionCount()) },
+            ownershipRef = ownershipRef) {
             override fun reset(): Boolean {
                 val result = super.reset()
                 if (result) recoveryDone.countDown()
@@ -539,7 +547,7 @@ class BaseEncoderRecoveryLifecycleTest {
             encoder.lastRecoveryResult == "RESET_FAILED_CLEANED"
         }
         assertNull("no active codec instance", encoder.ownership().currentInstance())
-        assertFalse("not prepared after failed recovery", encoder.prepared)
+        assertFalse("not prepared after failed recovery", encoder.isPrepared())
         assertFalse(encoder.isRunning)
         assertTrue(encoder.initial.recoveryFake.released.get())
         assertEquals(1, encoder.partialCodecs.size)
@@ -670,8 +678,8 @@ class BaseEncoderRecoveryLifecycleTest {
         val cb = encoder.prepareAsync()
         triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), encoder.generationOfInitial())
         waitUntil("first recovery") { encoder.lastRecoveryResult == "RECOVERED" }
-        assertTrue("idle recovery executor must be shut down", encoder.isRecoveryExecutorShutdown)
-        assertEquals(0, encoder.activeRecoveryTaskCount)
+        assertTrue("idle recovery executor must be shut down", encoder.isRecoveryExecutorStopped())
+        assertEquals(0, encoder.activeRecoveryTasks())
         val firstReplacement = encoder.replacements[0]
         val secondGen = encoder.ownership().currentGeneration()
         val replacementCb = firstReplacement.recoveryFake.callback.get()!!
@@ -679,8 +687,8 @@ class BaseEncoderRecoveryLifecycleTest {
         waitUntil("second recovery") {
             encoder.resetCalls.get() == 2 && encoder.lastRecoveryResult == "RECOVERED"
         }
-        assertTrue("recreated executor must be shut down after success", encoder.isRecoveryExecutorShutdown)
-        assertEquals(0, encoder.activeRecoveryTaskCount)
+        assertTrue("recreated executor must be shut down after success", encoder.isRecoveryExecutorStopped())
+        assertEquals(0, encoder.activeRecoveryTasks())
         assertEquals(2, encoder.replacements.size)
         assertSame(encoder.replacements[1], encoder.ownership().currentInstance())
         assertTrue(encoder.initial.recoveryFake.released.get())
@@ -706,8 +714,8 @@ class BaseEncoderRecoveryLifecycleTest {
         triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), firstGen)
         waitUntil("rejection recorded") { encoder.lastRecoveryResult == "RECOVERY_EXECUTOR_REJECTED" }
         assertEquals(0, encoder.resetCalls.get())
-        assertEquals(0, encoder.activeRecoveryTaskCount)
-        assertTrue(encoder.isRecoveryExecutorShutdown)
+        assertEquals(0, encoder.activeRecoveryTasks())
+        assertTrue(encoder.isRecoveryExecutorStopped())
         assertSame(encoder.initial, encoder.ownership().currentInstance())
         assertEquals(firstGen, encoder.ownership().currentGeneration())
         assertFalse(encoder.initial.recoveryFake.released.get())
@@ -720,7 +728,7 @@ class BaseEncoderRecoveryLifecycleTest {
             recoveryCodecException("recoverable test error", recoverable = true, transient = false), secondGen)
         waitUntil("recovery recreated executor") { encoder.lastRecoveryResult == "RECOVERED" }
         assertEquals(2, encoder.replacements.size)
-        assertTrue(encoder.isRecoveryExecutorShutdown)
+        assertTrue(encoder.isRecoveryExecutorStopped())
         encoder.releaseNow()
     }
 
@@ -743,7 +751,7 @@ class BaseEncoderRecoveryLifecycleTest {
         assertFalse(encoder.ownership().owns(encoder.initial, oldGen))
         assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
-        assertTrue(encoder.isRecoveryExecutorShutdown)
+        assertTrue(encoder.isRecoveryExecutorStopped())
         encoder.stopNow()
         assertTrue(encoder.replacements[0].recoveryFake.released.get())
         assertNull(encoder.ownership().currentInstance())
@@ -876,8 +884,8 @@ class BaseEncoderRecoveryLifecycleTest {
             encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED" ||
                 encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE"
         }
-        assertTrue(encoder.isRecoveryExecutorShutdown)
-        assertEquals(0, encoder.activeRecoveryTaskCount)
+        assertTrue(encoder.isRecoveryExecutorStopped())
+        assertEquals(0, encoder.activeRecoveryTasks())
         assertTrue(encoder.initial.recoveryFake.released.get())
         assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         for (replacement in encoder.replacements) {
