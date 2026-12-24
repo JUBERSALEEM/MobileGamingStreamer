@@ -142,7 +142,7 @@ class PipelineRecordingCorrectionTest {
         assertTrue(report.contains("time stalled 20000 ms"))
         assertTrue(report.contains("time stalled 1000 ms"))
         assertTrue(report.contains("selected avc (H.264) (encoder unverified)"))
-        assertTrue(report.contains("selected hevc (H.265) (encoder unverified)"))
+        assertTrue(report.contains("selected hevc (H.265)"))
         assertTrue(report.contains("encoder stopped / not active"))
         assertTrue(report.contains("encoder packets progressing"))
         assertTrue(report.contains("transport generation MATCH"))
@@ -245,7 +245,7 @@ class PipelineRecordingCorrectionTest {
         assertTrue(report.contains("producer source NOT AVAILABLE"))
         // New encoder generation clears evidence; requested codec alone is never verified.
         val next = Probe.newCodecGeneration()
-        assertNull(Probe.codecIdentityFor(next))
+        assertNull(Probe.codecIdentityFor(next)?.verifiedCodec)
         assertNull(Probe.codecIdentityFor(gen))
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +16,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PipelineRecordingTextReportTest {
+    @Before fun resetStatus() { PipelineRecording.publish(false, emptyList()) }
     @After fun cleanup() { PipelineRecording.stop(); Probe.configure(false) }
 
     @Test fun textReportExportsStructuredEvidenceWithExplicitUnknowns() {

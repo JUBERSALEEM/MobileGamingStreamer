@@ -130,7 +130,7 @@ class ClassicCodecGenerationTest {
         assertTrue(s.contains("beginDiagnosticCodecGeneration()"))
         assertTrue("classic onVideoFormat must fence to the active generation",
             s.contains("val generation = diagnosticCodecGeneration") &&
-                s.contains("if (generation > 0L) {") &&
+                s.contains("if (generation <= 0L) return") &&
                 s.contains("VideoPipelineProbe") && s.contains(".recordOwnerVideoFormat(codecOwnerId, generation, mime"))
         val prepare = s.substring(s.indexOf("fun prepareVideo("), s.indexOf("fun prepareAudio("))
         assertTrue(prepare.indexOf("beginDiagnosticCodecGeneration()") <

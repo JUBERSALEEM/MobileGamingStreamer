@@ -290,7 +290,7 @@ object DiagnosticsReport {
         }
         if (evidence.transport.isNotEmpty()) {
             lines.appendLine("Transport (per destination, socket-level only):")
-            for (t in evidence.transport.take(3)) {
+            for (t in evidence.transport.take(8)) {
                 lines.appendLine("  slot ${v(t.slot)}: state ${v(t.state)} • video bytes written ${v(t.videoBytesWritten)} • confirmed video progress ${v(t.confirmedVideoProgress)}")
                 lines.appendLine("    write failures ${v(t.writeFailureCount)} • queue depth ${v(t.queueDepth)} • write-interval mean ${ms(t.writeIntervalMeanMs)}")
                 lines.appendLine("    transport generation ${v(t.generationMatch)} • reconnect attempts ${v(t.reconnectAttempts)} • recovery ${v(t.recoveryResult)} • time stalled ${v(t.stalledMs)} ms • delivered bitrate ${bps(t.deliveredBitrateBps)}")
