@@ -262,6 +262,11 @@ jobs:
                           summary = f"{case.attrib.get('classname')}.{case.attrib.get('name')}: {msg[:1200]}"
                           print("::error::" + "[JUnit] " + summary.replace("%", "%25").replace("\r", "%0D").replace("\n", " "))
                           emitted += 1
+                          out = (case.findtext("system-out") or "").strip()
+                          err = (case.findtext("system-err") or "").strip()
+                          if out or err:
+                              print("::notice title=Phase03B JUnit diagnostics::" +
+                                    (out[-600:] + " || " + err[-600:]).replace("%", "%25").replace("\r", "%0D").replace("\n", " "))
           priority = ("error:", "e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:")
           logs = sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log"))
           all_lines = [(p.name, line) for p in logs for line in p.read_text(errors="replace").splitlines()]
