@@ -118,3 +118,57 @@ The background blur quad sets `blurX`/`blurY` through `DirectSceneBlur`; foregro
 ### Evidence still required (DEVICE PENDING)
 
 Local screen recording, local RTMP receiver capture (`ffprobe` BT.709 VUI/IDR/PTS/bitrate), YouTube landscape vs portrait receiver comparison, silent-socket stall drill, dual-destination isolation under stall, and thermal/6 h runtime remain **DEVICE PENDING / MISSING**. No CI, APK/AAB build, PlayRelease or Play submission was executed.
+
+---
+
+## Phase 03B diagnostics-correction follow-up (six independent-review defects)
+
+Date: 2026-12-15 (UTC)
+Starting HEAD: `e8bf9988578159240588e4a7954da06f9262370a`
+Branch: `arena/5d8f3871-mobilegamingstreamer`
+Status: **SOURCE CORRECTIONS + DETERMINISTIC LOCAL VALIDATION COMPLETE / ANDROID COMPILE BLOCKED / DEVICE + RECEIVER PENDING**
+
+All Phase 03B and prior follow-up production fixes remain intact (`H264Packet` IDR access units, conditional `highp`, symmetric `DirectSceneBlur`, BT.709/CBR parity, `socket_write_silence` bounded recovery, API ≥ 21 CBR guard, classic MP4 `csd-0` BT.709 parity, retry-budget alignment, bottom-left `glViewport`, direct GPU texture-to-encoder path). Six diagnostics defects reported by independent review are corrected below without changing video rendering, encoding or transport policy.
+
+### Exact field meaning, source, freshness and limitations
+
+| Diagnostic field | What it measures / source | Freshness and boundary | Limitation |
+|---|---|---|---|
+| `selectedWidth`/`selectedHeight`/`selectedFps`/`selectedVideoKbps`/`selectedCodec` | Requested/selected `DestinationProfile` from the session plan | Bound to the published destination slot and session epoch | Configuration only; never proof of encoder output |
+| `sourceWidth`/`sourceHeight` | Dual: `DualOutputEngine.diagnosticSourceDimensions()` actual captured frame size. Classic/shared: verified `MediaFormat` canvas from `DisplayBase.diagnosticVideoFormat()`, matching the `VirtualDisplay` created at encoder width/height (API 34 rotation 0) | Published with the same service-session snapshot | Not a display-pixel or receiver measurement; classic source is inferred from the verified virtual-display/encoder canvas, not a separate producer probe |
+| `canvasWidth`/`canvasHeight`, `encoderWidth`/`encoderHeight` | Dual: `OutputPipeline.verifiedCanvas()` from `INFO_OUTPUT_FORMAT_CHANGED` (`crop-right/left`, `crop-bottom/top`) fenced to the active encoder generation. Classic: `DisplayBase.diagnosticVideoFormat()` `MediaFormat` dimensions/crop once the codec reports its format | Active codec generation only; `NOT AVAILABLE` until format arrives | Never populated from `selectedWidth/Height`; not receiver decode dimensions |
+| `scaling`, `rotationDegrees`, `cropRect`, `destinationRect` | `OutputTransform.resolveFor()` placement for dual destinations only; top-left pixels | Same published snapshot | Classic/shared does not run `OutputTransform`; these remain `NOT AVAILABLE` rather than fabricated |
+| `frameSizeMismatch` | `requested != verified` only when both exist | Same published snapshot | `NOT AVAILABLE` while verified canvas is missing |
+| `writeFailureCount` | Bounded (max 64), session-scoped count of real `DeliveryStats.Event.WRITE_FAILED` milestones observed for this destination and transport generation, ignoring duplicate timestamps or later non-failure milestones | Reset on session boundary or new transport generation; `NOT AVAILABLE` on stale/foreign snapshot | Counts observed failure milestones, not individual socket syscalls or retries |
+| `stalledMs` | `now - DeliveryStats.lastVideoMs` from the destination's own current-generation socket-progress snapshot | Current session/generation and bounded clock-skew check; `NOT AVAILABLE` before any confirmed video write or on stale generation | Audio-only progress (`lastAudioMs`, `audioPackets`) never resets video stall; `0` means a fresh video write, not receiver playback |
+| `verifiedCodec` / `encoder` identity | `MediaFormat.KEY_MIME` from `DisplayBase`/`OutputPipeline` plus observed AVC SPS (NAL 7 / `0x67`) or HEVC VPS (`0x40`) header from real parameter-set callbacks, published via bounded `VideoPipelineProbe` fields | Current session; `NOT AVAILABLE` when no codec-output/parameter-set evidence exists | AVC/H.264 and HEVC/H.265 are the only allowed identities; never inferred from `VideoCodec.H264` default or requested profile; no codec-name leakage or device strings |
+| `encodingStatus`, `packetProgress` | Lifecycle: `StreamBase.isAudioEncoderRunning()` / `DualOutputEngine.diagnosticAudioLifecycle()` (`AudioEncoder.isRunning`); packet progress: `AudioEncodedProgress.State` from real AAC codec output plus `DeliveryStats.audioPackets` | State sample ≤ 15 s old | Separate states: `encoder active, packets confirmed`, `encoder initialized, no packet progress`, `encoder packets progressing`, `encoder stopped / not active`, `NOT AVAILABLE`. MediaProjection consent alone never proves an active encoder; no PCM-to-AAC lineage, audibility or A/V sync proof |
+| `configuredBitrateBps` | Requested video bitrate × 1000 | Current selection | Configuration command only |
+| `encodedBitrateBps` | Latest valid compressed codec-output window (`EncoderOutputEvidence.Window.bitrateBps`) from `AsiCoordinator` `executedBitrates`, selected by newest `endMs` with `commandSubmittedAtMs` tie-break | ≤ 15 s old, positive finite, matching ASI session id and encoder generation, no future timestamp; `NOT AVAILABLE` otherwise | Never a bitrate setter command, target readback, causality proof or receiver throughput |
+| `deliveredBitrateBps` | `DeliveryStats.video5.bitrateBps` socket bytes written for this destination | Current transport generation | Local socket writes, not receiver throughput |
+
+All free-text fields pass through `sanitizeDiagnosticText` both at `publish()` and render time; fixed enum/numeric allowlists prevent RTMP URLs, stream keys, tokens, credentials or private headers from entering either JSON or plain-text exports. Export remains explicit user-triggered (`SAVE JSON REPORT`, `SAVE TEXT REPORT`, user-shared intent); no automatic upload or background export.
+
+### Corrections applied
+
+1. **Framing evidence**: added classic/shared verified `DisplayBase.diagnosticVideoFormat()` and shared `MediaFormat` MIME, dual per-destination `OutputPipeline.verifiedCanvas()`/`activeEncoderGeneration()`, and per-destination source/verified canvas/resolved placement in `RtmpBroadcastService.publish()`. `canvasWidth/Height` is genuine codec evidence only; `DiagnosticsReport.FramingEvidence.isolatedDestination = true` isolates per-output geometry from any multi-destination blend.
+2. **Video stall duration**: `DiagnosticEvidence.videoStallMs()` uses `DeliveryStats.lastVideoMs` from the correct destination snapshot, checks session and generation freshness, rejects no-video-progress as `NOT AVAILABLE`, and is never reset by `lastAudioMs`/`audioPackets`. Primary and secondary are computed independently.
+3. **Write failure evidence**: `DiagnosticEvidence.WriteFailureCounter` counts real `WRITE_FAILED` milestones per destination/transport generation with bounded capacity and session reset, replacing the fabricated 0/1 `failure` flag.
+4. **Actual codec identity**: removed hardcoded `codec = "avc"`. `DiagnosticEvidence.videoStallMs`-adjacent `codecEvidence()`/`describeCodec()` allow only `avc (H.264)` and `hevc (H.265)` from verified MIME/parameter-set evidence; requested codec is labelled `selected ... (encoder unverified)` when unverified, or `NOT AVAILABLE` when absent.
+5. **Audio encoder status**: removed `projectionActive`-derived `"active session"`. Real `AudioEncoder.isRunning()`/`StreamBase.isAudioEncoderRunning()` and `AudioEncodedProgress.State` feed distinct lifecycle/packet-status strings with ≤ 15 s freshness; stale-session state is `NOT AVAILABLE`.
+6. **Encoded bitrate selection**: replaced `lastBitrateCommands.firstOrNull()` with `DiagnosticEvidence.latestEncodedBitrateBps()`, sorting by newest `endMs`, enforcing timestamp/session/encoder-generation freshness and rejecting non-finite, zero or negative values; configured commands are never presented as measured output.
+
+### Local validation (exact counts)
+
+| Check | Result |
+|---|---|
+| `scripts/test_phase03b_framing_matrix.py`, `scripts/test_phase03b_video_clarity.py` | **9/9 OK**, **11/11 OK** (regressions intact) |
+| Full `python3 -m unittest discover -s scripts -p 'test_*.py'` | **442 discovered / 433 passed / 0 failed / 9 BLOCKED** (`Missing local JVM/Kotlin compiler`) |
+| `verify_rtmp_transport.py`, `verify_rootencoder_lineage.py`, `verify_scene_engine_upstream.py` | **PASS** — 68 exact + 8 adaptations; 147 exact + 2 and 75 exact + 3; 48 exact + 17 adaptations |
+| `verify_play_signing.py --source`, `verify_streaming_wiring.py`, `check_duplicate_imports.py` | **PASS** — 2/2, 9/9 entrypoints, 988 files / 0 duplicate imports |
+| `py_compile`, `git diff --check` | **PASS** |
+| New/extended Kotlin JUnit tests (`DiagnosticEvidenceTest`, `PipelineRecordingCorrectionTest`, `PipelineRecordingTextReportTest`, `DiagnosticsReportTest`) | **BLOCKED** — no local `java`/`javac`/`kotlinc`, Android SDK or Gradle; CI freeze |
+
+### Evidence status
+
+Local encoder/capture/socket evidence is now separated in the exported report from receiver playback evidence (`receiver FPS NOT AVAILABLE`). Receiver decode settings, actual user-visible blur/cut/stop/pause resolution, device/receiver playback, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING / BLOCKED**. No Phase 03B full validation or "video output fixed" claim is made from source-level checks.

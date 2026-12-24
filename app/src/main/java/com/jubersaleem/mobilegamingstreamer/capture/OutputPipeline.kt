@@ -187,6 +187,19 @@ internal class OutputPipeline(
     /** Set once retirement is handed off; the same future is returned to every caller. */
     private var retirementFuture: java.util.concurrent.CompletableFuture<Unit>? = null
     private var actualFormat: Triple<Int, Int, String?>? = null
+    /** Verified canvas and generation from INFO_OUTPUT_FORMAT_CHANGED, never a requested profile. */
+    fun verifiedCanvas(): Pair<Int, Int>? {
+        encoderParent?.let { return it.verifiedCanvas() }
+        val (gen, format) = synchronized(codecControlLock) { synchronized(groupLock) {
+            encoderGeneration to actualFormat
+        } }
+        return format?.takeIf { it.third == null && gen > 0L }?.let { it.first to it.second }
+    }
+    fun activeEncoderGeneration(): Long? {
+        val parent = encoderParent
+        val gen = synchronized(codecControlLock) { (parent ?: this).encoderGeneration }
+        return gen.takeIf { it > 0L }
+    }
     /** Only a format reported by the currently active codec generation is evidence. */
     internal fun hasVerifiedVideoFormat(expectedGeneration: Long, width: Int, height: Int): Boolean {
         encoderParent?.let { return it.hasVerifiedVideoFormat(expectedGeneration, width, height) }
@@ -1024,6 +1037,14 @@ internal class OutputPipeline(
                         val actualWidth = dimension("crop-right", rawWidth - 1) - dimension("crop-left") + 1
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
+                        // Diagnostics-only codec identity from the real output format;
+                        // never used to alter rendering or encoding.
+                        try {
+                            format?.getString(MediaFormat.KEY_MIME)?.let { mime ->
+                                com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+                                    .recordVideoFormat(mime, actualWidth, actualHeight, null)
+                            }
+                        } catch (_: Exception) { }
                         val width = activeWidth
                         val height = activeHeight
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
@@ -1067,6 +1088,21 @@ internal class OutputPipeline(
                                         if (!member.closed && config != null) {
                                             member.activeClient.setVideoInfo(ByteBuffer.wrap(config.sps), ByteBuffer.wrap(config.pps), null)
                                             member.sentSpsPps = true
+                                            // Actual parameter-set syntax confirms AVC/HEVC identity
+                                            // only when the NAL header is unambiguous.
+                                            val sps = config.sps
+                                            if (sps.isNotEmpty()) {
+                                                if ((sps[0].toInt() and 0x7E) == 0x40) {
+                                                    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+                                                        .recordObservedParameterSetCodec("hevc")
+                                                } else if (sps.size >= 4 && sps[0] == 0x00.toByte() &&
+                                                    sps[1] == 0x00.toByte() &&
+                                                    (sps[2] == 0x00.toByte() || sps[2] == 0x01.toByte()) &&
+                                                    (sps[3].toInt() and 0x1F) == 7) {
+                                                    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+                                                        .recordObservedParameterSetCodec("avc")
+                                                }
+                                            }
                                         }
                                     }
                                 }

@@ -28,3 +28,16 @@ Without claiming to have found the v0.5.82 root cause, the Phase 03B follow-up a
 - `RtmpBroadcastService` realigns RootEncoder's decrementing retry budget with the driver's per-episode remaining attempts before a socket-only retry, preventing an exhausted transport `reTries` counter from ending a session with live capture consent.
 
 The six required evidence items remain **MISSING / DEVICE PENDING** until the owner runs the device and receiver reproduction. Network congestion is NOT claimed as the v0.5.82 cause.
+
+## Phase 03B diagnostics-correction follow-up (2026-12-15)
+
+Corrects six independent-review diagnostics defects in the evidence added above, without touching production streaming policy:
+
+- **Framing**: classic/shared verified `DisplayBase` codec `MediaFormat` canvas and source dimensions; dual per-destination `OutputPipeline` verified canvas and `OutputTransform` placement; requested profile dimensions are never promoted to verified encoder canvas (`canvasWidth/Height` = `NOT AVAILABLE` until codec format evidence exists).
+- **Video stall**: `DiagnosticEvidence.videoStallMs()` uses the destination's own `DeliveryStats.lastVideoMs` with session/generation freshness. Audio-only socket progress never resets a video stall, and a destination with no video writes yet reports `NOT AVAILABLE` rather than zero.
+- **Write failures**: bounded session/transport-generation `WRITE_FAILURECounter` counts real `WRITE_FAILED` milestones, replacing the 0/1 state flag; recovery and sibling destinations cannot contaminate the count.
+- **Codec identity**: removed hardcoded `avc`; verified AVC/H.264 and HEVC/H.265 identities come from codec `MediaFormat` MIME and observed parameter-set headers, with requested codec labelled separately as selected-only.
+- **Audio lifecycle**: `AudioEncoder.isRunning()` and real AAC packet progress replace MediaProjection activity as the audio encoder status, with explicit active-confirmed, initialized-without-progress, packets-progressing, stopped and `NOT AVAILABLE` states.
+- **Encoded bitrate**: latest fresh, session- and generation-matched compressed codec-output window replaces `firstOrNull()` ASI command selection; setter commands are never labelled measured bitrate.
+
+All six required evidence items in the table above remain **MISSING / DEVICE PENDING** until owner device and receiver reproduction. Local socket/encoder/capture evidence is not receiver playback proof; network congestion is NOT claimed as the v0.5.82 cause.

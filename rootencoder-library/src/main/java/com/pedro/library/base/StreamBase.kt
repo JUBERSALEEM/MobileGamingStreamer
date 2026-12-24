@@ -642,6 +642,9 @@ abstract class StreamBase(
    */
   fun resetAudioEncoder(): Boolean = audioEncoder.reset()
 
+  /** Diagnostics-only: real AAC encoder lifecycle, not MediaProjection consent. */
+  fun isAudioEncoderRunning(): Boolean = audioEncoder.isRunning
+
   private fun prepareEncoders(): Boolean {
     if (differentRecordResolution) {
       val result = videoEncoderRecord.prepareVideoEncoder()

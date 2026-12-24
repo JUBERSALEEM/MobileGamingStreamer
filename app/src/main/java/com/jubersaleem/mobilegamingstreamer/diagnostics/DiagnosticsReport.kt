@@ -37,7 +37,11 @@ object DiagnosticsReport {
         /** e.g. CONFIGURED / MISSING_KEY / NOT_CONNECTED. */
         val status: String,
         /** Last session output state, or null outside a session. */
-        val outputState: String? = null
+        val outputState: String? = null,
+        /** Optional requested codec identity (never a verified encoder claim). */
+        val selectedCodec: String? = null,
+        /** Optional codec-output-verified codec identity, else NOT AVAILABLE. */
+        val verifiedCodec: String? = null
     )
 
     /** One lifecycle/session incident (details are sanitized). */
@@ -62,7 +66,9 @@ object DiagnosticsReport {
         val selectedFps: Int? = null
     )
 
-    /** Resolved geometry for one output; all rectangles in top-left pixels. */
+    /** Resolved geometry for one output; all rectangles in top-left pixels.
+     * Canvas dimensions are verified codec/capture evidence only, never a
+     * requested profile silently promoted to a verified encoder canvas. */
     data class FramingEvidence(
         val sourceWidth: Int? = null,
         val sourceHeight: Int? = null,
@@ -74,7 +80,9 @@ object DiagnosticsReport {
         val destinationRect: String? = null,
         val encoderWidth: Int? = null,
         val encoderHeight: Int? = null,
-        val frameSizeMismatch: Boolean? = null
+        val frameSizeMismatch: Boolean? = null,
+        /** Isolated framing for this destination, not a multi-destination blend. */
+        val isolatedDestination: Boolean? = null
     )
 
     /** Local rendering evidence; stage event rates are not receiver FPS. */
@@ -196,9 +204,14 @@ object DiagnosticsReport {
                 } else {
                     " • output ${safe(destination.outputState)}"
                 }
+                val codec = if (destination.selectedCodec == null && destination.verifiedCodec == null) {
+                    ""
+                } else {
+                    " • codec ${v(destination.verifiedCodec)} (selected ${v(destination.selectedCodec)})"
+                }
                 lines.appendLine(
                     "  - ${safe(destination.label)} [${safe(destination.kind)}] " +
-                        safe(destination.status) + output
+                        safe(destination.status) + output + codec
                 )
             }
         }
@@ -250,7 +263,7 @@ object DiagnosticsReport {
         evidence.framing?.let { f ->
             lines.appendLine("Video framing (top-left pixels):")
             lines.appendLine("  source ${dim(f.sourceWidth, f.sourceHeight)} → canvas ${dim(f.canvasWidth, f.canvasHeight)} • scaling ${v(f.scaling)} • rotation ${v(f.rotationDegrees)}°")
-            lines.appendLine("  crop ${v(f.cropRect)} → destination ${v(f.destinationRect)} • encoder ${dim(f.encoderWidth, f.encoderHeight)} • frame-size mismatch ${v(f.frameSizeMismatch)}")
+            lines.appendLine("  crop ${v(f.cropRect)} → destination ${v(f.destinationRect)} • encoder ${dim(f.encoderWidth, f.encoderHeight)} • frame-size mismatch ${v(f.frameSizeMismatch)} • isolated destination ${v(f.isolatedDestination)}")
         }
         evidence.rendering?.let { r ->
             lines.appendLine("Rendering (local stage evidence):")

@@ -92,6 +92,8 @@ class MultiRtmpStream(
     internal fun sampleAudioProgress(now: Long): AudioEncodedProgress.Result =
         audioProgress.sample(now, latestAudioInfo?.first ?: 0)
     internal fun resetAudioProgressObservation() = audioProgress.resetObservation()
+    /** Real AAC encoder lifecycle state (not MediaProjection consent). */
+    internal fun audioEncoderActive(): Boolean = isAudioEncoderRunning()
     private val encoderOutputEvidence = EncoderOutputEvidence()
     /** Actual prepared dimensions, including encoder rotation. */
     internal fun currentVideoResolution(): android.util.Size = getVideoResolution()
@@ -401,8 +403,8 @@ class MultiRtmpStream(
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
             audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
             audioProgress.record(info.size, info.presentationTimeUs)
+            Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         }
-        Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         try {
             primaryClient.sendAudio(audioBuffer, info)
         } catch (_: Exception) {
@@ -430,6 +432,17 @@ class MultiRtmpStream(
             buffer.duplicate().get(it)
         }
         latestVideoInfo = VideoInfo(copy(sps), pps?.let { copy(it) }, vps?.let { copy(it) })
+        // NAL type 7 = AVC SPS (0x67 after a 3/4-byte start code);
+        // HEVC VPS NAL header is 0x40 (type 32). Never infer from a default.
+        if (sps.remaining() >= 4) {
+            val bytes = copy(sps)
+            val avcSps = bytes[0] == 0x00.toByte() && bytes[1] == 0x00.toByte() &&
+                (bytes[2] == 0x00.toByte() || bytes[2] == 0x01.toByte()) &&
+                (bytes[3].toInt() and 0x1F) == 7
+            val hevcVps = (bytes[0].toInt() and 0x7E) == 0x40
+            if (avcSps) Probe.recordObservedParameterSetCodec("avc")
+            else if (hevcVps) Probe.recordObservedParameterSetCodec("hevc")
+        }
         primaryClient.setVideoInfo(sps, pps, vps)
         secondaryClient.setVideoInfo(sps, pps, vps)
         for (output in extraOutputs) {

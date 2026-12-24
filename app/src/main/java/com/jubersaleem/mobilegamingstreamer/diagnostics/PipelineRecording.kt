@@ -34,7 +34,25 @@ internal object PipelineRecording {
         val cropRect: String? = null, val destinationRect: String? = null,
         val frameSizeMismatch: Boolean? = null,
         val recoveryPhase: String? = null, val retryAttemptsUsed: Int? = null,
-        val retryBudgetRemaining: Int? = null, val stalledMs: Long? = null)
+        val retryBudgetRemaining: Int? = null, val stalledMs: Long? = null,
+        // Phase 03B diagnostics-correction follow-up: per-destination, session-fenced
+        // evidence. `canvasWidth/Height` is genuinely verified only when supplied;
+        // requested profile dimensions stay in selectedWidth/Height.
+        val canvasWidth: Int? = null, val canvasHeight: Int? = null,
+        val selectedCodec: String? = null, val verifiedCodec: String? = null,
+        val verifiedCodecMime: String? = null, val verifiedEncoderName: String? = null,
+        val observedCodecParameterSet: String? = null,
+        val writeFailureCount: Int? = null,
+        val audioEncoderActive: Boolean? = null,
+        val audioEncodedState: String? = null,
+        val audioStateFresh: Boolean = false,
+        val audioStatus: String? = null,
+        val encodedBitrateBps: Long? = null,
+        val encodedBitrateEndMs: Long? = null,
+        val encodedBitrateSessionMatches: Boolean = false,
+        val encodedBitrateGeneration: Long? = null,
+        val expectedEncoderGeneration: Long? = null,
+        val transportGenerationMatches: Boolean = true)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after one hour.",
         val exportAvailable: Boolean = false)
@@ -55,9 +73,41 @@ internal object PipelineRecording {
     fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null,
         aggregate: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary? = null) {
         // Fixed enum allowlist, not a general-purpose redaction regex.
-        val safe = values.take(3).map { it.copy(state = it.state.takeIf { value ->
-            value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
-        } ?: "unavailable") }
+        val safe = values.take(3).map { d ->
+            // Fixed enum/regex allowlists only; no arbitrary string, log, URL or
+            // error message from a destination ever enters the bounded recording.
+            fun cleanCodec(raw: String?): String? = raw?.takeIf {
+                it in setOf("avc (H.264)", "hevc (H.265)", "video/avc", "video/hevc", "avc", "hevc")
+            }
+            fun cleanRect(raw: String?): String? = raw?.takeIf { it.matches(Regex("\\(\\d{1,4},\\d{1,4},\\d{1,4},\\d{1,4}\\)")) }
+            d.copy(
+                state = d.state.takeIf { value ->
+                    value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
+                } ?: "unavailable",
+                selectedCodec = cleanCodec(d.selectedCodec),
+                verifiedCodec = cleanCodec(d.verifiedCodec),
+                verifiedCodecMime = cleanCodec(d.verifiedCodecMime),
+                observedCodecParameterSet = cleanCodec(d.observedCodecParameterSet),
+                audioEncodedState = d.audioEncodedState?.takeIf { it in setOf(
+                    "UNKNOWN", "OBSERVING", "LOCAL_PROGRESS", "STALLED") },
+                audioStatus = d.audioStatus?.takeIf { it in setOf(
+                    DiagnosticEvidence.AudioEncoderStatus.ACTIVE_CONFIRMED.label,
+                    DiagnosticEvidence.AudioEncoderStatus.INITIALIZED_NO_PROGRESS.label,
+                    DiagnosticEvidence.AudioEncoderStatus.PACKETS_PROGRESSING.label,
+                    DiagnosticEvidence.AudioEncoderStatus.STOPPED.label,
+                    DiagnosticEvidence.AudioEncoderStatus.NOT_AVAILABLE.label) },
+                scaling = d.scaling?.takeIf { it in setOf("FIT", "FILL", "CROP") },
+                rotationDegrees = d.rotationDegrees?.takeIf { it in setOf(0, 90, 180, 270) },
+                cropRect = cleanRect(d.cropRect),
+                destinationRect = cleanRect(d.destinationRect),
+                recoveryPhase = d.recoveryPhase?.takeIf { it in setOf(
+                    "IDLE", "STARTING", "LIVE", "RECONNECTING", "STOPPING", "STOPPED") },
+                stalledMs = d.stalledMs?.takeIf { it >= 0L },
+                writeFailureCount = d.writeFailureCount?.takeIf { it in 0..4096 },
+                canvasWidth = d.canvasWidth?.takeIf { it in 1..8192 },
+                canvasHeight = d.canvasHeight?.takeIf { it in 1..8192 }
+            )
+        }
         val previous = status
         status = Status(if (independent) "independent" else "shared", sessionEpochMs,
             SystemClock.elapsedRealtime(), safe, aggregate)
@@ -101,6 +151,11 @@ internal object PipelineRecording {
                 "Encoded audio/video PTS permit clock inspection, not receiver lip-sync proof.",
                 "CPU time is cumulative process CPU; thermal status is not proof of throttling.",
                 "OUTPUT_STATE_CHANGED LIVE duration is service-session-to-live time, not encoder-only startup time.",
+                "selectedWidth/Height and selectedCodec are requested profile settings; canvasWidth/Height and verifiedCodec are reported only from genuine codec-output/capture evidence, otherwise NOT AVAILABLE.",
+                "Video stall duration uses the destination's own last confirmed video socket write (DeliveryStats.lastVideoMs); audio socket progress never resets it. No video progress yet is NOT AVAILABLE, not a zero stall.",
+                "Write failure count is the bounded per-destination, per-transport-generation count of WRITE_FAILED events observed in the current session; reconnects and other destinations cannot contribute.",
+                "Audio encoder lifecycle is reported separately from MediaProjection activity and from packet progress; projection consent alone never proves an active audio encoder.",
+                "Encoded bitrate uses only the latest fresh compressed codec-output window with matching session/encoder generation; configuration commands are never labelled measured.",
                 "Missing numeric metrics are null (NOT MEASURED); event history capacity is 128."
             )))
         Probe.configure(true)
@@ -192,9 +247,13 @@ internal object PipelineRecording {
                 .putNullable("explicitBitrateKbps", r.explicitBitrateKbps)
             } ?: JSONObject.NULL)
             .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)
+            .putNullable("selectedCodec", value.selectedCodec)
+            .putNullable("verifiedCodec", value.verifiedCodec)
             .put("framing", JSONObject()
                 .putNullable("sourceWidth", value.sourceWidth)
                 .putNullable("sourceHeight", value.sourceHeight)
+                .putNullable("canvasWidth", value.canvasWidth)
+                .putNullable("canvasHeight", value.canvasHeight)
                 .putNullable("scaling", value.scaling?.takeIf { it in setOf("FIT", "FILL", "CROP") })
                 .putNullable("rotationDegrees", value.rotationDegrees?.takeIf { it in setOf(0, 90, 180, 270) })
                 .putNullable("cropRect", value.cropRect)
@@ -208,7 +267,17 @@ internal object PipelineRecording {
                 .putNullable("retryAttemptsUsed", value.retryAttemptsUsed)
                 .putNullable("retryBudgetRemaining", value.retryBudgetRemaining)
                 .putNullable("stalledMs", value.stalledMs)
-                .putNullable("lastDeliveryEvent", value.delivery?.event?.name))) }
+                .putNullable("writeFailureCount", value.writeFailureCount)
+                .putNullable("lastDeliveryEvent", value.delivery?.event?.name))
+            .put("audio", JSONObject()
+                .putNullable("encoderActive", value.audioEncoderActive)
+                .putNullable("encodedState", value.audioEncodedState)
+                .put("fresh", value.audioStateFresh)
+                .putNullable("status", value.audioStatus))
+            .put("encoding", JSONObject()
+                .putNullable("encodedBitrateBps", value.encodedBitrateBps)
+                .putNullable("encodedBitrateEndMs", value.encodedBitrateEndMs)
+                .put("encodedBitrateSessionMatches", value.encodedBitrateSessionMatches))) }
         val elapsed = ((SystemClock.elapsedRealtime() - startedMs) / 1000).toInt()
         val resources = JSONObject()
         Probe.resourceCounts().forEach { (key, value) -> resources.put(key.name, value) }
@@ -288,16 +357,23 @@ internal object PipelineRecording {
                         .putNullable("commandedBps", b.commandedBps).putNullable("commandId", b.commandId)
                         .put("result", b.result).put("reason", b.reason))
                 } })
-                .put("lastBitrateCommands", JSONArray().apply { asi.executedBitrates.values.take(3).forEach { b ->
-                    put(JSONObject().put("commandId", b.commandId).put("targetBps", b.targetBps)
-                        .put("source", b.source).put("submittedAtMs", b.submittedAtMs)
-                        .put("result", "SETTER_RETURNED_UNVERIFIED")
-                        .put("codecOutput", b.output?.let { w -> JSONObject().put("startMs", w.startMs)
-                            .put("endMs", w.endMs).put("frames", w.frames).put("bytes", w.bytes)
-                            .put("fps", w.fps).put("bitrateBps", w.bitrateBps)
-                            .put("meaning", "compressed codec output; not target readback, causality or receiver delivery")
-                        } ?: JSONObject.NULL))
-                } })
+                .put("lastBitrateCommands", JSONArray().apply {
+                    asi.executedBitrates.values
+                        .sortedByDescending { it.submittedAtMs }
+                        .take(3)
+                        .forEach { b ->
+                            put(JSONObject().put("commandId", b.commandId).put("targetBps", b.targetBps)
+                                .put("source", b.source).put("submittedAtMs", b.submittedAtMs)
+                                .put("result", "SETTER_RETURNED_UNVERIFIED")
+                                .put("codecOutput", b.output?.let { w -> JSONObject().put("startMs", w.startMs)
+                                    .put("endMs", w.endMs).put("frames", w.frames).put("bytes", w.bytes)
+                                    .put("fps", w.fps).put("bitrateBps", w.bitrateBps)
+                                    .putNullable("encoderGeneration", b.output?.encoderGeneration)
+                                    .put("sessionId", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.sessionId)
+                                    .put("meaning", "compressed codec output; not target readback, causality or receiver delivery")
+                                } ?: JSONObject.NULL))
+                        }
+                })
                 .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
                     put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)
                         .put("commandedFps", group.commandedFps).put("recommendedSlots", group.recommendedSlots)
@@ -383,6 +459,52 @@ internal object PipelineRecording {
         val last = records.lastOrNull()
         val capture = last?.optJSONObject("capture")
         val first = status.destinations.firstOrNull()
+        val nowMs = SystemClock.elapsedRealtime()
+        // ASI session identity travels with every sample; a stale sample from
+        // an earlier coordinator/session cannot qualify as current evidence.
+        val currentAsiSession = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.sessionId
+        val sampleSession = last?.optJSONObject("asi")?.optLong("sessionId", -1L)
+        val sessionMatches = status.sessionEpochMs != null && status.sessionEpochMs > 0L &&
+            last != null && !last.isNull("sessionEpochElapsedMs") &&
+            last.optLong("sessionEpochElapsedMs", -1L) == status.sessionEpochMs &&
+            sampleSession == currentAsiSession
+        val encodedSamples = last?.optJSONArray("asi")?.let { asi ->
+            ((0 until asi.length()).mapNotNull { i -> asi.optJSONObject(i) }
+                .firstOrNull() ?: asi).optJSONArray("lastBitrateCommands")?.let { commands ->
+                (0 until commands.length()).mapNotNull { i -> commands.optJSONObject(i) }
+                    .mapNotNull { command ->
+                        val output = command.optJSONObject("codecOutput") ?: return@mapNotNull null
+                        DiagnosticEvidence.EncodedBitrateSample(
+                            startMs = output.optLong("startMs", -1L),
+                            endMs = output.optLong("endMs", -1L),
+                            bitrateBps = output.optDouble("bitrateBps", Double.NaN),
+                            commandSubmittedAtMs = command.optLong("submittedAtMs", -1L),
+                            encoderGeneration = output.optLong("encoderGeneration", -1L)
+                                .takeIf { it >= 0L },
+                            expectedGeneration = first?.expectedEncoderGeneration,
+                            sessionMatches = sessionMatches
+                        )
+                    }
+            }
+        }.orEmpty()
+        val measuredEncodedBps = DiagnosticEvidence.latestEncodedBitrateBps(
+            encodedSamples, nowMs, sessionMatches)
+        val audioLifecycle = DiagnosticEvidence.AudioLifecycle(
+            encoderActive = first?.audioEncoderActive,
+            packetProgress = first?.audioEncodedState?.let { raw ->
+                runCatching { com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.valueOf(raw) }
+                    .getOrNull()
+            },
+            audioPackets = first?.delivery?.audioPackets,
+            stateFresh = first?.audioStateFresh == true
+        )
+        val audioStatus = first?.audioStatus?.takeIf { it in setOf(
+            DiagnosticEvidence.AudioEncoderStatus.ACTIVE_CONFIRMED.label,
+            DiagnosticEvidence.AudioEncoderStatus.INITIALIZED_NO_PROGRESS.label,
+            DiagnosticEvidence.AudioEncoderStatus.PACKETS_PROGRESSING.label,
+            DiagnosticEvidence.AudioEncoderStatus.STOPPED.label,
+            DiagnosticEvidence.AudioEncoderStatus.NOT_AVAILABLE.label
+        ) } ?: DiagnosticEvidence.audioStatus(audioLifecycle).label
         val incidents = events.snapshot().map { entry ->
             DiagnosticsReport.Incident(
                 offsetSec = entry.elapsedMs / 1000L,
@@ -406,17 +528,19 @@ internal object PipelineRecording {
             DiagnosticsReport.TransportEvidence(
                 slot = d.slot,
                 state = d.state,
-                videoBytesWritten = delivery?.videoBytes,
-                confirmedVideoProgress = delivery?.videoPackets?.let { it > 0L },
-                writeFailureCount = delivery?.failure?.takeIf {
-                    it == com.pedro.rtmp.rtmp.DeliveryStats.Event.WRITE_FAILED
-                }?.let { 1 },
-                writeIntervalMeanMs = delivery?.video5?.intervalMeanMs,
+                videoBytesWritten = delivery?.videoBytes?.takeIf { d.transportGenerationMatches },
+                confirmedVideoProgress = delivery?.videoPackets?.let { it > 0L }
+                    ?.takeIf { d.transportGenerationMatches },
+                writeFailureCount = d.writeFailureCount,
+                queueDepth = null,
+                writeIntervalMeanMs = delivery?.video5?.intervalMeanMs
+                    ?.takeIf { d.transportGenerationMatches },
                 reconnectAttempts = d.retryAttemptsUsed ?: d.reconnects,
                 recoveryResult = d.recoveryPhase?.takeIf { it == "RECONNECTING" }
                     ?.let { "IN_PROGRESS" } ?: delivery?.failure?.name,
                 stalledMs = d.stalledMs,
-                deliveredBitrateBps = delivery?.video5?.bitrateBps?.takeIf { it.isFinite() }?.toLong()
+                deliveredBitrateBps = delivery?.video5?.bitrateBps
+                    ?.takeIf { it.isFinite() && d.transportGenerationMatches }?.toLong()
             )
         }
         val evidence = DiagnosticsReport.Evidence(
@@ -426,7 +550,14 @@ internal object PipelineRecording {
                 androidApi = header.optInt("androidApi", 0).takeIf { it > 0 },
                 deviceModel = header.optString("deviceModel").ifBlank { null },
                 abi = header.optString("abi").ifBlank { null },
-                codec = "avc",
+                encoderIdentity = first?.verifiedEncoderName?.takeIf {
+                    it in setOf("avc", "hevc")
+                },
+                codec = DiagnosticEvidence.describeCodec(
+                    DiagnosticEvidence.VideoCodecIdentity.fromRequest(first?.selectedCodec),
+                    DiagnosticEvidence.VideoCodecIdentity.fromMime(first?.verifiedCodecMime)
+                        ?: DiagnosticEvidence.VideoCodecIdentity.fromRequest(first?.verifiedCodec)
+                ),
                 selectedWidth = first?.selectedWidth,
                 selectedHeight = first?.selectedHeight,
                 selectedFps = first?.selectedFps
@@ -435,15 +566,16 @@ internal object PipelineRecording {
                 DiagnosticsReport.FramingEvidence(
                     sourceWidth = d.sourceWidth,
                     sourceHeight = d.sourceHeight,
-                    canvasWidth = d.selectedWidth,
-                    canvasHeight = d.selectedHeight,
+                    canvasWidth = d.canvasWidth ?: d.codecWidth,
+                    canvasHeight = d.canvasHeight ?: d.codecHeight,
                     scaling = d.scaling,
                     rotationDegrees = d.rotationDegrees,
                     cropRect = d.cropRect,
                     destinationRect = d.destinationRect,
                     encoderWidth = d.codecWidth,
                     encoderHeight = d.codecHeight,
-                    frameSizeMismatch = d.frameSizeMismatch
+                    frameSizeMismatch = d.frameSizeMismatch,
+                    isolatedDestination = true
                 )
             },
             rendering = DiagnosticsReport.RenderingEvidence(
@@ -469,22 +601,16 @@ internal object PipelineRecording {
                         ?.optDouble("eventRate", Double.NaN)?.takeIf { it.isFinite() }
                 },
                 configuredBitrateBps = first?.selectedVideoKbps?.toLong()?.times(1000L),
-                // Only the sampled compressed codec-output window counts as
+                // Only the latest fresh compressed codec-output window counts as
                 // encoded bitrate; socket video bytes/s is delivered bitrate.
-                encodedBitrateBps = last?.optJSONObject("asi")
-                    ?.optJSONArray("lastBitrateCommands")
-                    ?.let { commands ->
-                        (0 until commands.length()).mapNotNull { i -> commands.optJSONObject(i) }
-                            .firstOrNull()?.optJSONObject("codecOutput")
-                            ?.optDouble("bitrateBps", Double.NaN)?.takeIf { it.isFinite() }?.toLong()
-                    }
+                encodedBitrateBps = measuredEncodedBps
             ),
             transport = transport,
             audio = DiagnosticsReport.AudioEvidence(
-                source = "shared audio encode",
+                source = if (status.route == "independent") "shared audio encode" else "shared audio encode",
                 route = null,
-                encodingStatus = if (capture?.optBoolean("projectionActive") == true) "active session" else null,
-                packetProgress = status.destinations.firstOrNull()?.delivery?.audioPackets,
+                encodingStatus = audioStatus,
+                packetProgress = first?.delivery?.audioPackets?.takeIf { first.transportGenerationMatches },
                 avSyncEvidence = null
             ),
             health = DiagnosticsReport.HealthEvidence(
@@ -514,7 +640,9 @@ internal object PipelineRecording {
                     label = "Destination ${d.slot}",
                     kind = status.route,
                     status = "SESSION_STATE",
-                    outputState = d.state
+                    outputState = d.state,
+                    selectedCodec = d.selectedCodec,
+                    verifiedCodec = d.verifiedCodec
                 )
             },
             sessionId = status.sessionEpochMs?.let { "epoch=$it" } ?: "",
@@ -522,7 +650,13 @@ internal object PipelineRecording {
                 "projection=${c.optBoolean("projectionActive")} virtualDisplay=${c.optBoolean("virtualDisplayActive")} " +
                     "capturePublishedFrames=${c.optLong("publishedFramesTotal", 0L)} (local capture timestamps; not receiver FPS)"
             } ?: "",
-            encoderLine = first?.let { "${it.selectedWidth ?: "?"}x${it.selectedHeight ?: "?"} @ ${it.selectedFps ?: "?"} fps" } ?: "",
+            encoderLine = first?.let { d ->
+                val selected = "${d.selectedWidth ?: "?"}x${d.selectedHeight ?: "?"} @ ${d.selectedFps ?: "?"} fps (selected)"
+                val verified = if (d.canvasWidth != null && d.canvasHeight != null)
+                    " • verified canvas ${d.canvasWidth}x${d.canvasHeight}"
+                else ""
+                selected + verified
+            } ?: "",
             evidence = evidence
         )
         return DiagnosticsReport.render(input)

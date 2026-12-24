@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets. Phase 03B follow-up: DisplayBase.getVideoData.onVideoFormat patches recording format csd-0 to BT.709 when forceBt709Color is enabled, matching the streaming SPS/PPS.",
+  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets. Phase 03B follow-up: DisplayBase.getVideoData.onVideoFormat patches recording format csd-0 to BT.709 when forceBt709Color is enabled, matching the streaming SPS/PPS. Diagnostics-correction follow-up: DisplayBase exposes the last codec-reported video format and records observed AVC/HEVC parameter-set identity in VideoPipelineProbe for honest per-destination codec evidence. Diagnostics-correction follow-up: StreamBase exposes isAudioEncoderRunning for honest audio lifecycle evidence.",
   "files": [
     {
       "path": "com/pedro/library/base/Camera1Base.java",
@@ -17,7 +17,7 @@
     {
       "path": "com/pedro/library/base/DisplayBase.java",
       "upstreamSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1",
-      "localSha256": "77ee19ac6ba4f0b07edc8a6d6033e761ecd187f1613e194bbf9d06d295917fce"
+      "localSha256": "f5ed2b6cfc8785d2b1429db348c3c69f828907da1cb4b307f5a6ba49436643ac"
     },
     {
       "path": "com/pedro/library/base/FromFileBase.java",
@@ -32,7 +32,7 @@
     {
       "path": "com/pedro/library/base/StreamBase.kt",
       "upstreamSha256": "43e4e575c53b7d2de6ad1c4d252c0324b48051b1a2b26cd1d130afb6fc69d8b4",
-      "localSha256": "b05ff5c0c2581cabc591df436c1c5aac826ffcdb63bce232178657b58aafeccd"
+      "localSha256": "06106365adfec052d9e0ab8f0edc8dd4971c287401e084820a7f1d08f570afda"
     },
     {
       "path": "com/pedro/library/base/recording/AsyncBaseRecordController.kt",

@@ -52,7 +52,26 @@ object VideoPipelineProbe {
     private var epoch = 0L
     @Volatile var captureGeneration: Long = 0L
         private set
+    /** Diagnostics-only evidence of a real codec output, never a frame-loop poll. */
+    @Volatile var videoFormatMime: String? = null
+        private set
+    @Volatile var videoFormatWidth: Int = -1
+        private set
+    @Volatile var videoFormatHeight: Int = -1
+        private set
+    @Volatile var videoCodecName: String? = null
+        private set
+    /** Codec identity observed in an actual parameter-set callback, if any. */
+    @Volatile var observedParameterSetCodec: String? = null
+        private set
     fun captureStarted(generation: Long) { captureGeneration = generation }
+    fun recordVideoFormat(mime: String?, width: Int = -1, height: Int = -1, codecName: String? = null) {
+        videoFormatMime = mime
+        videoFormatWidth = width
+        videoFormatHeight = height
+        videoCodecName = codecName
+    }
+    fun recordObservedParameterSetCodec(codec: String) { observedParameterSetCodec = codec }
     private val samples = arrayOfNulls<Samples>(Stage.entries.size * 4)
     private val resources = IntArray(Resource.entries.size)
 

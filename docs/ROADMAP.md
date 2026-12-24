@@ -333,6 +333,15 @@ Starting HEAD `dc663a1cc97bdf19728d58c36e2654eac502d315`; all Phase 03B fixes pr
 - [x] Local validation: framing matrix 9/9 (573 placements), Phase 03B clarity 11/11, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, manifests, privacy/signing/wiring/duplicate-import checks and `git diff --check` PASS.
 - [ ] Kotlin/JVM compilation and new/extended JUnit tests remain **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Physical-device, receiver, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no "video output fixed" claim.
 
+### Phase 03B diagnostics-correction follow-up
+
+Starting HEAD `e8bf9988578159240588e4a7954da06f9262370a`; all prior Phase 03A/03B fixes preserved. Focused diagnostics-only corrections; no video-pipeline redesign, CI dispatch, APK/AAB build, version bump or Play submission.
+
+- [x] Correct six independent-review diagnostics defects: classic/shared + DualOutputEngine framing evidence (verified codec canvas/source/placement, never requested-as-verified), `DeliveryStats.lastVideoMs`-based per-destination video stall (audio progress cannot reset it), bounded session-scoped write-failure counter, actual AVC/H.264 vs HEVC/H.265 codec identity, audio encoder lifecycle separated from MediaProjection activity, and latest fresh session/encoder-generation codec-output bitrate selection.
+- [x] Keep explicit user-triggered export, `NOT AVAILABLE` for unmeasured metrics, bounded histories/counters, `sanitizeDiagnosticText` on every free-text field, and explicit local encoder/capture/socket vs receiver playback separation.
+- [x] Local validation: framing matrix 9/9, Phase 03B clarity 11/11, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream lineage/manifests, signing/privacy/wiring/duplicate-import and `git diff --check` PASS.
+- [ ] Kotlin/JVM compilation and new/extended JUnit tests **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Receiver/device validation, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no Phase 03B full validation or "video output fixed" claim.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,

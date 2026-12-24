@@ -50,6 +50,7 @@ import com.pedro.encoder.utils.SpsColorPatcher;
 import com.pedro.encoder.video.FormatVideoEncoder;
 import com.pedro.encoder.video.GetVideoData;
 import com.pedro.encoder.video.VideoEncoder;
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe;
 import com.pedro.library.base.recording.RecordController;
 import com.pedro.library.util.AndroidMuxerRecordController;
 import com.pedro.library.util.FpsListener;
@@ -81,6 +82,9 @@ public abstract class DisplayBase {
   private AudioEncoder audioEncoder;
   private boolean streaming = false;
   private VirtualDisplay virtualDisplay;
+  /** Last codec-reported video output format; diagnostics-only, never a rendering input. */
+  private volatile android.media.MediaFormat diagnosticVideoFormat;
+  public android.media.MediaFormat diagnosticVideoFormat() { return diagnosticVideoFormat; }
   private int dpi = 320;
   private int resultCode = -1;
   private Intent data;
@@ -604,6 +608,18 @@ public abstract class DisplayBase {
   private final GetVideoData getVideoData = new GetVideoData() {
     @Override
     public void onVideoInfo(@NonNull ByteBuffer sps, @Nullable ByteBuffer pps, @Nullable ByteBuffer vps) {
+      // Diagnostics-only codec identity from the actual parameter set emitted by
+      // the encoder; never inferred from a default configuration command.
+      if (sps.remaining() >= 4) {
+        ByteBuffer copy = sps.duplicate();
+        byte[] bytes = new byte[Math.min(copy.remaining(), 8)];
+        copy.get(bytes);
+        boolean avc = bytes[0] == 0x00 && bytes[1] == 0x00 &&
+            (bytes[2] == 0x00 || bytes[2] == 0x01) && (bytes[3] & 0x1F) == 7;
+        boolean hevc = (bytes[0] & 0x7E) == 0x40;
+        if (avc) com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.recordObservedParameterSetCodec("avc");
+        else if (hevc) com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.recordObservedParameterSetCodec("hevc");
+      }
       onVideoInfoImp(sps.duplicate(),  pps != null ? pps.duplicate(): null, vps != null ? vps.duplicate() : null);
     }
 
@@ -616,6 +632,7 @@ public abstract class DisplayBase {
 
     @Override
     public void onVideoFormat(@NonNull MediaFormat mediaFormat) {
+      diagnosticVideoFormat = mediaFormat;
       // Keep local MP4 recording in the same BT.709 colour space as the
       // patched RTMP streaming SPS/PPS. Hardware encoders may ignore
       // KEY_COLOR_* in csd-0, so patch the recording format too when

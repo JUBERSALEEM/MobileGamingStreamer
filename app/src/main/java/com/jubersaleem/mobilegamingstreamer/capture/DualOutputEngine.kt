@@ -222,8 +222,12 @@ internal class DualOutputEngine(
     private val currentGroupBackpressured = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     @Volatile private var lastAudioState: AudioEncodedProgress.State? = null
     @Volatile private var lastAudioStateAtMs: Long = -1L
+    /** Real shared AAC encoder lifecycle; independent of MediaProjection consent. */
+    @Volatile private var audioEncoderActive = false
     private fun currentAudioState(): Pair<AudioEncodedProgress.State?, Long?> =
         lastAudioState to (if (lastAudioStateAtMs >= 0L) lastAudioStateAtMs else null)
+    fun diagnosticAudioLifecycle(): Triple<Boolean, AudioEncodedProgress.State?, Long?> =
+        Triple(audioEncoderActive && running.get() && !released.get(), lastAudioState, lastAudioStateAtMs)
 
     private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>, captureCadence: CaptureCadenceTracker) {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1391,6 +1395,20 @@ internal class DualOutputEngine(
     /** Captured frame dims used by this engine's placements, or null before start. */
     fun diagnosticSourceDimensions(): Pair<Int, Int>? =
         sourceWidth.takeIf { it > 0 && sourceHeight > 0 }?.let { it to sourceHeight }
+
+    /** Genuinely verified codec canvas for one destination (never a requested profile). */
+    fun diagnosticVerifiedCanvas(slot: Int): Pair<Int, Int>? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        return output.verifiedCanvas()
+    }
+
+    /** Active encoder generation for one destination, for freshness checks. */
+    fun diagnosticEncoderGeneration(slot: Int): Long? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        return output.activeEncoderGeneration()
+    }
 
     fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         val id = inputs.getOrNull(slot)?.id ?: return null
@@ -2892,6 +2910,7 @@ internal class DualOutputEngine(
      * decides how to surface it.
      */
     private fun startAudio(): Boolean = synchronized(audioLifecycleLock) {
+        audioEncoderActive = false
         val source = audioSource ?: return true
         audioFailureLeg = null
         try {
@@ -2919,6 +2938,7 @@ internal class DualOutputEngine(
                 return false
             }
             encoder.start(sessionEpochNs / 1_000L)
+            audioEncoderActive = encoder.isRunning
             val inputToken = pcmIngress.bind(source, encoder)
             source.start(microphoneCallback(source, inputToken))
             bindAudioEvidence(source)
@@ -2937,6 +2957,9 @@ internal class DualOutputEngine(
     }
 
     private fun stopAudio() = synchronized(audioLifecycleLock) {
+        audioEncoderActive = false
+        lastAudioState = null
+        lastAudioStateAtMs = -1L
         pcmIngress.invalidate()
         audioEvidenceFence.invalidate()
         val steps = CleanupSteps()
