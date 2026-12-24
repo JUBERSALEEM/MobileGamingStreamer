@@ -82,9 +82,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           lines = Path("qualification-compile.log").read_text(errors="replace").splitlines() if Path("qualification-compile.log").exists() else []
-          keys = ("e: file:", "w: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Could not GET", "Caused by:", "error:", "FAILURE:", "> Task :")
+          keys = ("error:", "e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Could not GET", "Caused by:", "FAILURE:", "> Task :")
           selected = [x for x in lines if any(k in x for k in keys)]
-          for line in (selected[-30:] or lines[-30:]):
+          for line in (selected[-35:] or lines[-35:]):
               print("::error::" + line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
           PY
 
@@ -214,13 +214,19 @@ jobs:
                   text = p.read_text(errors="replace").strip()
                   for line in text.splitlines()[:20]:
                       print("::notice title=Phase03B " + name + "::" + line.replace("%", "%25").replace("\r", "%0D"))
-          keys = ("e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:", "FAILED", "Error:", "Exception", "AssertionError")
+          priority = ("error:", "e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:")
+          secondary = ("FAILED", "Error:", "Exception", "AssertionError")
+          logs = sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log"))
+          all_lines = [(p.name, line) for p in logs for line in p.read_text(errors="replace").splitlines()]
           emitted = 0
-          for p in sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log")):
-              for line in p.read_text(errors="replace").splitlines():
-                  if any(k in line for k in keys) and emitted < 45:
-                      print("::error::" + f"[{p.name}] " + line.replace("%", "%25").replace("\r", "%0D"))
-                      emitted += 1
+          for name, line in all_lines:
+              if any(k in line for k in priority) and emitted < 40:
+                  print("::error::" + f"[{name}] " + line.replace("%", "%25").replace("\r", "%0D"))
+                  emitted += 1
+          for name, line in all_lines:
+              if not any(k in line for k in priority) and any(k in line for k in secondary) and emitted < 50:
+                  print("::error::" + f"[{name}] " + line.replace("%", "%25").replace("\r", "%0D"))
+                  emitted += 1
           PY
 
       - name: Upload qualification evidence
