@@ -52,26 +52,79 @@ object VideoPipelineProbe {
     private var epoch = 0L
     @Volatile var captureGeneration: Long = 0L
         private set
-    /** Diagnostics-only evidence of a real codec output, never a frame-loop poll. */
-    @Volatile var videoFormatMime: String? = null
-        private set
-    @Volatile var videoFormatWidth: Int = -1
-        private set
-    @Volatile var videoFormatHeight: Int = -1
-        private set
-    @Volatile var videoCodecName: String? = null
-        private set
-    /** Codec identity observed in an actual parameter-set callback, if any. */
-    @Volatile var observedParameterSetCodec: String? = null
-        private set
-    fun captureStarted(generation: Long) { captureGeneration = generation }
-    fun recordVideoFormat(mime: String?, width: Int = -1, height: Int = -1, codecName: String? = null) {
-        videoFormatMime = mime
-        videoFormatWidth = width
-        videoFormatHeight = height
-        videoCodecName = codecName
+    /**
+     * Session/encoder-generation-bound codec identity evidence from real codec
+     * callbacks. A generation change or [configure] clears it so a new session
+     * never inherits a previous session's MIME, codec name or parameter-set type.
+     * Diagnostics-only, never used to render, encode or configure transport.
+     */
+    data class CodecIdentityEvidence(
+        val generation: Long,
+        val formatMime: String? = null,
+        val formatWidth: Int = -1,
+        val formatHeight: Int = -1,
+        val formatCodecName: String? = null,
+        val parameterSetCodec: String? = null
+    ) {
+        fun forGeneration(expected: Long): CodecIdentityEvidence? =
+            takeIf { generation == expected && expected > 0L }
+        val verifiedCodec: String? get() = when (formatMime?.lowercase()) {
+            "video/avc" -> "avc"
+            "video/hevc" -> "hevc"
+            else -> parameterSetCodec
+        }
     }
-    fun recordObservedParameterSetCodec(codec: String) { observedParameterSetCodec = codec }
+
+    @Volatile private var codecIdentity = CodecIdentityEvidence(generation = 0L)
+    /** Returns identity only for the requested positive generation, else null. */
+    fun codecIdentityFor(generation: Long): CodecIdentityEvidence? =
+        codecIdentity.forGeneration(generation)
+    fun currentCodecGeneration(): Long = codecIdentity.generation
+
+    fun captureStarted(generation: Long) {
+        val previous = codecIdentity
+        if (previous.generation != generation) {
+            codecIdentity = CodecIdentityEvidence(generation = generation)
+        }
+    }
+
+    /** Begin a fresh codec-identity session/encoder generation, clearing all old evidence. */
+    fun beginCodecGeneration(generation: Long) {
+        require(generation > 0L)
+        synchronized(lock) {
+            if (generation != codecIdentity.generation) {
+                codecIdentity = CodecIdentityEvidence(generation = generation)
+            }
+        }
+    }
+
+    /** Clear all codec identity evidence at a session boundary. */
+    fun clearCodecIdentity() = synchronized(lock) {
+        codecIdentity = CodecIdentityEvidence(generation = 0L)
+    }
+
+    fun recordVideoFormat(generation: Long, mime: String?, width: Int = -1, height: Int = -1,
+                          codecName: String? = null) {
+        if (generation <= 0L) return
+        synchronized(lock) {
+            val current = codecIdentity
+            if (current.generation != generation) return@synchronized // retired encoder generation
+            codecIdentity = current.copy(
+                formatMime = mime?.takeIf { it.equals("video/avc", true) || it.equals("video/hevc", true) },
+                formatWidth = width, formatHeight = height, formatCodecName = codecName
+            )
+        }
+    }
+
+    fun recordObservedParameterSetCodec(generation: Long, codec: String) {
+        if (generation <= 0L) return
+        val normalized = codec.lowercase().takeIf { it == "avc" || it == "hevc" } ?: return
+        synchronized(lock) {
+            val current = codecIdentity
+            if (current.generation != generation) return@synchronized // retired encoder generation
+            codecIdentity = current.copy(parameterSetCodec = normalized)
+        }
+    }
     private val samples = arrayOfNulls<Samples>(Stage.entries.size * 4)
     private val resources = IntArray(Resource.entries.size)
 
@@ -79,6 +132,7 @@ object VideoPipelineProbe {
     fun configure(enable: Boolean) = synchronized(lock) {
         enabled = false
         samples.fill(null)
+        codecIdentity = CodecIdentityEvidence(generation = 0L)
         epoch = System.nanoTime()
         enabled = enable
     }

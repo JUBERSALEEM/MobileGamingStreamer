@@ -651,6 +651,10 @@ internal class OutputPipeline(
     /** Avoid returning the previous client's diagnostics if a transport swap
      * races the bounded rate-window scan. No socket I/O under transportLock. */
     fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(true)
+    /** Authoritative current owner transport generation; null when no transport is active. */
+    fun diagnosticTransportGeneration(): Long? = synchronized(transportLock) {
+        generation.takeIf { !closed && !suspended && it > 0L }
+    }
     internal fun deliveryReadinessSnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(false)
     private fun currentDeliverySnapshot(includeRates: Boolean): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         return TransportSnapshotFence.capture(
@@ -878,6 +882,7 @@ internal class OutputPipeline(
             activeEncoderName = candidate.spec.encoderName.ifBlank { candidate.encoderName }
             encoderGeneration += 1L
             nextGen = encoderGeneration
+            com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
             sentSpsPps = false
             synchronized(groupLock) {
                 actualFormat = null
@@ -1042,7 +1047,7 @@ internal class OutputPipeline(
                         try {
                             format?.getString(MediaFormat.KEY_MIME)?.let { mime ->
                                 com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                    .recordVideoFormat(mime, actualWidth, actualHeight, null)
+                                    .recordVideoFormat(encoderGeneration, mime, actualWidth, actualHeight, null)
                             }
                         } catch (_: Exception) { }
                         val width = activeWidth
@@ -1094,13 +1099,13 @@ internal class OutputPipeline(
                                             if (sps.isNotEmpty()) {
                                                 if ((sps[0].toInt() and 0x7E) == 0x40) {
                                                     com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                                        .recordObservedParameterSetCodec("hevc")
+                                                        .recordObservedParameterSetCodec(activeGeneration, "hevc")
                                                 } else if (sps.size >= 4 && sps[0] == 0x00.toByte() &&
                                                     sps[1] == 0x00.toByte() &&
                                                     (sps[2] == 0x00.toByte() || sps[2] == 0x01.toByte()) &&
                                                     (sps[3].toInt() and 0x1F) == 7) {
                                                     com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                                        .recordObservedParameterSetCodec("avc")
+                                                        .recordObservedParameterSetCodec(activeGeneration, "avc")
                                                 }
                                             }
                                         }

@@ -172,3 +172,40 @@ All free-text fields pass through `sanitizeDiagnosticText` both at `publish()` a
 ### Evidence status
 
 Local encoder/capture/socket evidence is now separated in the exported report from receiver playback evidence (`receiver FPS NOT AVAILABLE`). Receiver decode settings, actual user-visible blur/cut/stop/pause resolution, device/receiver playback, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING / BLOCKED**. No Phase 03B full validation or "video output fixed" claim is made from source-level checks.
+
+---
+
+## Phase 03B final diagnostics correction (four independent-review defects on `b7fc914`)
+
+Date: 2026-12-15 (UTC)
+Starting HEAD: `b7fc9145c5d6c05b8b7ec67aca9cb24daccd388a`
+Branch: `arena/5d8f3871-mobilegamingstreamer`
+Status: **SOURCE CORRECTIONS + DETERMINISTIC LOCAL VALIDATION COMPLETE / ANDROID COMPILE BLOCKED / DEVICE + RECEIVER PENDING**
+
+All Phase 03A/03B production video pipeline fixes from `dc663a1`, `e8bf998` and `b7fc914` remain intact. Four lifetime/freshness/honesty defects in the diagnostics layer are corrected below; no rendering, encoding or transport policy was changed.
+
+### Four corrections
+
+1. **Persistent write-failure counter lifetime** — `RtmpBroadcastService` now owns `DiagnosticEvidence.DestinationFailureLedger(3)` across the service session; `DiagnosticEvidence.WriteFailureCounter` tracks `sessionEpochMs` and `transportGeneration` separately, counts only strictly newer `WRITE_FAILED` milestones (never duplicate observations of the same timestamp), resets on a genuinely new session or transport generation, rejects stale callbacks, and keeps primary, secondary and extra destinations isolated. `reset()` runs when no active session matches.
+2. **Codec-evidence session freshness** — `VideoPipelineProbe.CodecIdentityEvidence(generation, formatMime, formatWidth, formatHeight, formatCodecName, parameterSetCodec)` replaces the global mutable MIME/parameter-set fields. `configure()`, `clearCodecIdentity()`, `beginCodecGeneration()`, `DisplayBase.stopStream()`, `StreamBase.prepareVideo()`/`release()`, `DualOutputEngine.startLocked()`/`releaseInternal()` and `OutputPipeline.switchToCandidateCodec()` all clear or advance the generation. Every `recordVideoFormat()` and `recordObservedParameterSetCodec()` call site now passes its encoder/capture generation; late callbacks from retired generations are ignored. `DisplayBase.diagnosticVideoFormat(generation)` returns null unless the generation matches. Requested/selected codec never becomes verified codec; missing current-session evidence prints `NOT AVAILABLE`.
+3. **Classic source-dimension honesty** — classic/shared `sourceWidth`/`sourceHeight`, `scaling`, `rotationDegrees`, `cropRect` and `destinationRect` are now `NOT AVAILABLE` because no independent producer-source measurement exists. Verified codec canvas remains in `canvasWidth`/`canvasHeight`/`encoderWidth`/`encoderHeight` with `sourceDimensionsBasis = CODEC_CANVAS_ONLY` and `geometryEvidenceBasis = CODEC_CANVAS_ONLY`. Dual-output producer-measured placements retain `PRODUCER_MEASURED` basis; no placement is ever generated from substituted codec canvas dimensions.
+4. **Real transport-generation comparison** — `OutputPipeline.diagnosticTransportGeneration()`, `DualOutputEngine.diagnosticTransportGeneration(slot)` and `MultiRtmpStream.diagnosticTransportGeneration(slot)` expose the authoritative expected generation per destination. `DiagnosticEvidence.generationMatch(snapshot, expected)` returns `MATCH`, `MISMATCH` or `UNKNOWN` (never defaults to true) and is separate from `sessionMatches`. Stale delivery snapshots, failure milestones, video/audio progress, `stalledMs`, `writeFailureCount`, `deliveredBitrateBps` and audio `packetProgress` are rejected; primary, secondary and extra destinations have independent generation state.
+
+### Exported evidence layers
+
+The plain-text report now explicitly separates: requested configuration, selected configuration, verified codec/canvas evidence (`CODEC_CANVAS_ONLY` or `PRODUCER_MEASURED` basis), producer-measured geometry (`NOT AVAILABLE` on classic/shared), local encoder/capture evidence, transport delivery evidence (with `transport generation MATCH/MISMATCH/UNKNOWN`), and receiver playback evidence (`receiver FPS NOT AVAILABLE`). Unknown values remain `NOT AVAILABLE`; local measurements are never presented as receiver proof.
+
+### Local validation (exact counts)
+
+| Check | Result |
+|---|---|
+| `scripts/test_phase03b_framing_matrix.py`, `scripts/test_phase03b_video_clarity.py` | **9/9 OK**, **11/11 OK** |
+| Full `python3 -m unittest discover -s scripts -p 'test_*.py'` | **442 discovered / 433 passed / 0 failed / 9 BLOCKED** (`Missing local JVM/Kotlin compiler` or missing Kotlin 2.2.20/JDK) |
+| `verify_rtmp_transport.py`, `verify_rootencoder_lineage.py`, `verify_scene_engine_upstream.py` | **PASS** — 68 exact + 8 adaptations; 147 exact + 2 and 75 exact + 3; 48 exact + 17 adaptations |
+| `verify_play_signing.py --source`, `verify_streaming_wiring.py`, `check_duplicate_imports.py` | **PASS** — 2/2, 9/9 entrypoints, 988 files / 0 duplicate imports |
+| `py_compile`, `git diff --check` | **PASS** |
+| New/extended Kotlin JUnit tests (`DiagnosticEvidenceTest` 9, `PipelineRecordingCorrectionTest` 5, `PipelineRecordingTextReportTest`, `DiagnosticsReportTest`) | **BLOCKED** — no local `java`/`javac`/`kotlinc`, Android SDK or Gradle; CI freeze |
+
+### Remaining limitations
+
+Android build qualification and physical-device/receiver acceptance remain separate and **BLOCKED / DEVICE PENDING**. No Phase 03B full validation, user-visible blur/cut/stop/pause resolution, or "video output fixed" claim is made from source-level checks.

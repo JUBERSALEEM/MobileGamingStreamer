@@ -35,7 +35,7 @@ class PipelineRecordingTextReportTest {
         val report = PipelineRecording.textReport()
         assertTrue(report.contains("Build and device:"))
         assertTrue(report.contains("Video framing (top-left pixels):"))
-        assertTrue(report.contains("source 1920x1080 → canvas 1080x1920"))
+        assertTrue(report.contains("producer source 1920x1080 (basis NOT AVAILABLE) → verified codec canvas 1080x1920 (basis NOT AVAILABLE)"))
         assertTrue(report.contains("frame-size mismatch false"))
         assertTrue(report.contains("Transport (per destination, socket-level only):"))
         assertTrue(report.contains("receiver FPS NOT AVAILABLE"))

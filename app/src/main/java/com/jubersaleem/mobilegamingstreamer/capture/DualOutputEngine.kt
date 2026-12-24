@@ -1415,6 +1415,12 @@ internal class DualOutputEngine(
         return synchronized(stateLock) { outputs[id] }?.deliverySnapshot()
     }
 
+    /** Authoritative transport generation owned by this destination's OutputPipeline. */
+    fun diagnosticTransportGeneration(slot: Int): Long? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        return synchronized(stateLock) { outputs[id] }?.diagnosticTransportGeneration()
+    }
+
     /** Local same-PTS capture→codec→socket correlation, not receiver playback. */
     fun videoLineage(slot: Int, nowMs: Long): VideoFrameLineage.Match? {
         val id = inputs.getOrNull(slot)?.id ?: return null
@@ -1475,6 +1481,8 @@ internal class DualOutputEngine(
     }
 
     private fun startLocked(sourceWidth: Int, sourceHeight: Int): Boolean {
+        // New dual engine session: clear any previous-session codec identity evidence.
+        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
         // An empty input list is the capture-only instrumentation fixture;
         // it creates no codec and must not depend on encoder availability.
         if (inputs.isNotEmpty()) {
@@ -3298,6 +3306,7 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
         releaseRecoveryState()
         mediaGraphTransactions.retire(android.os.SystemClock.elapsedRealtime())
         audioSocketLineage.retire()

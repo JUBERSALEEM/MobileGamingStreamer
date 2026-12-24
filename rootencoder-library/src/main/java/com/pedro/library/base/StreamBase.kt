@@ -177,6 +177,7 @@ abstract class StreamBase(
     }
     val videoResult = videoSource.init(max(width, recordWidth), max(height, recordHeight), fps, rotation)
     if (videoResult) {
+      beginDiagnosticCodecGeneration()
       if (differentRecordResolution) {
         //using different record resolution
         if (rotation == 90 || rotation == 270) glInterface.setEncoderRecordSize(recordHeight, recordWidth)
@@ -602,6 +603,8 @@ abstract class StreamBase(
    * You must call it after finish all the work.
    */
   fun release() {
+    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
+    diagnosticCodecGeneration = 0L
     if (isStreaming) stopStream()
     if (isRecording) stopRecord()
     if (isOnPreview) stopPreview()
@@ -644,6 +647,13 @@ abstract class StreamBase(
 
   /** Diagnostics-only: real AAC encoder lifecycle, not MediaProjection consent. */
   fun isAudioEncoderRunning(): Boolean = audioEncoder.isRunning
+
+  /** Begin a fresh codec-identity generation for diagnostics on every prepareVideo. */
+  protected fun beginDiagnosticCodecGeneration() {
+    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.beginCodecGeneration(diagnosticCodecGeneration + 1L)
+    diagnosticCodecGeneration = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.currentCodecGeneration()
+  }
+  private var diagnosticCodecGeneration: Long = 0L
 
   private fun prepareEncoders(): Boolean {
     if (differentRecordResolution) {

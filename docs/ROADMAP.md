@@ -342,6 +342,15 @@ Starting HEAD `e8bf9988578159240588e4a7954da06f9262370a`; all prior Phase 03A/03
 - [x] Local validation: framing matrix 9/9, Phase 03B clarity 11/11, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream lineage/manifests, signing/privacy/wiring/duplicate-import and `git diff --check` PASS.
 - [ ] Kotlin/JVM compilation and new/extended JUnit tests **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Receiver/device validation, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no Phase 03B full validation or "video output fixed" claim.
 
+### Phase 03B final diagnostics correction
+
+Starting HEAD `b7fc9145c5d6c05b8b7ec67aca9cb24daccd388a`; all prior Phase 03A/03B video pipeline fixes preserved. No CI dispatch, APK/AAB build, version bump or Play submission.
+
+- [x] Fix four independent-review defects: persistent session/transport-generation-scoped per-destination write-failure counters; generation-bound `VideoPipelineProbe` codec identity cleared on session/encoder changes with all call sites updated; classic/shared producer source and placement reported `NOT AVAILABLE` (`CODEC_CANVAS_ONLY` basis) while retaining verified codec canvas and dual `PRODUCER_MEASURED` geometry; authoritative per-destination expected transport generation compared as `MATCH`/`MISMATCH`/`UNKNOWN` separately from session identity.
+- [x] Distinguish requested/selected configuration, verified codec/canvas, producer-measured geometry, local encoder/capture, transport delivery and receiver (`NOT AVAILABLE`) evidence in the exported report.
+- [x] Local validation: framing matrix 9/9, clarity 11/11, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream lineage/manifests, privacy/signing/wiring/duplicate-import checks and `git diff --check` PASS.
+- [ ] Kotlin/JVM compilation and new/extended JUnit tests **BLOCKED** (no local JVM/Kotlin compiler; CI freeze). Physical-device, receiver, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no "video output fixed" claim.
+
 ### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
 Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
 (`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,

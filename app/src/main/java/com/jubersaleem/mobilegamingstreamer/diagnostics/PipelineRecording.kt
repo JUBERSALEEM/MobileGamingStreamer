@@ -52,7 +52,16 @@ internal object PipelineRecording {
         val encodedBitrateSessionMatches: Boolean = false,
         val encodedBitrateGeneration: Long? = null,
         val expectedEncoderGeneration: Long? = null,
-        val transportGenerationMatches: Boolean = true)
+        val transportGenerationMatches: Boolean = true,
+        val generationMatch: String? = null,
+        val sourceDimensionsBasis: String? = null,
+        val geometryEvidenceBasis: String? = null,
+        val requestedConfiguration: String? = null,
+        val selectedConfiguration: String? = null,
+        val verifiedCodecCanvas: String? = null,
+        val producerMeasuredGeometry: String? = null,
+        val transportDeliveryEvidence: String? = null,
+        val receiverPlaybackEvidence: String? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after one hour.",
         val exportAvailable: Boolean = false)
@@ -105,7 +114,12 @@ internal object PipelineRecording {
                 stalledMs = d.stalledMs?.takeIf { it >= 0L },
                 writeFailureCount = d.writeFailureCount?.takeIf { it in 0..4096 },
                 canvasWidth = d.canvasWidth?.takeIf { it in 1..8192 },
-                canvasHeight = d.canvasHeight?.takeIf { it in 1..8192 }
+                canvasHeight = d.canvasHeight?.takeIf { it in 1..8192 },
+                generationMatch = d.generationMatch?.takeIf { it in setOf("MATCH", "MISMATCH", "UNKNOWN") },
+                sourceDimensionsBasis = d.sourceDimensionsBasis?.takeIf { it in setOf(
+                    "PRODUCER_MEASURED", "CODEC_CANVAS_ONLY", "NOT_AVAILABLE") },
+                geometryEvidenceBasis = d.geometryEvidenceBasis?.takeIf { it in setOf(
+                    "PRODUCER_MEASURED", "CODEC_CANVAS_ONLY", "NOT_AVAILABLE") }
             )
         }
         val previous = status
@@ -155,6 +169,8 @@ internal object PipelineRecording {
                 "Video stall duration uses the destination's own last confirmed video socket write (DeliveryStats.lastVideoMs); audio socket progress never resets it. No video progress yet is NOT AVAILABLE, not a zero stall.",
                 "Write failure count is the bounded per-destination, per-transport-generation count of WRITE_FAILED events observed in the current session; reconnects and other destinations cannot contribute.",
                 "Audio encoder lifecycle is reported separately from MediaProjection activity and from packet progress; projection consent alone never proves an active audio encoder.",
+                "Producer source dimensions (sourceDimensionsBasis=PRODUCER_MEASURED) are distinct from verified codec canvas (CODEC_CANVAS_ONLY); classic/shared source and placement are NOT AVAILABLE without producer measurement.",
+                "Transport generation is compared against the authoritative owner generation (MATCH/MISMATCH/UNKNOWN); stale generations never contribute to stall, failure count, bitrate or audio status.",
                 "Encoded bitrate uses only the latest fresh compressed codec-output window with matching session/encoder generation; configuration commands are never labelled measured.",
                 "Missing numeric metrics are null (NOT MEASURED); event history capacity is 128."
             )))
@@ -260,7 +276,9 @@ internal object PipelineRecording {
                 .putNullable("destinationRect", value.destinationRect)
                 .putNullable("encoderWidth", value.codecWidth)
                 .putNullable("encoderHeight", value.codecHeight)
-                .putNullable("frameSizeMismatch", value.frameSizeMismatch))
+                .putNullable("frameSizeMismatch", value.frameSizeMismatch)
+                .putNullable("sourceDimensionsBasis", value.sourceDimensionsBasis)
+                .putNullable("geometryEvidenceBasis", value.geometryEvidenceBasis))
             .put("recovery", JSONObject()
                 .putNullable("phase", value.recoveryPhase?.takeIf { it in setOf(
                     "IDLE", "STARTING", "LIVE", "RECONNECTING", "STOPPING", "STOPPED") })
@@ -268,7 +286,9 @@ internal object PipelineRecording {
                 .putNullable("retryBudgetRemaining", value.retryBudgetRemaining)
                 .putNullable("stalledMs", value.stalledMs)
                 .putNullable("writeFailureCount", value.writeFailureCount)
-                .putNullable("lastDeliveryEvent", value.delivery?.event?.name))
+                .putNullable("generationMatch", value.generationMatch)
+                .putNullable("lastDeliveryEvent", value.delivery?.event?.name
+                    ?.takeIf { value.generationMatch == "MATCH" }))
             .put("audio", JSONObject()
                 .putNullable("encoderActive", value.audioEncoderActive)
                 .putNullable("encodedState", value.audioEncodedState)
@@ -528,19 +548,20 @@ internal object PipelineRecording {
             DiagnosticsReport.TransportEvidence(
                 slot = d.slot,
                 state = d.state,
-                videoBytesWritten = delivery?.videoBytes?.takeIf { d.transportGenerationMatches },
+                videoBytesWritten = delivery?.videoBytes?.takeIf { d.generationMatch == "MATCH" },
                 confirmedVideoProgress = delivery?.videoPackets?.let { it > 0L }
-                    ?.takeIf { d.transportGenerationMatches },
+                    ?.takeIf { d.generationMatch == "MATCH" },
                 writeFailureCount = d.writeFailureCount,
                 queueDepth = null,
                 writeIntervalMeanMs = delivery?.video5?.intervalMeanMs
-                    ?.takeIf { d.transportGenerationMatches },
+                    ?.takeIf { d.generationMatch == "MATCH" },
                 reconnectAttempts = d.retryAttemptsUsed ?: d.reconnects,
                 recoveryResult = d.recoveryPhase?.takeIf { it == "RECONNECTING" }
-                    ?.let { "IN_PROGRESS" } ?: delivery?.failure?.name,
+                    ?.let { "IN_PROGRESS" } ?: delivery?.failure?.name.takeIf { d.generationMatch == "MATCH" },
                 stalledMs = d.stalledMs,
                 deliveredBitrateBps = delivery?.video5?.bitrateBps
-                    ?.takeIf { it.isFinite() && d.transportGenerationMatches }?.toLong()
+                    ?.takeIf { it.isFinite() && d.generationMatch == "MATCH" }?.toLong(),
+                generationMatch = d.generationMatch
             )
         }
         val evidence = DiagnosticsReport.Evidence(
@@ -574,9 +595,11 @@ internal object PipelineRecording {
                     destinationRect = d.destinationRect,
                     encoderWidth = d.codecWidth,
                     encoderHeight = d.codecHeight,
-                    frameSizeMismatch = d.frameSizeMismatch,
-                    isolatedDestination = true
-                )
+                frameSizeMismatch = d.frameSizeMismatch,
+                isolatedDestination = true,
+                sourceDimensionsBasis = d.sourceDimensionsBasis,
+                geometryEvidenceBasis = d.geometryEvidenceBasis
+            )
             },
             rendering = DiagnosticsReport.RenderingEvidence(
                 // Stage rates are local producer/encoder events, never receiver FPS.
@@ -610,7 +633,7 @@ internal object PipelineRecording {
                 source = if (status.route == "independent") "shared audio encode" else "shared audio encode",
                 route = null,
                 encodingStatus = audioStatus,
-                packetProgress = first?.delivery?.audioPackets?.takeIf { first.transportGenerationMatches },
+                packetProgress = first?.delivery?.audioPackets?.takeIf { first.generationMatch == "MATCH" },
                 avSyncEvidence = null
             ),
             health = DiagnosticsReport.HealthEvidence(
@@ -651,11 +674,17 @@ internal object PipelineRecording {
                     "capturePublishedFrames=${c.optLong("publishedFramesTotal", 0L)} (local capture timestamps; not receiver FPS)"
             } ?: "",
             encoderLine = first?.let { d ->
+                val requested = d.originalRequest?.let { r -> "requested ${r.width}x${r.height} @ ${r.fps} fps" }
+                    ?: "requested NOT AVAILABLE"
                 val selected = "${d.selectedWidth ?: "?"}x${d.selectedHeight ?: "?"} @ ${d.selectedFps ?: "?"} fps (selected)"
                 val verified = if (d.canvasWidth != null && d.canvasHeight != null)
-                    " • verified canvas ${d.canvasWidth}x${d.canvasHeight}"
-                else ""
-                selected + verified
+                    " • verified codec canvas ${d.canvasWidth}x${d.canvasHeight}"
+                else " • verified codec canvas NOT AVAILABLE"
+                val producer = if (d.sourceDimensionsBasis == "PRODUCER_MEASURED" &&
+                    d.sourceWidth != null && d.sourceHeight != null)
+                    " • producer source ${d.sourceWidth}x${d.sourceHeight}"
+                else " • producer source NOT AVAILABLE"
+                listOf(requested, selected, verified, producer).joinToString(" • ")
             } ?: "",
             evidence = evidence
         )

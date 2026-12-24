@@ -41,3 +41,14 @@ Corrects six independent-review diagnostics defects in the evidence added above,
 - **Encoded bitrate**: latest fresh, session- and generation-matched compressed codec-output window replaces `firstOrNull()` ASI command selection; setter commands are never labelled measured bitrate.
 
 All six required evidence items in the table above remain **MISSING / DEVICE PENDING** until owner device and receiver reproduction. Local socket/encoder/capture evidence is not receiver playback proof; network congestion is NOT claimed as the v0.5.82 cause.
+
+## Phase 03B final diagnostics correction (2026-12-15)
+
+Four lifetime/freshness/honesty defects in the diagnostics evidence added above are corrected on `b7fc914`:
+
+- **Write-failure counter lifetime**: persistent `DestinationFailureLedger(3)` owned by `RtmpBroadcastService`, scoped to session epoch and transport generation, deduplicated by event timestamp, reset at session/generation boundaries, isolated per destination. Multiple publish cycles no longer discard accumulated counts.
+- **Codec-evidence freshness**: `VideoPipelineProbe.CodecIdentityEvidence` binds MIME/parameter-set evidence to a capture/encoder generation; `configure()` and every session/encoder boundary clear old evidence, and all `recordVideoFormat`/`recordObservedParameterSetCodec` call sites pass their generation. Late callbacks cannot leak a previous session's codec identity.
+- **Classic source honesty**: classic/shared producer source and placement are `NOT AVAILABLE` (`CODEC_CANVAS_ONLY` basis) rather than substituting the verified codec canvas; dual-output `PRODUCER_MEASURED` geometry remains intact.
+- **Transport-generation equality**: authoritative expected generation comes from `OutputPipeline`/`DualOutputEngine`/`MultiRtmpStream` and is compared as `MATCH`/`MISMATCH`/`UNKNOWN` separately from session identity; stale delivery, failure, stall, bitrate and audio progress are rejected.
+
+All six required evidence items in the table above remain **MISSING / DEVICE PENDING** until owner device and receiver reproduction. Local socket/encoder/capture evidence is not receiver playback proof; network congestion is NOT claimed as the v0.5.82 cause.

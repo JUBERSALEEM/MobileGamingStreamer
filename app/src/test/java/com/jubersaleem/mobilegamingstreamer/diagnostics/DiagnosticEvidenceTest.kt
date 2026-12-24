@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.diagnostics
 
 import com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
 import com.pedro.rtmp.rtmp.DeliveryStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Phase 03B diagnostics-correction follow-up: deterministic, pure evidence reducers. */
+/** Phase 03B final diagnostics correction: deterministic, pure evidence reducers. */
 class DiagnosticEvidenceTest {
     private fun stats(
         eventMs: Long = 1_000L,
@@ -26,46 +27,83 @@ class DiagnosticEvidenceTest {
     )
 
     @Test fun stallUsesLatestConfirmedVideoProgressNotAudioProgress() {
-        // Audio keeps writing at t=25_000, video stopped at t=10_000.
         val delivery = stats(eventMs = 1_000L, lastVideoMs = 10_000L, lastAudioMs = 25_000L)
-        assertEquals(15_000L, DiagnosticEvidence.videoStallMs(delivery, 25_000L))
-
-        // Video resumes: stall resets to the new confirmed socket write.
+        assertEquals(15_000L, DiagnosticEvidence.videoStallMs(delivery, 25_000L, 1L))
         val resumed = delivery.copy(lastVideoMs = 24_000L, videoPackets = 40L)
-        assertEquals(1_000L, DiagnosticEvidence.videoStallMs(resumed, 25_000L))
+        assertEquals(1_000L, DiagnosticEvidence.videoStallMs(resumed, 25_000L, 1L))
+        // A stale generation cannot contribute to stall even with fresh timestamps.
+        assertNull(DiagnosticEvidence.videoStallMs(resumed, 25_000L, 2L))
     }
 
     @Test fun stallDistinguishesNoVideoProgressFromConfirmedStallAndIgnoresStaleGeneration() {
-        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = null), 30_000L))
-        assertNull(DiagnosticEvidence.videoStallMs(null, 30_000L))
+        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = null), 30_000L, 1L))
+        assertNull(DiagnosticEvidence.videoStallMs(null, 30_000L, 1L))
         assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 10_000L), 30_000L, 2L))
         assertEquals(20_000L, DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 10_000L), 30_000L, 1L))
-        // Future timestamps and session mismatch are never a confirmed stall.
-        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 99_000L), 30_000L))
-        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 10_000L), 30_000L, sessionMatches = false))
+        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 99_000L), 30_000L, 1L))
+        assertNull(DiagnosticEvidence.videoStallMs(stats(lastVideoMs = 10_000L), 30_000L, 1L,
+            sessionMatches = false))
     }
 
-    @Test fun writeFailureCountsMultipleFailuresRecoverySessionResetAndIndependentDestinations() {
-        val primary = DiagnosticEvidence.WriteFailureCounter()
-        val secondary = DiagnosticEvidence.WriteFailureCounter()
-        assertEquals(0, primary.observe(DeliveryStats.Event.PUBLISH_ACCEPTED, 1_000L, 1L, true))
-        assertEquals(1, primary.observe(DeliveryStats.Event.WRITE_FAILED, 2_000L, 1L, true))
-        // Same timestamp duplicate or a later non-failure does not add or erase.
-        assertEquals(1, primary.observe(DeliveryStats.Event.WRITE_FAILED, 2_000L, 1L, true))
-        assertEquals(1, primary.observe(DeliveryStats.Event.PUBLISH_ACCEPTED, 3_000L, 1L, true))
-        assertEquals(2, primary.observe(DeliveryStats.Event.WRITE_FAILED, 4_000L, 1L, true))
-        assertEquals(2, primary.current(1L, true))
-        assertNull(primary.current(2L, true))
-        assertNull(primary.current(1L, false))
-        // Independent destination and a new session boundary.
-        assertEquals(0, secondary.observe(DeliveryStats.Event.WRITE_FAILED, 5_000L, 7L, true))
-        assertEquals(1, secondary.observe(DeliveryStats.Event.WRITE_FAILED, 6_000L, 7L, true))
-        primary.reset()
-        assertEquals(0, primary.observe(DeliveryStats.Event.WRITE_FAILED, 7_000L, 9L, true))
-        assertEquals(1, secondary.current(7L, true))
+    @Test fun persistentFailureCounterSurvivesPublishCyclesDuplicatesTwoFailuresAndSessionReset() {
+        val ledger = DiagnosticEvidence.DestinationFailureLedger(3)
+        val primary = ledger.counter(0)
+        val first = stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 2_000L, generation = 1L)
+        assertEquals(1, primary.observe(first, 1L, 100L, true))
+        // Duplicate observation across multiple publish cycles accumulates once.
+        repeat(5) { assertEquals(1, primary.observe(first, 1L, 100L, true)) }
+        assertEquals(1, primary.current(1L, 100L, true))
+        // A second distinct failure milestone in the same generation counts twice.
+        val second = first.copy(failureMs = 4_000L)
+        assertEquals(2, primary.observe(second, 1L, 100L, true))
+        assertEquals(2, primary.current(1L, 100L, true))
+        // Transport-generation change resets to zero.
+        val newGen = stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 6_000L, generation = 2L)
+        assertEquals(1, primary.observe(newGen, 2L, 100L, true))
+        assertNull(primary.current(1L, 100L, true))
+        // New session resets even if generation numbers happen to match.
+        assertEquals(0, primary.observe(
+            stats(eventMs = 8_000L, generation = 2L), 2L, 200L, true))
     }
 
-    @Test fun codecIdentityIsNeverInferredFromMissingOrDefaultEvidence() {
+    @Test fun failureCounterRejectsStaleGenerationsAndIsolatesSiblings() {
+        val ledger = DiagnosticEvidence.DestinationFailureLedger(3)
+        val primary = ledger.counter(0)
+        val secondary = ledger.counter(1)
+        val extra = ledger.counter(2)
+        val gen2Failure = stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 3_000L, generation = 2L)
+        // Old-generation callback after reconnect is rejected, expected generation is 3.
+        assertNull(primary.observe(gen2Failure, 3L, 100L, true))
+        val gen3Failure = gen2Failure.copy(generation = 3L, failureMs = 4_000L)
+        assertEquals(1, primary.observe(gen3Failure, 3L, 100L, true))
+        // Secondary and extra destinations have independent counts and generations.
+        assertEquals(0, secondary.observe(stats(eventMs = 4_000L, generation = 9L), 9L, 100L, true))
+        assertEquals(2, secondary.observe(
+            stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 5_000L, generation = 9L),
+            9L, 100L, true))
+        assertEquals(0, extra.observe(stats(eventMs = 5_000L, generation = 4L), 4L, 100L, true))
+        assertEquals(1, primary.current(3L, 100L, true))
+        assertEquals(2, secondary.current(9L, 100L, true))
+        assertEquals(0, extra.current(4L, 100L, true))
+        // Session mismatch rejects stale previous-session callbacks.
+        assertNull(primary.observe(gen3Failure, 3L, 100L, false))
+        assertEquals(1, primary.current(3L, 100L, true))
+        ledger.reset()
+        assertNull(primary.current(3L, 100L, true))
+    }
+
+    @Test fun transportGenerationMatchIsIndependentOfSessionAndNeverDefaultsToTrue() {
+        assertEquals(DiagnosticEvidence.GenerationMatch.MATCH,
+            DiagnosticEvidence.generationMatch(stats(generation = 5L), 5L))
+        assertEquals(DiagnosticEvidence.GenerationMatch.MISMATCH,
+            DiagnosticEvidence.generationMatch(stats(generation = 4L), 5L))
+        assertEquals(DiagnosticEvidence.GenerationMatch.UNKNOWN,
+            DiagnosticEvidence.generationMatch(stats(generation = 5L), null))
+        assertEquals(DiagnosticEvidence.GenerationMatch.UNKNOWN,
+            DiagnosticEvidence.generationMatch(null, 5L))
+    }
+
+    @Test fun codecIdentityIsNeverInferredFromRequestedProfileAlone() {
         assertEquals("avc (H.264)", DiagnosticEvidence.describeCodec(
             DiagnosticEvidence.VideoCodecIdentity.AVC, DiagnosticEvidence.VideoCodecIdentity.AVC))
         assertEquals("selected avc (H.264), verified hevc (H.265)", DiagnosticEvidence.describeCodec(
@@ -73,11 +111,46 @@ class DiagnosticEvidenceTest {
         assertEquals("selected hevc (H.265) (encoder unverified)", DiagnosticEvidence.describeCodec(
             DiagnosticEvidence.VideoCodecIdentity.HEVC, null))
         assertEquals(DiagnosticsReport.NOT_AVAILABLE, DiagnosticEvidence.describeCodec(null, null))
+        val requestedOnly = DiagnosticEvidence.codecEvidence("hevc")
+        assertNull(requestedOnly.verified)
         val hevc = DiagnosticEvidence.codecEvidence("hevc", verifiedMime = "video/hevc",
-            verifiedCodecName = "c2.qti.hevc.encoder", observedParameterSet = "hevc")
+            observedParameterSet = "hevc")
         assertEquals(DiagnosticEvidence.VideoCodecIdentity.HEVC, hevc.verified)
-        val avc = DiagnosticEvidence.codecEvidence(null, observedParameterSet = "avc")
+        val avc = DiagnosticEvidence.codecEvidence("avc", verifiedMime = "video/avc",
+            observedParameterSet = "avc")
         assertEquals(DiagnosticEvidence.VideoCodecIdentity.AVC, avc.verified)
+    }
+
+    @Test fun probeCodecEvidenceIsSessionAndGenerationBound() {
+        Probe.configure(false) // clears identity
+        assertNull(Probe.codecIdentityFor(1L))
+        Probe.beginCodecGeneration(1L)
+        Probe.recordVideoFormat(1L, "video/avc", 1920, 1080)
+        Probe.recordObservedParameterSetCodec(1L, "avc")
+        assertEquals("avc", Probe.codecIdentityFor(1L)?.verifiedCodec)
+        assertEquals("video/avc", Probe.codecIdentityFor(1L)?.formatMime)
+        // Late callback from an old generation is rejected.
+        Probe.recordObservedParameterSetCodec(0L, "hevc")
+        assertEquals("avc", Probe.codecIdentityFor(1L)?.verifiedCodec)
+        // New encoder generation clears old evidence.
+        Probe.beginCodecGeneration(2L)
+        assertNull(Probe.codecIdentityFor(1L))
+        assertNull(Probe.codecIdentityFor(2L)?.verifiedCodec)
+        Probe.recordObservedParameterSetCodec(2L, "hevc")
+        assertEquals("hevc", Probe.codecIdentityFor(2L)?.verifiedCodec)
+        // Old-generation callback cannot overwrite current evidence.
+        Probe.recordObservedParameterSetCodec(1L, "avc")
+        Probe.recordVideoFormat(1L, "video/avc")
+        assertEquals("hevc", Probe.codecIdentityFor(2L)?.verifiedCodec)
+        assertNull(Probe.codecIdentityFor(2L)?.formatMime)
+        // New session clears previous MIME and parameter-set evidence.
+        Probe.configure(false)
+        assertNull(Probe.codecIdentityFor(2L))
+        Probe.beginCodecGeneration(3L)
+        Probe.recordVideoFormat(3L, "video/hevc")
+        assertEquals("hevc", Probe.codecIdentityFor(3L)?.verifiedCodec)
+        Probe.clearCodecIdentity()
+        assertNull(Probe.codecIdentityFor(3L))
     }
 
     @Test fun audioStatusSeparatesLifecycleFromProjectionAndPacketProgress() {
@@ -105,11 +178,8 @@ class DiagnosticEvidenceTest {
     @Test fun encodedBitrateSelectsLatestValidMeasurementAndRejectsCommandsOrStaleSessions() {
         val samples = listOf(
             DiagnosticEvidence.EncodedBitrateSample(1_000L, 6_000L, 5_000_000.0, 1_000L, 2L, 2L),
-            // Out-of-order older window must not win.
             DiagnosticEvidence.EncodedBitrateSample(2_000L, 7_000L, 4_000_000.0, 2_000L, 2L, 2L),
-            // Newest valid window.
             DiagnosticEvidence.EncodedBitrateSample(8_000L, 14_000L, 5_800_000.0, 8_000L, 2L, 2L),
-            // Invalid values / stale session / stale encoder generation / future window.
             DiagnosticEvidence.EncodedBitrateSample(9_000L, 15_000L, -1.0, 9_000L, 2L, 2L),
             DiagnosticEvidence.EncodedBitrateSample(9_000L, 15_000L, 0.0, 9_000L, 2L, 2L),
             DiagnosticEvidence.EncodedBitrateSample(9_000L, 15_000L, Double.NaN, 9_000L, 2L, 2L),
@@ -119,7 +189,6 @@ class DiagnosticEvidenceTest {
             DiagnosticEvidence.EncodedBitrateSample(20_000L, 25_000L, 9_000_000.0, 20_000L, 2L, 2L)
         )
         assertEquals(5_800_000L, DiagnosticEvidence.latestEncodedBitrateBps(samples, 20_000L, true))
-        // Freshness: after 15 s without a new window, evidence is NOT AVAILABLE.
         assertNull(DiagnosticEvidence.latestEncodedBitrateBps(samples, 40_000L, true))
         assertNull(DiagnosticEvidence.latestEncodedBitrateBps(samples, 20_000L, false))
         assertTrue(samples.isNotEmpty())

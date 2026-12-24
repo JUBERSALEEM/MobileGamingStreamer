@@ -97,49 +97,98 @@ internal object DiagnosticEvidence {
         return (nowMs - lastVideo).coerceAtLeast(0L)
     }
 
+    /** Transport-generation equality is a three-state check, never a boolean default. */
+    enum class GenerationMatch { MATCH, MISMATCH, UNKNOWN }
+
     /**
-     * Bounded, session-scoped write-failure counter from the real socket-write
-     * failure events observed for this destination. Only strictly newer
-     * `WRITE_FAILED` events in the same transport generation increment it;
-     * recovery/reconnect or another destination's event cannot contaminate it.
+     * Compare an observed `DeliveryStats.Snapshot` generation against the
+     * independently captured authoritative expected transport generation.
+     * Missing expected generation is UNKNOWN, never a match.
+     */
+    fun generationMatch(delivery: DeliveryStats.Snapshot?, expectedGeneration: Long?): GenerationMatch =
+        generationMatchForDelivery(delivery, expectedGeneration)
+
+    private fun generationMatchForDelivery(delivery: DeliveryStats.Snapshot?, expectedGeneration: Long?): GenerationMatch =
+        when {
+            delivery == null || expectedGeneration == null || expectedGeneration <= 0L -> GenerationMatch.UNKNOWN
+            delivery.generation == expectedGeneration -> GenerationMatch.MATCH
+            else -> GenerationMatch.MISMATCH
+        }
+
+    /**
+     * Persistent, destination-owned write-failure counter with explicit session
+     * and transport-generation lifetime. Counts only genuine `WRITE_FAILED`
+     * milestones strictly newer than the last observed event timestamp; a
+     * new session or a newer transport generation resets the count, and stale
+     * previous-generation callbacks are rejected.
      */
     class WriteFailureCounter(private val capacity: Int = 64) {
         init { require(capacity in 1..256) }
-        private var generation: Long? = null
+        private var sessionEpochMs: Long? = null
+        private var transportGeneration: Long? = null
         private var lastEventMs = -1L
         private var count = 0
 
         @Synchronized fun reset() {
-            generation = null
+            sessionEpochMs = null
+            transportGeneration = null
             lastEventMs = -1L
             count = 0
         }
 
-        /** Returns the current count after applying a genuine failure event. */
+        /**
+         * Apply one destination's own `DeliveryStats.Snapshot` observation.
+         * `expectedGeneration` must come from the transport lifecycle owner;
+         * `sessionMatches` must be checked separately from generation equality.
+         */
         @Synchronized fun observe(
-            event: DeliveryStats.Event?,
-            eventMs: Long?,
-            transportGeneration: Long,
+            delivery: DeliveryStats.Snapshot?,
+            expectedGeneration: Long?,
+            sessionEpochMs: Long?,
             sessionMatches: Boolean
-        ): Int {
-            if (!sessionMatches || eventMs == null || eventMs < 0L) return count
-            if (generation != transportGeneration) {
-                generation = transportGeneration
+        ): Int? {
+            if (!sessionMatches || sessionEpochMs == null || sessionEpochMs <= 0L ||
+                delivery == null || expectedGeneration == null || expectedGeneration <= 0L ||
+                generationMatchForDelivery(delivery, expectedGeneration) != GenerationMatch.MATCH) return null
+            val eventMs = delivery.failureMs ?: delivery.eventMs
+            if (eventMs < 0L) return if (this.sessionEpochMs == sessionEpochMs &&
+                this.transportGeneration == expectedGeneration) count else null
+            if (this.sessionEpochMs != sessionEpochMs) {
+                this.sessionEpochMs = sessionEpochMs
+                this.transportGeneration = null
                 lastEventMs = -1L
                 count = 0
             }
-            if (event == DeliveryStats.Event.WRITE_FAILED && eventMs > lastEventMs && count < capacity) {
+            if (this.transportGeneration != expectedGeneration) {
+                this.transportGeneration = expectedGeneration
+                lastEventMs = -1L
+                count = 0
+            }
+            val failure = delivery.failure == DeliveryStats.Event.WRITE_FAILED
+            if (eventMs > lastEventMs) {
                 lastEventMs = eventMs
-                count++
-            } else if (event != null && eventMs > lastEventMs) {
-                // A later milestone closes the previous failure without erasing the count.
-                lastEventMs = eventMs
+                if (failure && count < capacity) count++
             }
             return count
         }
 
-        @Synchronized fun current(transportGeneration: Long?, sessionMatches: Boolean): Int? =
-            if (sessionMatches && transportGeneration != null && generation == transportGeneration) count else null
+        /** Current count only for the exact session and transport generation. */
+        @Synchronized fun current(expectedGeneration: Long?, sessionEpochMs: Long?, sessionMatches: Boolean): Int? =
+            if (sessionMatches && sessionEpochMs != null && sessionEpochMs > 0L &&
+                expectedGeneration != null && expectedGeneration > 0L &&
+                this.sessionEpochMs == sessionEpochMs && this.transportGeneration == expectedGeneration) count
+            else null
+    }
+
+    /** Bounded per-destination owner for persistent write-failure counters. */
+    class DestinationFailureLedger(private val slots: Int = 3) {
+        init { require(slots in 1..8) }
+        private val counters = List(slots) { WriteFailureCounter() }
+
+        @Synchronized fun counter(slot: Int): WriteFailureCounter =
+            counters[slot.coerceIn(0, slots - 1)]
+
+        @Synchronized fun reset() = counters.forEach { it.reset() }
     }
 
     /** Audio lifecycle evidence, strictly separate from MediaProjection activity. */

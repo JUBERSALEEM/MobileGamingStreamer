@@ -82,7 +82,11 @@ object DiagnosticsReport {
         val encoderHeight: Int? = null,
         val frameSizeMismatch: Boolean? = null,
         /** Isolated framing for this destination, not a multi-destination blend. */
-        val isolatedDestination: Boolean? = null
+        val isolatedDestination: Boolean? = null,
+        /** Basis for sourceWidth/sourceHeight: PRODUCER_MEASURED, CODEC_CANVAS_ONLY or NOT_AVAILABLE. */
+        val sourceDimensionsBasis: String? = null,
+        /** Basis for the geometry shown here (producer-measured vs codec-canvas-only). */
+        val geometryEvidenceBasis: String? = null
     )
 
     /** Local rendering evidence; stage event rates are not receiver FPS. */
@@ -120,7 +124,9 @@ object DiagnosticsReport {
         val reconnectAttempts: Int? = null,
         val recoveryResult: String? = null,
         val stalledMs: Long? = null,
-        val deliveredBitrateBps: Long? = null
+        val deliveredBitrateBps: Long? = null,
+        /** MATCH / MISMATCH / UNKNOWN from independently captured authoritative generation. */
+        val generationMatch: String? = null
     )
 
     /** Audio route/progress evidence; no microphone content. */
@@ -246,6 +252,7 @@ object DiagnosticsReport {
         input.evidence?.let { appendEvidence(lines, it) }
         lines.appendLine("Evidence boundaries: local render/encoder FPS are NOT receiver playback FPS (receiver FPS $NOT_AVAILABLE).")
         lines.appendLine("Bitrates: configured (requested) ≠ encoded (compressed codec output) ≠ delivered (socket bytes written); none is receiver throughput.")
+        lines.appendLine("Evidence layers: requested configuration ≠ selected configuration ≠ verified codec/canvas ≠ producer-measured geometry ≠ local encoder/capture evidence ≠ transport delivery ≠ receiver playback ($NOT_AVAILABLE).")
         lines.append(
             "Privacy: stream keys, OAuth tokens, passwords and chat " +
                 "message text are never included in this report."
@@ -262,8 +269,8 @@ object DiagnosticsReport {
         }
         evidence.framing?.let { f ->
             lines.appendLine("Video framing (top-left pixels):")
-            lines.appendLine("  source ${dim(f.sourceWidth, f.sourceHeight)} → canvas ${dim(f.canvasWidth, f.canvasHeight)} • scaling ${v(f.scaling)} • rotation ${v(f.rotationDegrees)}°")
-            lines.appendLine("  crop ${v(f.cropRect)} → destination ${v(f.destinationRect)} • encoder ${dim(f.encoderWidth, f.encoderHeight)} • frame-size mismatch ${v(f.frameSizeMismatch)} • isolated destination ${v(f.isolatedDestination)}")
+            lines.appendLine("  producer source ${dim(f.sourceWidth, f.sourceHeight)} (basis ${v(f.sourceDimensionsBasis)}) → verified codec canvas ${dim(f.canvasWidth, f.canvasHeight)} (basis ${v(f.geometryEvidenceBasis)})")
+            lines.appendLine("  scaling ${v(f.scaling)} • rotation ${v(f.rotationDegrees)}° • crop ${v(f.cropRect)} → destination ${v(f.destinationRect)} • encoder ${dim(f.encoderWidth, f.encoderHeight)} • frame-size mismatch ${v(f.frameSizeMismatch)} • isolated destination ${v(f.isolatedDestination)}")
         }
         evidence.rendering?.let { r ->
             lines.appendLine("Rendering (local stage evidence):")
@@ -285,7 +292,7 @@ object DiagnosticsReport {
             for (t in evidence.transport.take(3)) {
                 lines.appendLine("  slot ${v(t.slot)}: state ${v(t.state)} • video bytes written ${v(t.videoBytesWritten)} • confirmed video progress ${v(t.confirmedVideoProgress)}")
                 lines.appendLine("    write failures ${v(t.writeFailureCount)} • queue depth ${v(t.queueDepth)} • write-interval mean ${ms(t.writeIntervalMeanMs)}")
-                lines.appendLine("    reconnect attempts ${v(t.reconnectAttempts)} • recovery ${v(t.recoveryResult)} • time stalled ${v(t.stalledMs)} ms • delivered bitrate ${bps(t.deliveredBitrateBps)}")
+                lines.appendLine("    transport generation ${v(t.generationMatch)} • reconnect attempts ${v(t.reconnectAttempts)} • recovery ${v(t.recoveryResult)} • time stalled ${v(t.stalledMs)} ms • delivered bitrate ${bps(t.deliveredBitrateBps)}")
             }
         }
         evidence.audio?.let { a ->

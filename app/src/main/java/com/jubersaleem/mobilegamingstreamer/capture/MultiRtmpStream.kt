@@ -145,6 +145,16 @@ class MultiRtmpStream(
         else -> extraOutputs.getOrNull(slot - 2)?.client?.deliveryStats?.snapshot()
     }
 
+    /** Authoritative transport generation for each classic/shared destination.
+     * `DeliveryStats.generation` is incremented by `reset()` at every connect
+     * attempt; when the owner has never connected, this is null (UNKNOWN). */
+    fun diagnosticTransportGeneration(slot: Int): Long? = when (slot) {
+        0 -> primaryClient.deliveryStats.generation().takeIf { primaryClient.isStreaming }
+        1 -> secondaryClient.deliveryStats.generation().takeIf { secondaryClient.isStreaming }
+        else -> extraOutputs.getOrNull(slot - 2)?.client?.deliveryStats?.generation()
+            ?.takeIf { extraOutputs[slot - 2].client.isStreaming }
+    }
+
     /** Current-generation publish/video-write evidence without rate-window scans. */
     fun deliveryReadinessSnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
         0 -> primaryClient.deliveryStats.readinessSnapshot()
@@ -440,8 +450,9 @@ class MultiRtmpStream(
                 (bytes[2] == 0x00.toByte() || bytes[2] == 0x01.toByte()) &&
                 (bytes[3].toInt() and 0x1F) == 7
             val hevcVps = (bytes[0].toInt() and 0x7E) == 0x40
-            if (avcSps) Probe.recordObservedParameterSetCodec("avc")
-            else if (hevcVps) Probe.recordObservedParameterSetCodec("hevc")
+            val generation = Probe.currentCodecGeneration()
+            if (avcSps) Probe.recordObservedParameterSetCodec(generation, "avc")
+            else if (hevcVps) Probe.recordObservedParameterSetCodec(generation, "hevc")
         }
         primaryClient.setVideoInfo(sps, pps, vps)
         secondaryClient.setVideoInfo(sps, pps, vps)

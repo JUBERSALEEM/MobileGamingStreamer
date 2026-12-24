@@ -82,9 +82,14 @@ public abstract class DisplayBase {
   private AudioEncoder audioEncoder;
   private boolean streaming = false;
   private VirtualDisplay virtualDisplay;
-  /** Last codec-reported video output format; diagnostics-only, never a rendering input. */
+  /** Last codec-reported video output format for the current session; diagnostics-only,
+   * never a rendering input. Cleared on stopStream so a new session cannot inherit it. */
   private volatile android.media.MediaFormat diagnosticVideoFormat;
-  public android.media.MediaFormat diagnosticVideoFormat() { return diagnosticVideoFormat; }
+  private volatile long codecEvidenceGeneration;
+  public android.media.MediaFormat diagnosticVideoFormat(long generation) {
+    return generation > 0L && generation == codecEvidenceGeneration ? diagnosticVideoFormat : null;
+  }
+  public long codecEvidenceGeneration() { return codecEvidenceGeneration; }
   private int dpi = 320;
   private int resultCode = -1;
   private Intent data;
@@ -431,6 +436,9 @@ public abstract class DisplayBase {
    * Stop stream started with @startStream.
    */
   public void stopStream() {
+    diagnosticVideoFormat = null;
+    codecEvidenceGeneration = 0L;
+    VideoPipelineProbe.clearCodecIdentity();
     if (streaming) {
       streaming = false;
       stopStreamImp();
@@ -617,8 +625,9 @@ public abstract class DisplayBase {
         boolean avc = bytes[0] == 0x00 && bytes[1] == 0x00 &&
             (bytes[2] == 0x00 || bytes[2] == 0x01) && (bytes[3] & 0x1F) == 7;
         boolean hevc = (bytes[0] & 0x7E) == 0x40;
-        if (avc) com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.recordObservedParameterSetCodec("avc");
-        else if (hevc) com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.recordObservedParameterSetCodec("hevc");
+        long generation = VideoPipelineProbe.currentCodecGeneration();
+        if (avc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "avc");
+        else if (hevc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "hevc");
       }
       onVideoInfoImp(sps.duplicate(),  pps != null ? pps.duplicate(): null, vps != null ? vps.duplicate() : null);
     }
@@ -632,7 +641,12 @@ public abstract class DisplayBase {
 
     @Override
     public void onVideoFormat(@NonNull MediaFormat mediaFormat) {
-      diagnosticVideoFormat = mediaFormat;
+      long generation = VideoPipelineProbe.currentCodecGeneration();
+      diagnosticVideoFormat = generation > 0L ? mediaFormat : null;
+      codecEvidenceGeneration = generation;
+      String mime = null;
+      try { mime = mediaFormat.getString(MediaFormat.KEY_MIME); } catch (Exception ignored) { }
+      VideoPipelineProbe.recordVideoFormat(generation, mime, -1, -1, null);
       // Keep local MP4 recording in the same BT.709 colour space as the
       // patched RTMP streaming SPS/PPS. Hardware encoders may ignore
       // KEY_COLOR_* in csd-0, so patch the recording format too when

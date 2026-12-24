@@ -137,6 +137,9 @@ class RtmpBroadcastService : Service() {
     private var pendingDualRelease: java.util.concurrent.CompletableFuture<Unit>? = null
     private var pendingSharedRelease: java.util.concurrent.CompletableFuture<Unit>? = null
     private var diagnosticSelectedProfiles = emptyList<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>()
+    /** Persistent per-destination write-failure counters, owned by this service session. */
+    private val diagnosticFailureLedger = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
+        .DestinationFailureLedger(3)
     private var diagnosticRequests = emptyList<RequestedMediaEvidence.Entry>()
     private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
         scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
@@ -5359,9 +5362,12 @@ class RtmpBroadcastService : Service() {
                     "destination-${index + 1}", profile, eligible)
             })
         val publishNowMs = SystemClock.elapsedRealtime()
-        val sessionMatches = sessionStartElapsedMs > 0L && active
-        val probeMime = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.videoFormatMime
-        val classicFormat = display?.diagnosticVideoFormat()
+        val sessionEpoch = sessionStartElapsedMs.takeIf { it > 0L && active && activeSessionToken > 0L }
+        val sessionMatches = sessionEpoch != null
+        val probe = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+        val codecGeneration = probe.currentCodecGeneration()
+        val codecEvidence = probe.codecIdentityFor(codecGeneration)
+        val classicFormat = display?.diagnosticVideoFormat(codecGeneration)
         val classicCanvas = classicFormat?.let { format ->
             val w = try { format.getInteger(android.media.MediaFormat.KEY_WIDTH) } catch (_: Exception) { -1 }
             val h = try { format.getInteger(android.media.MediaFormat.KEY_HEIGHT) } catch (_: Exception) { -1 }
@@ -5381,8 +5387,7 @@ class RtmpBroadcastService : Service() {
         val sharedAudioActive = display?.isAudioEncoderActive()?.takeIf { activeDualEngine == null }
         val sharedAudioState = display?.sampleAudioProgress(publishNowMs)?.state?.takeIf { activeDualEngine == null }
         val dualAudio = activeDualEngine?.diagnosticAudioLifecycle()
-        val observedParameterSetCodec =
-            com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.observedParameterSetCodec
+        if (!sessionMatches) diagnosticFailureLedger.reset()
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,
             (if (dualStatuses.isNotEmpty()) dualStatuses else
@@ -5391,41 +5396,46 @@ class RtmpBroadcastService : Service() {
                     val profile = activeDualEngine?.diagnosticProfile(index)
                         ?: diagnosticSelectedProfiles.getOrNull(index).takeIf { activeDualEngine == null }
                     val requested = profile?.dimensions()
+                    // Verified codec canvas only; never promoted to producer source geometry.
                     val verified = activeDualEngine?.diagnosticVerifiedCanvas(index)
                         ?: classicCanvas?.takeIf { activeDualEngine == null }
-                    val sourceDims = activeDualEngine?.diagnosticSourceDimensions()
-                        ?: (if (activeDualEngine == null && requested != null && classicCanvas != null) {
-                            // Shared classic path: MediaProjection VirtualDisplay is created at
-                            // the encoder's configured width/height (DisplayBase lines 407–414),
-                            // swapping edges only for 90°/270° rotation; production rotation is 0.
-                            classicCanvas
-                        } else null)
-                    val placement = if (activeDualEngine != null) {
-                        profile?.let { p -> sourceDims?.let { (sw, sh) ->
-                            (OutputTransform.resolveFor(sw, sh, p) as? OutputTransform.Result.Success)?.placement
-                        } }
+                    // DualOutputEngine records the actual captured frame dimensions; the
+                    // classic/shared path has no independent producer-source measurement.
+                    val producerSourceDims = activeDualEngine?.diagnosticSourceDimensions()
+                    val sourceBasis = if (producerSourceDims != null) "PRODUCER_MEASURED"
+                        else if (verified != null) "CODEC_CANVAS_ONLY" else "NOT_AVAILABLE"
+                    val placement = if (producerSourceDims != null) {
+                        profile?.let { p ->
+                            (OutputTransform.resolveFor(producerSourceDims.first, producerSourceDims.second, p)
+                                as? OutputTransform.Result.Success)?.placement
+                        }
                     } else null
                     val driver = if (index == 0) recoveryDriver else secondaryRecoveryDriver
                     val delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index)
-                    val generationMatches = delivery == null || sessionMatches
+                    val expectedGeneration = activeDualEngine?.diagnosticTransportGeneration(index)
+                        ?: display?.diagnosticTransportGeneration(index)
+                    val generationStatus = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
+                        .generationMatch(delivery, expectedGeneration)
+                    val generationMatches = sessionMatches && generationStatus ==
+                        com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence.GenerationMatch.MATCH
                     val stallMs = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence.videoStallMs(
                         delivery = delivery,
                         nowMs = publishNowMs,
-                        sessionMatches = sessionMatches && generationMatches
+                        expectedGeneration = expectedGeneration,
+                        sessionMatches = generationMatches
                     )
-                    val writeFailures = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
-                        .WriteFailureCounter().observe(
-                            event = delivery?.failure,
-                            eventMs = delivery?.failureMs,
-                            transportGeneration = delivery?.generation ?: -1L,
-                            sessionMatches = sessionMatches && generationMatches
-                        ).takeIf { delivery != null && sessionMatches && generationMatches }
+                    val writeFailures = diagnosticFailureLedger.counter(index).observe(
+                        delivery = delivery,
+                        expectedGeneration = expectedGeneration,
+                        sessionEpochMs = sessionEpoch,
+                        sessionMatches = sessionMatches
+                    )
                     val codecSelection = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
                         .codecEvidence(
                             requestedName = profile?.videoCodec,
-                            verifiedMime = if (activeDualEngine != null) probeMime else classicMime,
-                            verifiedCodecName = observedParameterSetCodec,
-                            observedParameterSet = observedParameterSetCodec
+                            verifiedMime = if (activeDualEngine != null) codecEvidence?.formatMime else classicMime,
+                            verifiedCodecName = codecEvidence?.formatCodecName,
+                            observedParameterSet = codecEvidence?.parameterSetCodec
                         )
                     val audioActive = if (activeDualEngine != null) dualAudio?.first else sharedAudioActive
                     val audioEncodedState = if (activeDualEngine != null) dualAudio?.second else sharedAudioState
@@ -5458,11 +5468,13 @@ class RtmpBroadcastService : Service() {
                             }
                         } catch (_: Exception) { null },
                         delivery = delivery,
-                        sourceWidth = sourceDims?.first,
-                        sourceHeight = sourceDims?.second,
+                        sourceWidth = producerSourceDims?.first,
+                        sourceHeight = producerSourceDims?.second,
+                        sourceDimensionsBasis = sourceBasis,
+                        geometryEvidenceBasis = if (placement != null) "PRODUCER_MEASURED" else sourceBasis,
                         canvasWidth = verified?.first,
                         canvasHeight = verified?.second,
-                        scaling = profile?.scaling?.name,
+                        scaling = if (placement != null) profile?.scaling?.name else null,
                         rotationDegrees = placement?.rotationDegrees,
                         cropRect = placement?.sourceCrop?.let { "(${it.left},${it.top},${it.width},${it.height})" },
                         destinationRect = placement?.destination?.let { "(${it.left},${it.top},${it.width},${it.height})" },
@@ -5473,8 +5485,8 @@ class RtmpBroadcastService : Service() {
                         selectedCodec = codecSelection.selected?.label,
                         verifiedCodec = codecSelection.verified?.label,
                         verifiedCodecMime = if (codecSelection.verified != null)
-                            (if (activeDualEngine != null) probeMime else classicMime) else null,
-                        observedCodecParameterSet = observedParameterSetCodec,
+                            (if (activeDualEngine != null) codecEvidence?.formatMime else classicMime) else null,
+                        observedCodecParameterSet = codecEvidence?.parameterSetCodec,
                         recoveryPhase = driver.state.phase.name.takeIf { index <= 1 },
                         retryAttemptsUsed = driver.state.attemptsUsed.takeIf { index <= 1 },
                         retryBudgetRemaining = StreamConnectionPolicy.attemptsRemaining(driver.state.attemptsUsed)
@@ -5486,7 +5498,8 @@ class RtmpBroadcastService : Service() {
                         audioStateFresh = audioFresh,
                         audioStatus = audioStatus,
                         expectedEncoderGeneration = null,
-                        transportGenerationMatches = generationMatches)
+                        transportGenerationMatches = generationMatches,
+                        generationMatch = generationStatus.name)
                 }, sessionEpochMs = sessionStartElapsedMs, aggregate = workloadSummary)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else ThermalWorkloadMonitor.asi.measuredSocketBitrateBps()
