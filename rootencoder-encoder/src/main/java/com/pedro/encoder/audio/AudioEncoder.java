@@ -107,7 +107,7 @@ public class AudioEncoder extends BaseEncoder implements GetMicrophoneData {
       return true;
     } catch (Exception e) {
       Log.e(TAG, "Create AudioEncoder failed.", e);
-      this.stop();
+      stopForReset();
       return false;
     }
   }
@@ -136,7 +136,7 @@ public class AudioEncoder extends BaseEncoder implements GetMicrophoneData {
 
   @Override
   public boolean reset() {
-    stop(false);
+    stopForReset();
     boolean result = prepareAudioEncoder(bitRate, sampleRate, isStereo);
     if (!result) return false;
     restart();

@@ -214,6 +214,44 @@ class CodecCallbackOwnershipTest {
         fence.endExecution(newLease)
     }
 
+    @Test fun recoveryLeaseEndsBeforeRetirementWaitsForQuiescence() {
+        val fence = CodecCallbackOwnership<FakeCodec>()
+        val failing = FakeCodec("failing")
+        val failingGen = fence.register(failing)
+        // Stage 1: validate ownership while lease is live, reserve recovery,
+        // then release the lease BEFORE any retirement/quiescence wait.
+        val stage1Lease = fence.beginExecution(failing, failingGen)
+        assertTrue(stage1Lease > 0L)
+        assertTrue(fence.isActive(stage1Lease, failing, failingGen))
+        assertTrue(fence.endExecution(stage1Lease))
+        assertEquals(0, fence.activeExecutionCount())
+        // Stage 2: retirement can now quiesce immediately on the same thread
+        // that performed Stage 1, with no circular wait.
+        assertEquals(failingGen, fence.beginRetirement(failing))
+        assertEquals(QuiescenceResult.QUIESCENT, fence.awaitQuiescence(100L))
+        val replacement = FakeCodec("replacement")
+        val replacementGen = fence.register(replacement)
+        assertTrue(replacementGen > failingGen)
+        assertEquals(0L, fence.beginExecution(failing, failingGen))
+        assertTrue(fence.beginExecution(replacement, replacementGen) > 0L)
+    }
+
+    @Test fun staleRecoveryGenerationCannotBeAdmittedAfterReplacement() {
+        val fence = CodecCallbackOwnership<FakeCodec>()
+        val old = FakeCodec("old")
+        val oldGen = fence.register(old)
+        val oldLease = fence.beginExecution(old, oldGen)
+        fence.beginRetirement(old)
+        fence.endExecution(oldLease)
+        val replacement = FakeCodec("replacement")
+        val newGen = fence.register(replacement)
+        assertFalse(fence.owns(old, oldGen))
+        assertFalse(fence.owns(old, newGen))
+        assertEquals(0L, fence.beginExecution(old, oldGen))
+        assertFalse(fence.isActive(oldLease, old, oldGen))
+        assertTrue(fence.owns(replacement, newGen))
+    }
+
     @Test fun nestedLeasesOnOneOperationAreTrackedAndReleasedExactlyOnce() {
         val fence = CodecCallbackOwnership<FakeCodec>()
         val codec = FakeCodec("c")

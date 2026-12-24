@@ -202,7 +202,7 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
       return true;
     } catch (Exception e) {
       Log.e(TAG, "Create VideoEncoder failed.", e);
-      this.stop();
+      stopForReset();
       return false;
     }
   }
@@ -254,7 +254,7 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
   @Override
   public boolean reset() {
     long previousGen = activeLineageGeneration;
-    stop(false);
+    stopForReset();
     boolean result = prepareVideoEncoder(width, height, fps, bitRate, rotation, iFrameInterval, formatVideoEncoder,
         profile, level);
     if (!result) return false;

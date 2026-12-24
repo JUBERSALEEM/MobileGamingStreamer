@@ -2,12 +2,12 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets. Final callback retirement race correction: two-phase executor lease fence (beginRetirement before stopImp, awaitQuiescence after unblocking admitted callbacks, downstream isActive re-checks) prevents Race A dispatch during stop and Race B processing after retirement. Full lifecycle/fail-closed correction: explicit QUIESCENT/TIMED_OUT/INTERRUPTED quiescence result with deferred daemon teardown, synchronous dequeue/codec access covered by a single lease, re-entrant stop deferred teardown, stopImp/flush/stop/release strictly after quiescence, and generation-bound recovery.",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets. Final callback retirement race correction: two-phase executor lease fence (beginRetirement before stopImp, awaitQuiescence after unblocking admitted callbacks, downstream isActive re-checks) prevents Race A dispatch during stop and Race B processing after retirement. Full lifecycle/fail-closed correction: explicit QUIESCENT/TIMED_OUT/INTERRUPTED quiescence result with deferred daemon teardown, synchronous dequeue/codec access covered by a single lease, re-entrant stop deferred teardown, stopImp/flush/stop/release strictly after quiescence, and generation-bound recovery. Full recovery/reset deadlock correction: two-stage generation-bound recovery ownership (Stage 1 lease + reservation, Stage 2 serialized lifecycle owner after lease release), release-before-teardown epoch claim and terminal release() fencing.",
   "files": [
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
       "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
-      "localSha256": "4540b1e71c0362eaec61688d8d1b83509e4bee17da6e952ebacf7f127bfb1c47"
+      "localSha256": "ab811e3e8866efa8a597f4e6002a7d5a9486f8a753d7c9e9df1f69a87cd9bb17"
     },
     {
       "path": "com/pedro/encoder/CodecErrorCallback.kt",
@@ -37,7 +37,7 @@
     {
       "path": "com/pedro/encoder/audio/AudioEncoder.java",
       "upstreamSha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab",
-      "localSha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab"
+      "localSha256": "3bf108e0668883a36bc55c0e5153e04c1e0fd70a3529b365f13617a9e4df4606"
     },
     {
       "path": "com/pedro/encoder/audio/G711Codec.kt",
@@ -742,7 +742,7 @@
     {
       "path": "com/pedro/encoder/video/VideoEncoder.java",
       "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
-      "localSha256": "c1964ec53a41f8d847e9e396999d31da7d8d967f88537b81319653b256402465"
+      "localSha256": "58dd9c6a0c23fdf4538aaa2a476c86718f02424925576dfbd1d25da3d396a39c"
     },
     {
       "path": "com/pedro/encoder/video/VideoEncoderHelper.java",

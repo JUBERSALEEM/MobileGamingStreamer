@@ -512,6 +512,9 @@ public abstract class DisplayBase {
   /** Teardown boundary: never leaves a live codec generation or retained format. */
   public void release() {
     try {
+      // Close encoders to automatic recovery before any stop path can race.
+      videoEncoder.release();
+      audioEncoder.release();
       stopStream();
     } finally {
       clearCodecEvidenceGeneration();

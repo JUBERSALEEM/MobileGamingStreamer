@@ -631,6 +631,10 @@ abstract class StreamBase(
   fun release() {
     clearDiagnosticCodecGeneration()
     try {
+      // Close encoders to automatic recovery before any stop path can race.
+      videoEncoder.release()
+      videoEncoderRecord.release()
+      audioEncoder.release()
       // Internal teardown paths never call prepareEncoders(), so release can
       // never recreate an encoder or a live diagnostic generation.
       if (isStreaming) {
