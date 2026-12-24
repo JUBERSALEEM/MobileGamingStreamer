@@ -57,7 +57,7 @@ jobs:
             sdkmanager --list_installed | tail -n +3
           } | tee qualification-toolchain.txt
 
-      - name: Compile production (debug and release) and instrumentation sources, then lint (no APK packaging)
+      - name: Compile production (debug and release) sources, then lint (no APK packaging)
         shell: bash
         run: |
           set -o pipefail
@@ -70,7 +70,6 @@ jobs:
             :app:compileDebugJavaWithJavac \
             :app:compileReleaseKotlin \
             :app:compileReleaseJavaWithJavac \
-            :app:compileDebugAndroidTestKotlin \
             :app:lintDebug \
             :app:lintRelease \
             --no-daemon --console=plain 2>&1 | tee qualification-compile.log
@@ -88,9 +87,12 @@ jobs:
               print("::error::" + line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
           PY
 
-      - name: Execute configured broad JVM test harness
+      - name: Execute configured JVM unit-test tasks
         shell: bash
-        run: bash tools/jvm-harness/run.sh
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest \
+            :rtmp-transport:testDebugUnitTest --no-daemon --console=plain 2>&1 | tee qualification-jvm.log
 
       - name: Repeat concurrency-sensitive JVM ownership tests three times
         shell: bash
@@ -127,6 +129,13 @@ jobs:
             --classes-file qualification-jvm-classes.txt
           tee -a qualification-jvm-summary.txt < qualification-jvm-classes.txt
           grep -q 'CodecCallbackOwnershipTest' qualification-jvm-classes.txt
+
+      - name: Compile Android instrumentation sources
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:compileDebugAndroidTestKotlin :scene-engine:compileDebugAndroidTestKotlin \
+            --no-daemon --console=plain 2>&1 | tee qualification-instrumentation-compile.log
 
       - name: Enable KVM for hardware-accelerated emulator boot
         shell: bash
