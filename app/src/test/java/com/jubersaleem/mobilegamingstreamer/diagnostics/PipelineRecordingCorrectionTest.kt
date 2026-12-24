@@ -144,7 +144,7 @@ class PipelineRecordingCorrectionTest {
         assertTrue(report.contains("selected avc (H.264) (encoder unverified)"))
         assertTrue(report.contains("selected hevc (H.265)"))
         assertTrue(report.contains("encoder stopped / not active"))
-        assertTrue(report.contains("encoder packets progressing"))
+        assertTrue(report.contains("packet progress 10"))
         assertTrue(report.contains("transport generation MATCH"))
         assertTrue(report.contains("isolated destination true"))
     }
