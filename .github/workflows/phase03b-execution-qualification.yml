@@ -223,17 +223,26 @@ jobs:
                   text = p.read_text(errors="replace").strip()
                   for line in text.splitlines()[:20]:
                       print("::notice title=Phase03B " + name + "::" + line.replace("%", "%25").replace("\r", "%0D"))
+          import xml.etree.ElementTree as ET
+          emitted = 0
+          for xml in sorted(Path(".").glob("**/build/test-results/**/TEST-*.xml")):
+              try:
+                  root = ET.parse(xml).getroot()
+              except Exception:
+                  continue
+              for case in root.iter("testcase"):
+                  for tag in ("failure", "error"):
+                      node = case.find(tag)
+                      if node is not None and emitted < 20:
+                          msg = ((node.attrib.get("message") or "") + " " + (node.text or "")).strip()
+                          summary = f"{case.attrib.get('classname')}.{case.attrib.get('name')}: {msg[:1200]}"
+                          print("::error::" + "[JUnit] " + summary.replace("%", "%25").replace("\r", "%0D").replace("\n", " "))
+                          emitted += 1
           priority = ("error:", "e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:")
-          secondary = ("FAILED", "Error:", "Exception", "AssertionError")
           logs = sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log"))
           all_lines = [(p.name, line) for p in logs for line in p.read_text(errors="replace").splitlines()]
-          emitted = 0
           for name, line in all_lines:
               if any(k in line for k in priority) and emitted < 40:
-                  print("::error::" + f"[{name}] " + line.replace("%", "%25").replace("\r", "%0D"))
-                  emitted += 1
-          for name, line in all_lines:
-              if not any(k in line for k in priority) and any(k in line for k in secondary) and emitted < 50:
                   print("::error::" + f"[{name}] " + line.replace("%", "%25").replace("\r", "%0D"))
                   emitted += 1
           PY
