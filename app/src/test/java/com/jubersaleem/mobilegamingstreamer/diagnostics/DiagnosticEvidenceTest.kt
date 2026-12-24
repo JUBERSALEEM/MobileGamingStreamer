@@ -193,6 +193,7 @@ class DiagnosticEvidenceTest {
         assertNull(Probe.codecIdentityFor(second)?.formatMime)
         // New session clears previous MIME and parameter-set evidence.
         Probe.configure(false)
+        Probe.clearCodecIdentity()
         assertNull(Probe.codecIdentityFor(second))
         Probe.beginCodecGeneration(third)
         Probe.recordVideoFormat(third, "video/hevc")

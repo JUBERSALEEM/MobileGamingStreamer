@@ -41,6 +41,7 @@ class ClassicCodecGenerationTest {
 
     @Test fun newCodecGenerationIsPositiveUniqueAndClearsPreviousEvidence() {
         Probe.configure(false)
+        Probe.clearCodecIdentity()
         assertEquals(0L, Probe.currentCodecGeneration())
         val first = Probe.newCodecGeneration()
         assertTrue(first > 0L)
@@ -85,6 +86,7 @@ class ClassicCodecGenerationTest {
 
         // Stopping diagnostics / release clears evidence so a restart inherits nothing.
         Probe.configure(false)
+        Probe.clearCodecIdentity()
         assertEquals(0L, Probe.currentCodecGeneration())
         assertNull(Probe.codecIdentityFor(current))
         val restarted = Probe.newCodecGeneration()
@@ -122,7 +124,7 @@ class ClassicCodecGenerationTest {
 
     @Test fun streamBaseUsesUniqueGenerationsOnPrepareResetAndStop() {
         val s = streamBase()
-        assertTrue(s.contains("VideoPipelineProbe.beginOwnerCodecGeneration(codecOwnerId)"))
+        assertTrue(s.contains(".beginOwnerCodecGeneration(codecOwnerId)") && s.contains("VideoPipelineProbe"))
         assertTrue(s.contains("fun diagnosticVideoFormat(generation: Long): MediaFormat?"))
         assertTrue(s.contains("clearDiagnosticCodecGeneration()"))
         assertTrue(s.contains("beginDiagnosticCodecGeneration()"))

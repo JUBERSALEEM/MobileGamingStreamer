@@ -25,8 +25,8 @@ internal object DiagnosticEvidence {
 
         companion object {
             fun fromRequest(raw: String?): VideoCodecIdentity? = when (raw?.lowercase()) {
-                "avc", "h264", "h.264" -> AVC
-                "hevc", "h265", "h.265" -> HEVC
+                "avc", "h264", "h.264", "avc (h264)", "avc (h.264)" -> AVC
+                "hevc", "h265", "h.265", "hevc (h265)", "hevc (h.265)" -> HEVC
                 else -> null
             }
             fun fromMime(raw: String?): VideoCodecIdentity? = when (raw?.lowercase()) {

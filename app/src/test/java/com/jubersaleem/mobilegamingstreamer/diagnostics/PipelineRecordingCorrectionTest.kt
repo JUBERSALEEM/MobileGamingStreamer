@@ -202,7 +202,7 @@ class PipelineRecordingCorrectionTest {
         PipelineRecording.stop()
         val report = PipelineRecording.textReport()
         (1..max).forEach { slot ->
-            assertTrue(report.contains("Destination $slot:"))
+            assertTrue(report.contains("Destination $slot ["))
             assertTrue(report.contains("write failures $slot"))
             assertTrue(report.contains("slot $slot:"))
         }

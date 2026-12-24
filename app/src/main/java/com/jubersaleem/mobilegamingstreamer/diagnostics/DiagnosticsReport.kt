@@ -250,6 +250,7 @@ object DiagnosticsReport {
             }
         }
         input.evidence?.let { appendEvidence(lines, it) }
+        lines.appendLine("Receiver playback $NOT_AVAILABLE.")
         lines.appendLine("Evidence boundaries: local render/encoder FPS are NOT receiver playback FPS (receiver FPS $NOT_AVAILABLE).")
         lines.appendLine("Bitrates: configured (requested) ≠ encoded (compressed codec output) ≠ delivered (socket bytes written); none is receiver throughput.")
         lines.appendLine("Evidence layers: requested configuration ≠ selected configuration ≠ verified codec/canvas ≠ producer-measured geometry ≠ local encoder/capture evidence ≠ transport delivery ≠ receiver playback ($NOT_AVAILABLE).")
