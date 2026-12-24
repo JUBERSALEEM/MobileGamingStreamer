@@ -256,6 +256,7 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
   public boolean reset() {
     long previousGen = activeLineageGeneration;
     stopForReset();
+    if (isRecoveryInvalidated()) return false;
     boolean result = prepareVideoEncoder(width, height, fps, bitRate, rotation, iFrameInterval, formatVideoEncoder,
         profile, level);
     if (!result) return false;

@@ -709,17 +709,25 @@ class BaseEncoderRecoveryLifecycleTest {
     @Test fun audioEncoderRecoveryUsesSameLifecycleAndGenerationFence() {
         assumeTrue(asyncAvailable())
         val tl = timeline()
-        val encoder = RecoveryEncoder(tl, audioMode = true)
+        val retiredOld = CountDownLatch(1)
+        val encoder = object : RecoveryEncoder(tl, audioMode = true,
+            onRetirement = { retiredOld.countDown() }) {}
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
         triggerFailure(encoder, cb, encoder.initial, RecoverableCodecException(), oldGen)
+        await(retiredOld, "audio old codec retirement")
         waitUntil("audio recovery") { encoder.lastRecoveryResult == "RECOVERED" }
         assertEquals(1, encoder.resetCalls.get())
+        assertEquals(1, encoder.stopImpCalls.get())
         assertTrue(encoder.initial.released.get())
+        assertEquals(1, encoder.initial.releaseCount.get())
+        assertFalse(encoder.ownership().owns(encoder.initial, oldGen))
         assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
         assertTrue(encoder.isRecoveryExecutorShutdown)
-        encoder.releaseNow()
+        encoder.stopNow()
+        assertTrue(encoder.replacements[0].released.get())
+        assertNull(encoder.ownership().currentInstance())
     }
 
     // 17. Callback-thread stop/reset cannot deadlock on its own lease
@@ -859,5 +867,44 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         assertNull(encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
+    }
+
+    // 21. Recovery-owned teardown is consumed exactly once (baseline 22483bf reproduction)
+    @Test fun recoveryOwnedTeardownIsConsumedExactlyOnceAndRetiresOldCodec() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val retiredOld = CountDownLatch(1)
+        val recoveryDone = CountDownLatch(1)
+        val encoder = object : RecoveryEncoder(tl, onRetirement = { retiredOld.countDown() }) {
+            override fun reset(): Boolean {
+                val result = super.reset()
+                if (result) recoveryDone.countDown()
+                return result
+            }
+        }
+        val cb = encoder.prepareAsync()
+        val oldGen = encoder.generationOfInitial()
+        triggerFailure(encoder, cb, encoder.initial, RecoverableCodecException(), oldGen)
+        // At baseline 22483bf, stopForReset() returned early because
+        // runRecovery() had already set teardownInProgress=true, so this
+        // retirement never occurred and the old codec was overwritten.
+        await(retiredOld, "old codec beginRetirement")
+        await(recoveryDone, "replacement startup")
+        assertEquals("QUIESCENT", encoder.lastTeardownResult)
+        assertEquals("RECOVERED", encoder.lastRecoveryResult)
+        assertEquals(1, encoder.stopImpCalls.get())
+        assertTrue(encoder.initial.released.get())
+        assertEquals(1, encoder.initial.releaseCount.get())
+        assertFalse(encoder.ownership().owns(encoder.initial, oldGen))
+        assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
+        assertTrue(encoder.ownership().currentGeneration() > oldGen)
+        assertEquals(0, encoder.ownership().activeExecutionCount())
+        assertTrue("old codec must be released before replacement starts",
+            tl.indexOf("initial:release") < tl.indexOf("replacement-1:start"))
+        // teardown flags must not be stranded by recovery.
+        encoder.stopNow()
+        assertTrue(encoder.replacements[0].released.get())
+        assertEquals(1, encoder.replacements[0].releaseCount.get())
+        assertNull(encoder.ownership().currentInstance())
     }
 }

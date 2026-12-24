@@ -263,3 +263,39 @@ Starting HEAD `e655e23f5c69a1375edec8ede8688c5be305398e` verified clean and equa
 
 ### Independent status
 `SOURCE`: **PARTIAL** (all known source defects B1–B4 + D-A40/D-A41 corrected and full source audit clean, but behavioural JVM/instrumentation execution remains a separate qualification requirement). `JVM`: **BLOCKED / NOT RUN**. `ANDROID`: **BLOCKED / NOT RUN**. `PHYSICAL DEVICE`: **PENDING / NOT RUN**. `RECEIVER PLAYBACK`: **PENDING / NOT RUN**. No crisp/stable/continuous broadcasting or release-ready claim.
+
+## Final recovery-ownership audit and correction (baseline `22483bf`, final audit)
+
+### Stage A — verified ownership protocol at `22483bf`
+
+Exact baseline trace of `reloadCodec` → `dispatchRecovery` → `runRecovery` → `reset()` → `stopForReset()` → `stopInternal()` → `completeTeardown()`:
+
+1. **Before `reset()`, `runRecovery(RESET)` set `teardownInProgress = true` and `teardownClaimedByRecovery = true`** under `teardownLock` to reserve teardown ownership for the serialized recovery task and to make any competing application `stop()`/`release()` return early. It did **not** perform teardown itself; `stopInternal` does all retirement/quiescence/destructive work, and `runRecovery` explicitly delegates to `reset()`.
+2. **`stopForReset()` called `stopInternal(false, true, false, false)` with `preferRecoveryClaim = true`**, which recognized and cleared `teardownClaimedByRecovery`, **but also returned early because `teardownInProgress` was already `true`** (`if (closed || teardownCompleted || teardownInProgress || teardownFinalizing) return;`). The claim was consumed without executing any teardown. **This was a real defect**, confirmed by exact code trace, not a safe early return.
+3. Consequently, `stopForReset()` never called `callbackOwnership.beginRetirement(failing)`, never awaited quiescence, never called `stopImp()`, and never released the failing codec before `prepareVideoEncoder()`/`prepareAudioEncoder()` overwrote `codec` and registered a replacement callback. Old-codec active leases could remain live while its `MediaCodec` was destroyed/replaced.
+4. `teardownInProgress` remained `true` and `teardownCompleted` remained `false` after recovery; `registerCodec()` later cleared them, masking the skipped retirement. `cleanupAfterFailedRecovery()` would call `stopInternal(false, false, false, true)` and could also be affected by the stranded flag state.
+5. `prepareVideoEncoder()`/`prepareAudioEncoder()` call ordinary `stop()` only when `prepared == true` (already-prepared manual prepare), which bumps `recoveryEpoch` and invalidates recovery — appropriate for a manual caller. Recovery's own `reset()` calls `stopForReset()` precisely to avoid that invalidation.
+
+**Deterministic reproduction test added before the fix:** `BaseEncoderRecoveryLifecycleTest.kt` case 21 (`recoveryOwnedTeardownIsConsumedExactlyOnceAndRetiresOldCodec`) blocks on `onRetirement` until the exact failing codec's `beginRetirement` fires; at `22483bf` that latch cannot fire, so the old codec is overwritten with `activeExecutionCount() > 0` and `releaseCount == 0`.
+
+### Stage B — correction applied (exact commit on this branch)
+
+- `BaseEncoder.stopInternal`: when `preferRecoveryClaim && teardownClaimedByRecovery`, consume the claim exactly once and **treat the pre-set `teardownInProgress` as the recovery reservation itself**, not as a reason to return. Guards remain `closed || teardownCompleted || teardownFinalizing`. Full `beginRetirement(failing)` → bounded quiescence (fail-closed, re-entrant callback deferral) → `stopImp()`/flush/thread/executor termination → `releaseQuietly(failing)` executes before replacement registration.
+- `BaseEncoder.isRecoveryInvalidated()` records `activeRecoveryObservedEpoch = observedEpoch` during Stage 2; `VideoEncoder.reset()` and `AudioEncoder.reset()` return `false` immediately after `stopForReset()` if an application stop/release invalidated that recovery epoch, so no replacement codec is prepared/started after invalidation. `cleanupAfterFailedRecovery()` labels such aborts `ABORTED_LIFECYCLE_CHANGED` and avoids duplicate `stopImp()` when teardown already completed.
+- `teardownInProgress` guard for ordinary `stop()`/`release()` is **unchanged**, preserving exactly-once teardown, dual-epoch fencing (`stopEpoch` vs `recoveryEpoch`), deferred cleanup, and all callback/drain leases.
+- `BaseEncoderRecoveryLifecycleTest.kt` audio case now asserts `beginRetirement`, `stopImp` once, old-codec release count 1, ownership invalidation, and post-recovery stop/release of the replacement.
+- Manifest `rootencoder-encoder/upstream-manifest.json` hashes updated for `BaseEncoder.java`, `VideoEncoder.java`, `AudioEncoder.java`.
+
+### Stages C–F — independent lifecycle/concurrency/full-phase audit
+
+- Video/audio prepare paths, already-prepared stop, creation/config/callback-registration failures (`releaseUnpreparedCodec` + `stopForReset` + invalidation check), initial start, sync/async drain, transient/recoverable/nonrecoverable policy, recovery reset, replacement generation hooks, app stop/release during recovery, duplicate old-generation failures, and replacement callback delivery were traced against the corrected state machine. No further demonstrated defect.
+- Shared state/lock audit: `teardownLock` held only for short reservations/finalization and `recoveryLock` only for generation reservation; no lock held across quiescence, `stopImp`, thread joins, executor termination, deferred cleanup, or `ensureRetirementSettled`; recovery executor admission/shutdown/recreation bounded to one active task; cleanup executor single daemon owner; `teardownFinalizationLatch` counted down in `finally`; `stopEpoch` finalization revalidation and `recoveryEpoch` invalidation remain distinct; re-entrant stop/reset/release from admitted callback threads fail closed via deferred teardown; interrupted/timed-out quiescence never destroys codecs.
+- Fresh whole-phase source review (OutputTransform/viewport, classic/shared + dual framing, codec format/generation, H.264/H.265 SPS/PPS/keyframe, colour metadata/SPS patching, bitrate/config, portrait blur/shader, transport/audio independence, per-destination counters, diagnostics evidence labelling, watchdog/socket-stall, session/destination cleanup): no newly demonstrated issues beyond the recovery ownership defect corrected above.
+
+### Stage G — environment and executed checks
+
+`java`, `javac`, `kotlinc`, `gradle`, `adb`: **MISSING**. JVM Kotlin/Java compilation, JUnit JVM suite, Android compilation and instrumentation are **BLOCKED / NOT EXECUTED**; no toolchains installed and no CI/workflow triggered. Python/source checks executed after correction: `python3 -m unittest discover -s scripts -p 'test_*.py'`, `test_phase03b_framing_matrix`, `test_phase03b_video_clarity`, `test_play_privacy_boundaries`, `verify_rtmp_transport`, `verify_rootencoder_lineage`, `verify_scene_engine_upstream`, `verify_play_signing`, `verify_streaming_wiring`, `check_duplicate_imports`, `py_compile scripts/*.py`, `git diff --check`. These are static/source checks only, **not behavioural proof**.
+
+### Independent status (final ownership audit)
+
+`SOURCE`: **CORRECTED / STATICALLY AUDITED** (the demonstrated recovery-ownership defect is fixed and no further source defect demonstrated; behavioural proof is separate). `JVM`: **BLOCKED / NOT RUN**. `ANDROID`: **BLOCKED / NOT RUN**. `PHYSICAL DEVICE`: **PENDING / NOT RUN**. `RECEIVER PLAYBACK`: **PENDING / NOT RUN**. No crisp/stable/continuous broadcast or release-ready claim.

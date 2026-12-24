@@ -138,6 +138,7 @@ public class AudioEncoder extends BaseEncoder implements GetMicrophoneData {
   @Override
   public boolean reset() {
     stopForReset();
+    if (isRecoveryInvalidated()) return false;
     boolean result = prepareAudioEncoder(bitRate, sampleRate, isStereo);
     if (!result) return false;
     restart();

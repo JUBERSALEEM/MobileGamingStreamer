@@ -84,6 +84,8 @@ public abstract class BaseEncoder implements EncoderCallback {
   /** Highest codec generation ever reserved for recovery (monotonic: at most one recovery per generation). */
   private long recoveryReservedGeneration = 0L;
   private long activeRecoveryGeneration = 0L;
+  /** Observed recoveryEpoch of the current Stage 2 reset, or -1 for manual resets. */
+  private long activeRecoveryObservedEpoch = -1L;
   private int activeRecoveryTasks = 0;
   private ExecutorService recoveryExecutor;
   private Future<?> deferredTeardown;
@@ -155,6 +157,14 @@ public abstract class BaseEncoder implements EncoderCallback {
   /** Observation seam for recovery executor lifecycle tests. */
   protected synchronized boolean isRecoveryExecutorShutdown() {
     return recoveryExecutor == null || recoveryExecutor.isShutdown();
+  }
+
+  /** True when a Stage 2 recovery reset was invalidated by a competing stop/release. */
+  protected boolean isRecoveryInvalidated() {
+    synchronized (teardownLock) {
+      return activeRecoveryObservedEpoch >= 0L &&
+          (closed || recoveryEpoch != activeRecoveryObservedEpoch);
+    }
   }
 
   /** Observation seam for recovery executor lifecycle tests. */
@@ -408,6 +418,7 @@ public abstract class BaseEncoder implements EncoderCallback {
           return;
         }
         activeRecoveryGeneration = generation;
+        activeRecoveryObservedEpoch = observedEpoch;
         if (action == RecoveryAction.RESET) {
           // Transfer teardown ownership to this serialized recovery task so an
           // application stop/release cannot interleave while reset prepares a
@@ -432,7 +443,8 @@ public abstract class BaseEncoder implements EncoderCallback {
         return;
       }
       if (!resetOk) {
-        cleanupAfterFailedRecovery("RESET_FAILED_CLEANED");
+        cleanupAfterFailedRecovery(isRecoveryInvalidated()
+            ? "ABORTED_LIFECYCLE_CHANGED" : "RESET_FAILED_CLEANED");
         return;
       }
       boolean abortedByStop;
@@ -450,6 +462,7 @@ public abstract class BaseEncoder implements EncoderCallback {
     } finally {
       synchronized (teardownLock) {
         activeRecoveryGeneration = 0L;
+        activeRecoveryObservedEpoch = -1L;
         teardownClaimedByRecovery = false;
         activeRecoveryTasks = 0;
         shutdownRecoveryExecutorLocked();
@@ -464,13 +477,21 @@ public abstract class BaseEncoder implements EncoderCallback {
     } catch (IllegalStateException e) {
       Log.e(TAG, "Previous retirement still pending during recovery cleanup", e);
     }
+    boolean alreadyTornDown;
+    MediaCodec leftover;
     synchronized (teardownLock) {
+      alreadyTornDown = teardownCompleted;
+      leftover = codec;
       teardownInProgress = false;
       teardownCompleted = false;
       teardownClaimedByRecovery = false;
       activeRecoveryGeneration = 0L;
     }
-    stopInternal(false, false, false, true);
+    // Only run teardown if there is a codec still needing cleanup; avoid a
+    // second stopImp() when the recovery stopForReset() already completed.
+    if (!alreadyTornDown || leftover != null || callbackOwnership.currentInstance() != null) {
+      stopInternal(false, false, false, true);
+    }
     lastRecoveryResult = reason;
   }
 
@@ -523,7 +544,12 @@ public abstract class BaseEncoder implements EncoderCallback {
     synchronized (teardownLock) {
       if (bumpRecoveryInvalidation) recoveryEpoch += 1L;
       if (preferRecoveryClaim && teardownClaimedByRecovery) {
-        if (closed || teardownCompleted || teardownInProgress || teardownFinalizing) return;
+        // runRecovery() pre-set teardownInProgress=true to block competing
+        // stop/release while reset prepares a replacement. This claim IS that
+        // teardown reservation: consume it exactly once and execute the full
+        // retirement/quiescence/teardown below, never returning early merely
+        // because teardownInProgress is already true.
+        if (closed || teardownCompleted || teardownFinalizing) return;
         teardownClaimedByRecovery = false;
       } else {
         if (teardownCompleted || teardownInProgress || teardownFinalizing
