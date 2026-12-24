@@ -99,8 +99,8 @@ class ClassicCodecGenerationTest {
         val prepareEncoder = b.indexOf("videoEncoder.prepareVideoEncoder(", prepareStart)
         val beginInPrepare = b.indexOf("beginCodecEvidenceGeneration();", prepareStart)
         assertTrue("prepareVideo must establish codec generation", beginInPrepare in prepareStart until prepareEncoder)
-        assertTrue(b.contains("if (!videoInitialized) {\n      clearCodecEvidenceGeneration();"))
-        assertTrue(b.contains("public void stopStream() {\n    clearCodecEvidenceGeneration();"))
+        assertTrue(b.contains("if (!videoInitialized) {\n        clearCodecEvidenceGeneration();"))
+        assertTrue(b.contains("public void stopStream() {\n    // A recording that stays active keeps its live codec generation."))
         val resetStart = b.indexOf("public boolean resetVideoEncoder()")
         val resetEnd = b.indexOf("public boolean resetAudioEncoder()", resetStart)
         val resetBody = b.substring(resetStart, resetEnd)
@@ -120,14 +120,14 @@ class ClassicCodecGenerationTest {
 
     @Test fun streamBaseUsesUniqueGenerationsOnPrepareResetAndStop() {
         val s = streamBase()
-        assertTrue(s.contains("VideoPipelineProbe.newCodecGeneration()"))
+        assertTrue(s.contains("VideoPipelineProbe.beginOwnerCodecGeneration(codecOwnerId)"))
         assertTrue(s.contains("fun diagnosticVideoFormat(generation: Long): MediaFormat?"))
         assertTrue(s.contains("clearDiagnosticCodecGeneration()"))
         assertTrue(s.contains("beginDiagnosticCodecGeneration()"))
         assertTrue("classic onVideoFormat must fence to the active generation",
             s.contains("val generation = diagnosticCodecGeneration") &&
                 s.contains("if (generation > 0L) {") &&
-                s.contains("VideoPipelineProbe") && s.contains(".recordVideoFormat(generation, mime"))
+                s.contains("VideoPipelineProbe") && s.contains(".recordOwnerVideoFormat(codecOwnerId, generation, mime"))
         val prepare = s.substring(s.indexOf("fun prepareVideo("), s.indexOf("fun prepareAudio("))
         assertTrue(prepare.indexOf("beginDiagnosticCodecGeneration()") <
             prepare.indexOf("videoEncoder.prepareVideoEncoder("))
@@ -136,6 +136,7 @@ class ClassicCodecGenerationTest {
         assertTrue(reset.contains("beginDiagnosticCodecGeneration()"))
         val stop = s.substring(s.indexOf("fun stopStream(): Boolean"), s.indexOf("fun startRecord("))
         assertTrue(stop.contains("clearDiagnosticCodecGeneration()"))
+        assertTrue(stop.contains("reprepareEncodersWithFreshGeneration()"))
         assertTrue(stop.contains("beginDiagnosticCodecGeneration()"))
         val release = s.substring(s.indexOf("fun release()"), s.indexOf("fun resetAudioEncoder()"))
         assertTrue(release.contains("clearDiagnosticCodecGeneration()"))

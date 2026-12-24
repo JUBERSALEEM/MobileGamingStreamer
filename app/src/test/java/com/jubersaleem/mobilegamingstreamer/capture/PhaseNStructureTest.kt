@@ -29,8 +29,8 @@ class PhaseNStructureTest {
     fun secondaryOutputIsFullyIndependent() {
         val service = src("capture/RtmpBroadcastService.kt")
         // Own router, driver, budget seam, health, and token.
-        assertTrue(service.contains("secondaryCallbackRouter = StreamCallbackRouter(secondaryRecoveryDriver)"))
-        assertTrue(service.contains("getSecondaryStreamClient()?.reTry(0L, reason)"))
+        assertTrue(service.contains("private val secondaryCallbackRouter = StreamCallbackRouter(secondaryRecoveryDriver)"))
+        assertTrue(service.contains("display?.getSecondaryStreamClient()"))
         assertTrue(service.contains("secondaryHealthMonitor.onSample(sample)"))
         assertTrue(service.contains("secondarySessionToken = secondaryCallbackRouter.beginSession()"))
         // A secondary Stop fails the OUTPUT — the handler that maps

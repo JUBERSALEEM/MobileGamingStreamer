@@ -57,7 +57,9 @@ class OutputFramingMatrixTest {
 
         if (mode == ScalingMode.FIT) {
             assertTrue("FIT contained", dest.width <= ow && dest.height <= oh)
-            assertTrue("FIT shows whole source", p.scale <= minOf(ow.toDouble() / sw, oh.toDouble() / sh) + 1e-9)
+            val effectiveSw = if (rotation == 90 || rotation == 270) sh else sw
+            val effectiveSh = if (rotation == 90 || rotation == 270) sw else sh
+            assertTrue("FIT shows whole source", p.scale <= minOf(ow.toDouble() / effectiveSw, oh.toDouble() / effectiveSh) + 1e-9)
             if (dest.height < oh) assertEquals(dest.top, p.fill.height)
             else if (dest.width < ow) assertEquals(dest.left, p.fill.width)
             else assertEquals(OutputTransform.Rect.ZERO, p.fill)
