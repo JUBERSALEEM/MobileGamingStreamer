@@ -1,0 +1,212 @@
+name: Phase 03B JVM and Android execution qualification (no APK release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase03b-execution-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+# Narrowly scoped qualification workflow for the Phase 03B callback ownership,
+# codec retirement, recovery, reset, stop and release lifecycle corrections.
+# Free ubuntu-latest runner only. No APK release, no AAB, no publication,
+# no production signing, no changes to production source or build config.
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out exact dispatched commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Set up JDK 17 (java + javac)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Record toolchain and provision Android SDK 36 / build-tools / platform-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools' 'emulator'
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "runner_os=$(uname -s) $(uname -r)"
+            echo "runner_arch=$(uname -m)"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "java=$(java -version 2>&1 | head -n 1)"
+            echo "javac=$(javac -version 2>&1)"
+            echo "gradle=$(gradle --version | sed -nE 's/^Gradle ([0-9].*)/\\1/p')"
+            echo "sdkmanager=$(sdkmanager --version)"
+            echo "adb=$(adb version | head -n 1)"
+            echo "installed_packages:"
+            sdkmanager --list_installed | tail -n +3
+          } | tee qualification-toolchain.txt
+
+      - name: Compile production (debug and release) and instrumentation sources, then lint (no APK packaging)
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle \
+            :scene-engine:compileDebugKotlin \
+            :rootencoder-encoder:compileDebugKotlin \
+            :rootencoder-library:compileDebugKotlin \
+            :rtmp-transport:compileDebugKotlin \
+            :app:compileDebugKotlin \
+            :app:compileDebugJavaWithJavac \
+            :app:compileReleaseKotlin \
+            :app:compileReleaseJavaWithJavac \
+            :app:compileDebugAndroidTestKotlin \
+            :app:lintDebug \
+            :app:lintRelease \
+            --no-daemon --console=plain 2>&1 | tee qualification-compile.log
+
+      - name: Execute configured broad JVM test harness
+        shell: bash
+        run: bash tools/jvm-harness/run.sh
+
+      - name: Repeat concurrency-sensitive JVM ownership tests three times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            gradle :app:testDebugUnitTest --tests '*CodecCallbackOwnershipTest' \
+              --rerun --no-daemon --console=plain 2>&1 | tee "repeat-ownership-${i}.log"
+            ITER="$i" python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          it = os.environ["ITER"]
+          files = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*CodecCallbackOwnershipTest*.xml"))
+          assert files, f"iteration {it}: no CodecCallbackOwnershipTest JUnit XML emitted"
+          total = failed = errors = skipped = 0
+          for f in files:
+              root = ET.parse(f).getroot()
+              total += int(root.attrib.get("tests", 0))
+              failed += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+          assert total > 0 and failed == 0 and errors == 0, (it, total, failed, errors)
+          print(f"iteration {it}: tests={total} failed={failed} errors={errors} skipped={skipped}")
+          PY
+          done
+
+      - name: Verify exact broad JVM test counts and target class execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/report_gradle_test_results.py --repo . \
+            --output qualification-jvm-summary.txt \
+            --classes-file qualification-jvm-classes.txt
+          tee -a qualification-jvm-summary.txt < qualification-jvm-classes.txt
+          grep -q 'CodecCallbackOwnershipTest' qualification-jvm-classes.txt
+
+      - name: Enable KVM for hardware-accelerated emulator boot
+        shell: bash
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            ls -la /dev/kvm
+          else
+            echo "::warning::/dev/kvm missing; emulator will use software acceleration"
+          fi
+
+      - name: Boot Android emulator and execute :app:connectedDebugAndroidTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/phase03b-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phase03b-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          IMAGE='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$IMAGE"
+          echo no | avdmanager create avd -n phase03b -k "$IMAGE" --device pixel_7 --force --path "$ANDROID_AVD_HOME/phase03b.avd"
+          adb start-server
+          emulator -avd phase03b -no-window -no-audio -no-boot-anim -no-snapshot \
+            -camera-back none -accel on -gpu swiftshader_indirect > emulator.log 2>&1 &
+          EMU_PID=$!
+          cleanup() { kill "$EMU_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          timeout 240 adb wait-for-device
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          {
+            echo "emulator_api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "emulator_release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+            echo "emulator_image=$IMAGE"
+            echo "emulator_device=$(adb shell getprop ro.product.model | tr -d '\r')"
+            echo "emulator_abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+            echo "adb_devices=$(adb devices | tail -n +2 | tr '\n' ';')"
+          } | tee qualification-emulator.txt
+          RC=0
+          gradle :app:connectedDebugAndroidTest --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          roots = [
+              Path("app/build/outputs/androidTest-results/connected"),
+              Path("app/build/test-results/connectedDebugAndroidTest"),
+          ]
+          files = [f for r in roots if r.is_dir() for f in r.rglob("TEST-*.xml")]
+          print("instrumentation XML files:", len(files))
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          per_class = {}
+          for f in files:
+              root = ET.parse(f).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+              cls = root.attrib.get("name") or f.stem.replace("TEST-", "")
+              per_class[cls] = {k: int(root.attrib.get(k, 0)) for k in totals}
+          for cls, c in sorted(per_class.items()):
+              print("class", cls, c)
+          print("instrumentation totals", totals)
+          assert totals["tests"] > 0, "zero instrumentation tests executed"
+          for required in ("BaseEncoderCallbackRetirementTest", "BaseEncoderRecoveryLifecycleTest"):
+              found = [c for cls, c in per_class.items() if required in cls and c["tests"] > 0]
+              assert found, f"required instrumentation class did not execute: {required}"
+          Path("qualification-instrumentation-summary.txt").write_text(
+              "total " + str(totals) + "\n" +
+              "\n".join(f"{k}: {v}" for k, v in sorted(per_class.items())) + "\n")
+          PY
+          REPORT_RC=$?
+          if [ "$REPORT_RC" -ne 0 ]; then exit "$REPORT_RC"; fi
+          exit "$RC"
+
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase03b-qualification-${{ github.sha }}
+          path: |
+            qualification-toolchain.txt
+            qualification-compile.log
+            tools/jvm-harness/out/broad-gradle/
+            repeat-ownership-*.log
+            qualification-jvm-summary.txt
+            qualification-jvm-classes.txt
+            qualification-emulator.txt
+            qualification-instrumentation.log
+            qualification-instrumentation-summary.txt
+            emulator.log
+            app/build/test-results/**/*.xml
+            app/build/outputs/androidTest-results/connected/**/*.xml
+            app/build/reports/lint-results-*
+          if-no-files-found: warn
+          retention-days: 30
