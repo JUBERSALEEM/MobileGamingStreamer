@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 import android.graphics.ImageFormat
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
@@ -13,12 +14,17 @@ import com.pedro.encoder.CodecErrorCallback
 import com.pedro.encoder.Frame
 import java.nio.ByteBuffer
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.Mockito
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,12 +43,12 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class BaseEncoderCallbackRetirementTest {
-    private class FakeCodec(
-        private val timeline: MutableList<String>,
+    private class FakeCodecState(
+        val timeline: MutableList<String>,
         val onCheckBuffer: () -> Unit,
         val onDequeueInput: (() -> Unit)? = null,
         val onDequeueOutput: (() -> Unit)? = null
-    ) : MediaCodec() {
+    ) {
         val callback = AtomicReference<MediaCodec.Callback?>(null)
         val handler = AtomicReference<Handler?>(null)
         val inputBuffers = arrayOf(ByteBuffer.allocateDirect(256))
@@ -52,53 +58,65 @@ class BaseEncoderCallbackRetirementTest {
         val released = AtomicBoolean(false)
         var dequeuedIndex = -1
         var dequeueOutputIndex = -1
-
-        override fun setCallback(cb: MediaCodec.Callback, handler: Handler?) {
-            callback.set(cb)
-            this.handler.set(handler)
-        }
-        override fun start() {
-            timeline.add("start")
-            started.set(true)
-        }
-        override fun flush() { timeline.add("flush") }
-        override fun stop() {
-            timeline.add("stop")
-            started.set(false)
-        }
-        override fun release() {
-            timeline.add("release")
-            released.set(true)
-        }
-        override fun getInputBuffer(index: Int): ByteBuffer = inputBuffers[index]
-        override fun getOutputBuffer(index: Int): ByteBuffer = outputBuffers[index]
-        override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
-            timeline.add("queueInputBuffer")
-        }
-        override fun releaseOutputBuffer(index: Int, render: Boolean) {
-            timeline.add("releaseOutputBuffer")
-        }
-        override fun dequeueInputBuffer(timeoutUs: Long): Int {
-            onDequeueInput?.invoke()
-            timeline.add("dequeueInputBuffer")
-            return -1
-        }
-        override fun dequeueOutputBuffer(info: MediaCodec.BufferInfo, timeoutUs: Long): Int {
-            onDequeueOutput?.invoke()
-            timeline.add("dequeueOutputBuffer")
-            val result = if (dequeuedIndex >= 0) dequeuedIndex else dequeueOutputIndex
-            dequeuedIndex = -1
-            dequeueOutputIndex = -1
-            if (result >= 0) info.set(0, 4, 0, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-            return result
-        }
-        override fun getOutputFormat(): MediaFormat {
-            timeline.add("getOutputFormat")
-            return format
-        }
     }
 
-    private class TestEncoder(
+    private val fakeStates = java.util.Collections.synchronizedMap(IdentityHashMap<MediaCodec, FakeCodecState>())
+    private val MediaCodec.fakeState: FakeCodecState get() = fakeStates[this]!!
+
+    private fun FakeCodec(
+        timeline: MutableList<String>,
+        onCheckBuffer: () -> Unit,
+        onDequeueInput: (() -> Unit)? = null,
+        onDequeueOutput: (() -> Unit)? = null
+    ): MediaCodec {
+        val state = FakeCodecState(timeline, onCheckBuffer, onDequeueInput, onDequeueOutput)
+        val codec = Mockito.mock(MediaCodec::class.java)
+        fakeStates[codec] = state
+        Mockito.doAnswer { inv ->
+            state.callback.set(inv.getArgument(0)); state.handler.set(inv.getArgument(1)); null
+        }.`when`(codec).setCallback(any(), any())
+        Mockito.doAnswer { inv ->
+            timeline.add("start"); state.started.set(true); null
+        }.`when`(codec).start()
+        Mockito.doAnswer { timeline.add("flush"); null }.`when`(codec).flush()
+        Mockito.doAnswer { inv ->
+            timeline.add("stop"); state.started.set(false); null
+        }.`when`(codec).stop()
+        Mockito.doAnswer { inv ->
+            timeline.add("release"); state.released.set(true); null
+        }.`when`(codec).release()
+        Mockito.doAnswer { inv -> state.inputBuffers[inv.getArgument<Int>(0)] }
+            .`when`(codec).getInputBuffer(anyInt())
+        Mockito.doAnswer { inv -> state.outputBuffers[inv.getArgument<Int>(0)] }
+            .`when`(codec).getOutputBuffer(anyInt())
+        Mockito.doAnswer { inv ->
+            timeline.add("queueInputBuffer"); null
+        }.`when`(codec).queueInputBuffer(anyInt(), anyInt(), anyInt(), anyLong(), anyInt())
+        Mockito.doAnswer { inv ->
+            timeline.add("releaseOutputBuffer"); null
+        }.`when`(codec).releaseOutputBuffer(anyInt(), org.mockito.ArgumentMatchers.anyBoolean())
+        Mockito.doAnswer { inv ->
+            state.onDequeueInput?.invoke()
+            timeline.add("dequeueInputBuffer")
+            -1
+        }.`when`(codec).dequeueInputBuffer(anyLong())
+        Mockito.doAnswer { inv ->
+            state.onDequeueOutput?.invoke()
+            timeline.add("dequeueOutputBuffer")
+            val result = if (state.dequeuedIndex >= 0) state.dequeuedIndex else state.dequeueOutputIndex
+            state.dequeuedIndex = -1
+            state.dequeueOutputIndex = -1
+            if (result >= 0) inv.getArgument<MediaCodec.BufferInfo>(0)
+                .set(0, 4, 0, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+            result
+        }.`when`(codec).dequeueOutputBuffer(any(), anyLong())
+        Mockito.doAnswer { inv ->
+            timeline.add("getOutputFormat"); state.format
+        }.`when`(codec).getOutputFormat()
+        return codec
+    }
+
+    internal open class TestEncoder(
         val timeline: MutableList<String>,
         val onRetirement: (() -> Unit)? = null,
         val quiescenceMs: Long? = null,
@@ -120,11 +138,13 @@ class BaseEncoderCallbackRetirementTest {
             isBufferMode = true
         }
 
+        fun invokeSetCallback() = setCallback()
+        var isRunning: Boolean get() = running; set(value) { running = value }
         fun prepareAsync(): MediaCodec.Callback {
-            setCallback()
+            invokeSetCallback()
             fake.start()
-            running = true
-            return fake.callback.get()!!
+            isRunning = true
+            return fake.fakeState.callback.get()!!
         }
 
         fun drainSynchronously() {
@@ -136,16 +156,16 @@ class BaseEncoderCallbackRetirementTest {
 
         fun stopNow() = stop(false)
         fun ownership(): CodecCallbackOwnership<MediaCodec> = getCallbackOwnership()
-        fun installReplacement(): Pair<MediaCodec.Callback, FakeCodec> {
+        fun installReplacement(): Pair<MediaCodec.Callback, MediaCodec> {
             val replacement = FakeCodec(timeline, onCheckBuffer)
             codec = replacement
             return prepareAsyncFor(replacement) to replacement
         }
-        private fun prepareAsyncFor(target: FakeCodec): MediaCodec.Callback {
-            setCallback()
+        private fun prepareAsyncFor(target: MediaCodec): MediaCodec.Callback {
+            invokeSetCallback()
             target.start()
-            running = true
-            return target.callback.get()!!
+            isRunning = true
+            return target.fakeState.callback.get()!!
         }
 
         override fun onRetirementStarted(retiredGeneration: Long) {
@@ -215,15 +235,15 @@ class BaseEncoderCallbackRetirementTest {
         val encoder = TestEncoder(tl)
         val cb = encoder.prepareAsync()
         cb.onOutputBufferAvailable(encoder.fake, 0, bufferInfo())
-        cb.onOutputFormatChanged(encoder.fake, encoder.fake.format)
+        cb.onOutputFormatChanged(encoder.fake, encoder.fake.fakeState.format)
         assertEquals(1, encoder.outputDispatches.get())
         assertEquals(1, encoder.sentFrames.get())
         assertEquals(1, encoder.formatDispatches.get())
         assertEquals(0, encoder.stopImpCalls.get())
-        assertFalse(encoder.fake.released.get())
+        assertFalse(encoder.fake.fakeState.released.get())
         encoder.stopNow()
         assertEquals("QUIESCENT", encoder.lastTeardownResult)
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -245,7 +265,7 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec must not be released while callback active", encoder.fake.released.get())
+        assertFalse("codec must not be released while callback active", encoder.fake.fakeState.released.get())
         val before = encoder.inputDispatches.get()
         cb.onInputBufferAvailable(encoder.fake, 0)
         assertEquals("late input callback was admitted", before, encoder.inputDispatches.get())
@@ -253,7 +273,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(inFlight, "input callback")
         joinThread(stopper, "stop")
         assertEquals("QUIESCENT", encoder.lastTeardownResult)
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     @Test fun raceA2_outputCallbackArrivingAfterRetirementStartIsRejected() {
@@ -271,14 +291,14 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse(encoder.fake.released.get())
+        assertFalse(encoder.fake.fakeState.released.get())
         val framesBefore = encoder.sentFrames.get()
         cb.onOutputBufferAvailable(encoder.fake, 0, bufferInfo())
         assertEquals("late output callback forwarded a frame", framesBefore, encoder.sentFrames.get())
         release.countDown()
         joinThread(inFlight, "output callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     @Test fun raceA3_formatCallbackArrivingAfterRetirementStartIsRejected() {
@@ -296,12 +316,12 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        cb.onOutputFormatChanged(encoder.fake, encoder.fake.format)
+        cb.onOutputFormatChanged(encoder.fake, encoder.fake.fakeState.format)
         assertEquals("late format callback forwarded format", 0, encoder.forwardedFormats.get())
         release.countDown()
         joinThread(inFlight, "in-flight callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     @Test fun raceA4_errorCallbackArrivingAfterRetirementStartIsRejected() {
@@ -331,7 +351,7 @@ class BaseEncoderCallbackRetirementTest {
         release.countDown()
         joinThread(inFlight, "in-flight callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -354,7 +374,7 @@ class BaseEncoderCallbackRetirementTest {
         stopper.start()
         await(retired, "retirement start")
         assertFalse("stopImp ran under an admitted callback", tl.contains("stopImp"))
-        assertFalse("codec released under an admitted callback", encoder.fake.released.get())
+        assertFalse("codec released under an admitted callback", encoder.fake.fakeState.released.get())
         release.countDown()
         joinThread(inFlight, "admitted callback")
         joinThread(stopper, "stop")
@@ -385,13 +405,13 @@ class BaseEncoderCallbackRetirementTest {
         stopper.start()
         await(retired, "retirement start")
         afterRetirement.set(true)
-        cb.onOutputFormatChanged(encoder.fake, encoder.fake.format)
+        cb.onOutputFormatChanged(encoder.fake, encoder.fake.fakeState.format)
         assertEquals("format forwarded after retirement", 0, encoder.forwardedFormats.get())
         release.countDown()
         joinThread(inFlight, "admitted callback")
         joinThread(stopper, "stop")
         assertEquals(0, encoder.sentFrames.get())
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     @Test fun raceB3_admittedCallbackFailureCannotTriggerRecoveryAgainstReplacement() {
@@ -426,7 +446,7 @@ class BaseEncoderCallbackRetirementTest {
         assertEquals("old callback triggered recovery", 0, errorCalls.get())
         assertEquals(0, encoder.stopImpCalls.get())
         assertFalse("replacement codec must not be released by old teardown", replacement.released.get())
-        assertTrue("retired codec must be released", encoder.fake.released.get())
+        assertTrue("retired codec must be released", encoder.fake.fakeState.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -439,16 +459,16 @@ class BaseEncoderCallbackRetirementTest {
         val retired = CountDownLatch(1)
         val encoder = TestEncoder(tl, onRetirement = { retired.countDown() },
             onDequeueInput = { entered.countDown(); await(release, "dequeueInputBuffer") })
-        encoder.setCallback()
+        encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.running = true
+        encoder.isRunning = true
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()
         await(entered, "dequeueInputBuffer entry")
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec released during in-flight dequeueInputBuffer", encoder.fake.released.get())
+        assertFalse("codec released during in-flight dequeueInputBuffer", encoder.fake.fakeState.released.get())
         assertFalse("flush ran during in-flight dequeueInputBuffer", tl.contains("flush"))
         assertFalse("stopImp ran during in-flight dequeueInputBuffer", tl.contains("stopImp"))
         release.countDown()
@@ -466,16 +486,16 @@ class BaseEncoderCallbackRetirementTest {
         val retired = CountDownLatch(1)
         val encoder = TestEncoder(tl, onRetirement = { retired.countDown() },
             onDequeueOutput = { entered.countDown(); await(release, "dequeueOutputBuffer") })
-        encoder.setCallback()
+        encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.running = true
+        encoder.isRunning = true
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()
         await(entered, "dequeueOutputBuffer entry")
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec released during in-flight dequeueOutputBuffer", encoder.fake.released.get())
+        assertFalse("codec released during in-flight dequeueOutputBuffer", encoder.fake.fakeState.released.get())
         assertFalse("flush ran during in-flight dequeueOutputBuffer", tl.contains("flush"))
         release.countDown()
         joinThread(drain, "synchronous drain")
@@ -492,10 +512,10 @@ class BaseEncoderCallbackRetirementTest {
         val retired = CountDownLatch(1)
         val encoder = TestEncoder(tl, onRetirement = { retired.countDown() },
             onCheckBuffer = { entered.countDown(); await(release, "checkBuffer") })
-        encoder.setCallback()
+        encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.running = true
-        encoder.fake.dequeueOutputIndex = 0
+        encoder.isRunning = true
+        encoder.fake.fakeState.dequeueOutputIndex = 0
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()
         await(entered, "synchronous drain output entry")
@@ -507,7 +527,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(drain, "synchronous drain")
         joinThread(stopper, "stop")
         assertEquals("stale media forwarded by synchronous drain", 0, encoder.sentFrames.get())
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -540,7 +560,7 @@ class BaseEncoderCallbackRetirementTest {
         assertTrue("stopImp must follow admitted callback exit",
             tl.indexOf("stopImp") > tl.indexOf("callbackExit"))
         assertTrue(tl.indexOf("release") > tl.indexOf("stopImp"))
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     @Test fun quiescenceTimeoutFailsClosedAndDefersTeardown() {
@@ -560,13 +580,13 @@ class BaseEncoderCallbackRetirementTest {
         await(retired, "retirement start")
         joinThread(stopper, "stop")
         assertEquals("TIMED_OUT", encoder.lastTeardownResult)
-        assertFalse("must not release codec on quiescence timeout", encoder.fake.released.get())
+        assertFalse("must not release codec on quiescence timeout", encoder.fake.fakeState.released.get())
         assertEquals(0, encoder.stopImpCalls.get())
         assertFalse(tl.contains("flush"))
         release.countDown()
         joinThread(inFlight, "admitted callback")
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -593,12 +613,12 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(stopper, "stop")
         assertEquals("INTERRUPTED", encoder.lastTeardownResult)
         assertTrue("interrupt flag must be preserved", interruptedFlag.get())
-        assertFalse("must not release codec on interruption", encoder.fake.released.get())
+        assertFalse("must not release codec on interruption", encoder.fake.fakeState.released.get())
         assertFalse(tl.contains("flush"))
         release.countDown()
         joinThread(inFlight, "admitted callback")
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -630,7 +650,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(inFlight, "re-entrant callback")
         assertFalse("codec was released underneath re-entrant callback", releasedInsideCallback.get())
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -650,7 +670,7 @@ class BaseEncoderCallbackRetirementTest {
             Thread { encoder.stopNow(); done.countDown() }.start()
         }
         assertTrue("Concurrent stop/callback deadlock", done.await(8, TimeUnit.SECONDS))
-        assertTrue(encoder.fake.released.get())
+        assertTrue(encoder.fake.fakeState.released.get())
         assertEquals("teardown must run exactly once", 1, encoder.stopImpCalls.get())
     }
 
@@ -664,13 +684,13 @@ class BaseEncoderCallbackRetirementTest {
         val second = TestEncoder(tl)
         val newCb = second.prepareAsync()
         oldCb.onOutputBufferAvailable(first.fake, 0, bufferInfo())
-        oldCb.onOutputFormatChanged(first.fake, first.fake.format)
+        oldCb.onOutputFormatChanged(first.fake, first.fake.fakeState.format)
         oldCb.onInputBufferAvailable(first.fake, 0)
         assertEquals(0, first.outputDispatches.get())
         assertEquals(0, first.formatDispatches.get())
         assertEquals(0, first.inputDispatches.get())
         newCb.onOutputBufferAvailable(second.fake, 0, bufferInfo())
-        newCb.onOutputFormatChanged(second.fake, second.fake.format)
+        newCb.onOutputFormatChanged(second.fake, second.fake.fakeState.format)
         assertEquals(1, second.outputDispatches.get())
         assertEquals(1, second.formatDispatches.get())
         second.stopNow()

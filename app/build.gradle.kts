@@ -210,6 +210,9 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Inline mock maker (API 28+) mocks final framework classes such as MediaCodec
+    // so BaseEncoder lifecycle instrumentation runs against deterministic codec doubles.
+    androidTestImplementation("org.mockito:mockito-android:5.25.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
