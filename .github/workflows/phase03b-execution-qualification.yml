@@ -204,6 +204,7 @@ jobs:
           RC=0
           timeout 600 gradle :app:connectedDebugAndroidTest --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
           timeout 30 adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
+          { echo "adb_devices=$(adb devices 2>&1 | tr '\n' ';')"; free -m; ps aux | grep -i -E 'qemu|emulator' | grep -v grep || true; } > qualification-emulator-health.txt 2>&1 || true
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -280,6 +281,8 @@ jobs:
           print("::notice title=Phase03B instrumentation XMLs::" + _esc(" ; ".join(_xmls[:20])))
           import xml.etree.ElementTree as _ET
           _fails = []
+          for _xml in _xmls[:3]:
+              _fails.append(_P(_xml).read_text(errors="replace")[:2000])
           for _xml in _xmls:
               try:
                   _root = _ET.parse(_xml).getroot()
@@ -290,7 +293,10 @@ jobs:
                               _fails.append(f"{_case.get('classname')}.{_case.get('name')}: {(_node.get('message') or '')[:400]} :: {( _node.text or '')[:600]}")
               except Exception:
                   pass
-          print("::error::[Phase03B instrumentation JUnit] " + _esc(" || ".join(_fails)[:3000]))
+          print("::error::[Phase03B instrumentation JUnit] " + _esc(" || ".join(_fails)[:4500]))
+          _hc = _P("qualification-emulator-health.txt")
+          if _hc.exists():
+              print("::error::[Phase03B emulator health] " + _esc(_hc.read_text(errors="replace")[:1500]))
           _lc = _P("qualification-logcat.txt")
           if _lc.exists():
               _lct = " || ".join(x.strip() for x in _lc.read_text(errors="replace").splitlines()[-120:] if x.strip())
@@ -319,6 +325,7 @@ jobs:
             qualification-emulator.txt
             qualification-instrumentation.log
             qualification-logcat.txt
+            qualification-emulator-health.txt
             qualification-instrumentation-summary.txt
             emulator.log
             app/build/test-results/**/*.xml
