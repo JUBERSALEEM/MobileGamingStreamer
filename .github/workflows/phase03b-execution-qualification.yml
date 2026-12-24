@@ -61,7 +61,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +e
           timeout 240 python3 scripts/precache_robolectric_sdks.py
+          echo "precache_robolectric_sdks_rc=$?"
+          set -e
           # scene-engine pins Robolectric 4.14.1, whose SDK 35 artifact differs
           # from the 4.17 artifact cached by the repository script.
           VERSION="15-robolectric-12650502-i7"
