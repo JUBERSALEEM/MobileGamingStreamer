@@ -93,6 +93,7 @@ object VideoPipelineProbe {
     }
 
     /** Begin a fresh generation for one owner, clearing ONLY that owner's evidence. */
+    @JvmStatic
     fun beginOwnerCodecGeneration(ownerId: String): Long = synchronized(lock) {
         require(ownerId.isNotBlank())
         nextCodecGeneration += 1L
@@ -106,14 +107,17 @@ object VideoPipelineProbe {
         ownerIdentities[ownerId]?.generation ?: 0L
     }
 
+    @JvmStatic
     fun ownerCodecEvidence(ownerId: String, generation: Long): CodecIdentityEvidence? = synchronized(lock) {
         ownerIdentities[ownerId]?.takeIf { generation > 0L && it.generation == generation }
     }
 
+    @JvmStatic
     fun clearOwnerCodecEvidence(ownerId: String) = synchronized(lock) {
         ownerIdentities.remove(ownerId)
     }
 
+    @JvmStatic
     fun recordOwnerVideoFormat(ownerId: String, generation: Long, mime: String?,
                                width: Int = -1, height: Int = -1,
                                codecName: String? = null) = synchronized(lock) {
@@ -126,6 +130,7 @@ object VideoPipelineProbe {
         )
     }
 
+    @JvmStatic
     fun recordOwnerParameterSetCodec(ownerId: String, generation: Long, codec: String) = synchronized(lock) {
         if (generation <= 0L) return@synchronized
         val normalized = codec.lowercase().takeIf { it == "avc" || it == "hevc" } ?: return@synchronized
