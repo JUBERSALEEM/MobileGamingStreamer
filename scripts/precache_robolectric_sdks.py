@@ -38,9 +38,9 @@ SDK_VERSIONS = {
     35: "15-robolectric-13954326-i7",
 }
 TEST_MODULES = ("app", "scene-engine", "rtmp-transport")
-CONNECT_TIMEOUT = 15
-MAX_TIME = 120
-RETRIES = 3
+CONNECT_TIMEOUT = 8
+MAX_TIME = 45
+RETRIES = 2
 
 
 def required_sdks(root: Path) -> set[int]:
