@@ -187,9 +187,14 @@ jobs:
           echo no | avdmanager create avd -n phase03b -k "$IMAGE" --device pixel_7 --force --path "$ANDROID_AVD_HOME/phase03b.avd"
           adb start-server
           emulator -avd phase03b -no-window -no-audio -no-boot-anim -no-snapshot \
-            -camera-back none -accel on -gpu swiftshader_indirect > emulator.log 2>&1 &
+            -camera-back none -accel on -gpu swiftshader_indirect -memory 3072 -cores 2 > emulator.log 2>&1 &
           EMU_PID=$!
-          cleanup() { kill "$EMU_PID" 2>/dev/null || true; }
+          ( while kill -0 "$EMU_PID" 2>/dev/null; do
+              timeout 5 adb logcat -d -t 600 > qualification-logcat-live.txt 2>/dev/null || true
+              sleep 2
+            done ) &
+          LOGCAT_PID=$!
+          cleanup() { kill "$LOGCAT_PID" "$EMU_PID" 2>/dev/null || true; }
           trap cleanup EXIT
           timeout 240 adb wait-for-device
           timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
@@ -297,7 +302,8 @@ jobs:
           _hc = _P("qualification-emulator-health.txt")
           if _hc.exists():
               print("::error::[Phase03B emulator health] " + _esc(_hc.read_text(errors="replace")[:1500]))
-          _lc = _P("qualification-logcat.txt")
+          _lc = _P("qualification-logcat-live.txt")
+          if not _lc.exists(): _lc = _P("qualification-logcat.txt")
           if _lc.exists():
               _lct = " || ".join(x.strip() for x in _lc.read_text(errors="replace").splitlines()[-120:] if x.strip())
               print("::error::[Phase03B logcat tail] " + _esc(_lct[:2500]))
@@ -325,6 +331,7 @@ jobs:
             qualification-emulator.txt
             qualification-instrumentation.log
             qualification-logcat.txt
+            qualification-logcat-live.txt
             qualification-emulator-health.txt
             qualification-instrumentation-summary.txt
             emulator.log
