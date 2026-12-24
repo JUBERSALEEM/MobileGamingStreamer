@@ -41,81 +41,89 @@ import org.junit.runner.RunWith
  *
  * Instrumentation only (Android runtime); not a physical-device video claim.
  */
+private class FakeCodecState(
+    val timeline: MutableList<String>,
+    val onCheckBuffer: () -> Unit,
+    val onDequeueInput: (() -> Unit)? = null,
+    val onDequeueOutput: (() -> Unit)? = null
+) {
+    val callback = AtomicReference<MediaCodec.Callback?>(null)
+    val handler = AtomicReference<Handler?>(null)
+    val inputBuffers = arrayOf(ByteBuffer.allocateDirect(256))
+    val outputBuffers = arrayOf(ByteBuffer.allocateDirect(256).apply { put(0, 0x65.toByte()) })
+    val format: MediaFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 64, 64)
+    val started = AtomicBoolean(false)
+    val released = AtomicBoolean(false)
+    var dequeuedIndex = -1
+    var dequeueOutputIndex = -1
+}
+
+private val fakeStates = java.util.Collections.synchronizedMap(IdentityHashMap<MediaCodec, FakeCodecState>())
+private val MediaCodec.fakeState: FakeCodecState get() = fakeStates[this]!!
+
+private fun FakeCodec(
+    timeline: MutableList<String>,
+    onCheckBuffer: () -> Unit,
+    onDequeueInput: (() -> Unit)? = null,
+    onDequeueOutput: (() -> Unit)? = null
+): MediaCodec {
+    val state = FakeCodecState(timeline, onCheckBuffer, onDequeueInput, onDequeueOutput)
+    val codec = Mockito.mock(MediaCodec::class.java)
+    fakeStates[codec] = state
+    Mockito.doAnswer { inv ->
+        state.callback.set(inv.getArgument(0)); state.handler.set(inv.getArgument(1)); null
+    }.`when`(codec).setCallback(any(), any())
+    Mockito.doAnswer { inv ->
+        timeline.add("start"); state.started.set(true); null
+    }.`when`(codec).start()
+    Mockito.doAnswer { timeline.add("flush"); null }.`when`(codec).flush()
+    Mockito.doAnswer { inv ->
+        timeline.add("stop"); state.started.set(false); null
+    }.`when`(codec).stop()
+    Mockito.doAnswer { inv ->
+        timeline.add("release"); state.released.set(true); null
+    }.`when`(codec).release()
+    Mockito.doAnswer { inv -> state.inputBuffers[inv.getArgument<Int>(0)] }
+        .`when`(codec).getInputBuffer(anyInt())
+    Mockito.doAnswer { inv -> state.outputBuffers[inv.getArgument<Int>(0)] }
+        .`when`(codec).getOutputBuffer(anyInt())
+    Mockito.doAnswer { inv ->
+        timeline.add("queueInputBuffer"); null
+    }.`when`(codec).queueInputBuffer(anyInt(), anyInt(), anyInt(), anyLong(), anyInt())
+    Mockito.doAnswer { inv ->
+        timeline.add("releaseOutputBuffer"); null
+    }.`when`(codec).releaseOutputBuffer(anyInt(), org.mockito.ArgumentMatchers.anyBoolean())
+    Mockito.doAnswer { inv ->
+        state.onDequeueInput?.invoke()
+        timeline.add("dequeueInputBuffer")
+        -1
+    }.`when`(codec).dequeueInputBuffer(anyLong())
+    Mockito.doAnswer { inv ->
+        state.onDequeueOutput?.invoke()
+        timeline.add("dequeueOutputBuffer")
+        val result = if (state.dequeuedIndex >= 0) state.dequeuedIndex else state.dequeueOutputIndex
+        state.dequeuedIndex = -1
+        state.dequeueOutputIndex = -1
+        if (result >= 0) inv.getArgument<MediaCodec.BufferInfo>(0)
+            .set(0, 4, 0, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+        result
+    }.`when`(codec).dequeueOutputBuffer(any(), anyLong())
+    Mockito.doAnswer { inv ->
+        timeline.add("getOutputFormat"); state.format
+    }.`when`(codec).getOutputFormat()
+    return codec
+}
+
+private fun codecException(message: String, recoverable: Boolean = false,
+    transient: Boolean = false): MediaCodec.CodecException =
+    Mockito.mock(MediaCodec.CodecException::class.java).also {
+        Mockito.`when`(it.isRecoverable).thenReturn(recoverable)
+        Mockito.`when`(it.isTransient).thenReturn(transient)
+        Mockito.`when`(it.message).thenReturn(message)
+    }
+
 @RunWith(AndroidJUnit4::class)
 class BaseEncoderCallbackRetirementTest {
-    private class FakeCodecState(
-        val timeline: MutableList<String>,
-        val onCheckBuffer: () -> Unit,
-        val onDequeueInput: (() -> Unit)? = null,
-        val onDequeueOutput: (() -> Unit)? = null
-    ) {
-        val callback = AtomicReference<MediaCodec.Callback?>(null)
-        val handler = AtomicReference<Handler?>(null)
-        val inputBuffers = arrayOf(ByteBuffer.allocateDirect(256))
-        val outputBuffers = arrayOf(ByteBuffer.allocateDirect(256).apply { put(0, 0x65.toByte()) })
-        val format: MediaFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 64, 64)
-        val started = AtomicBoolean(false)
-        val released = AtomicBoolean(false)
-        var dequeuedIndex = -1
-        var dequeueOutputIndex = -1
-    }
-
-    private val fakeStates = java.util.Collections.synchronizedMap(IdentityHashMap<MediaCodec, FakeCodecState>())
-    private val MediaCodec.fakeState: FakeCodecState get() = fakeStates[this]!!
-
-    private fun FakeCodec(
-        timeline: MutableList<String>,
-        onCheckBuffer: () -> Unit,
-        onDequeueInput: (() -> Unit)? = null,
-        onDequeueOutput: (() -> Unit)? = null
-    ): MediaCodec {
-        val state = FakeCodecState(timeline, onCheckBuffer, onDequeueInput, onDequeueOutput)
-        val codec = Mockito.mock(MediaCodec::class.java)
-        fakeStates[codec] = state
-        Mockito.doAnswer { inv ->
-            state.callback.set(inv.getArgument(0)); state.handler.set(inv.getArgument(1)); null
-        }.`when`(codec).setCallback(any(), any())
-        Mockito.doAnswer { inv ->
-            timeline.add("start"); state.started.set(true); null
-        }.`when`(codec).start()
-        Mockito.doAnswer { timeline.add("flush"); null }.`when`(codec).flush()
-        Mockito.doAnswer { inv ->
-            timeline.add("stop"); state.started.set(false); null
-        }.`when`(codec).stop()
-        Mockito.doAnswer { inv ->
-            timeline.add("release"); state.released.set(true); null
-        }.`when`(codec).release()
-        Mockito.doAnswer { inv -> state.inputBuffers[inv.getArgument<Int>(0)] }
-            .`when`(codec).getInputBuffer(anyInt())
-        Mockito.doAnswer { inv -> state.outputBuffers[inv.getArgument<Int>(0)] }
-            .`when`(codec).getOutputBuffer(anyInt())
-        Mockito.doAnswer { inv ->
-            timeline.add("queueInputBuffer"); null
-        }.`when`(codec).queueInputBuffer(anyInt(), anyInt(), anyInt(), anyLong(), anyInt())
-        Mockito.doAnswer { inv ->
-            timeline.add("releaseOutputBuffer"); null
-        }.`when`(codec).releaseOutputBuffer(anyInt(), org.mockito.ArgumentMatchers.anyBoolean())
-        Mockito.doAnswer { inv ->
-            state.onDequeueInput?.invoke()
-            timeline.add("dequeueInputBuffer")
-            -1
-        }.`when`(codec).dequeueInputBuffer(anyLong())
-        Mockito.doAnswer { inv ->
-            state.onDequeueOutput?.invoke()
-            timeline.add("dequeueOutputBuffer")
-            val result = if (state.dequeuedIndex >= 0) state.dequeuedIndex else state.dequeueOutputIndex
-            state.dequeuedIndex = -1
-            state.dequeueOutputIndex = -1
-            if (result >= 0) inv.getArgument<MediaCodec.BufferInfo>(0)
-                .set(0, 4, 0, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-            result
-        }.`when`(codec).dequeueOutputBuffer(any(), anyLong())
-        Mockito.doAnswer { inv ->
-            timeline.add("getOutputFormat"); state.format
-        }.`when`(codec).getOutputFormat()
-        return codec
-    }
-
     internal open class TestEncoder(
         val timeline: MutableList<String>,
         val onRetirement: (() -> Unit)? = null,
@@ -346,7 +354,7 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        cb.onError(encoder.fake, MediaCodec.CodecException("late"))
+        cb.onError(encoder.fake, codecException("late"))
         assertEquals("stale onError invoked recovery", 0, errorCalls.get())
         release.countDown()
         joinThread(inFlight, "in-flight callback")
@@ -438,14 +446,14 @@ class BaseEncoderCallbackRetirementTest {
         await(retired, "retirement start")
         // Replacement installed while old admitted callback is still inside checkBuffer.
         val (newCb, replacement) = encoder.installReplacement()
-        newCb.onOutputFormatChanged(replacement, replacement.format)
+        newCb.onOutputFormatChanged(replacement, replacement.fakeState.format)
         assertEquals(1, encoder.forwardedFormats.get())
         release.countDown()
         joinThread(inFlight, "admitted callback")
         joinThread(stopper, "stop")
         assertEquals("old callback triggered recovery", 0, errorCalls.get())
         assertEquals(0, encoder.stopImpCalls.get())
-        assertFalse("replacement codec must not be released by old teardown", replacement.released.get())
+        assertFalse("replacement codec must not be released by old teardown", replacement.fakeState.released.get())
         assertTrue("retired codec must be released", encoder.fake.fakeState.released.get())
     }
 
@@ -637,9 +645,9 @@ class BaseEncoderCallbackRetirementTest {
                 entered.countDown()
                 await(release, "checkBuffer")
                 encoder.stopNow()
-                releasedInsideCallback.set(fake.released.get())
+                releasedInsideCallback.set(fake.fakeState.released.get())
                 retired.await(5, TimeUnit.SECONDS)
-                assertFalse("codec must not be released while re-entrant callback holds lease", fake.released.get())
+                assertFalse("codec must not be released while re-entrant callback holds lease", fake.fakeState.released.get())
             }) {}
         val cb = encoder.prepareAsync()
         val inFlight = Thread { cb.onOutputBufferAvailable(encoder.fake, 0, bufferInfo()) }
