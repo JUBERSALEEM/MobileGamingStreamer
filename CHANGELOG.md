@@ -1,3 +1,7 @@
+## 0.5.84-dev
+- Bump versionName from 0.5.83 to 0.5.84 and versionCode from 94 to 95 for a version-bumped APK-only release preparation; development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Local JVM, Android compilation, emulator instrumentation and release APK build remain BLOCKED / NOT EXECUTED in this sandbox (no JDK/Gradle/Android SDK/emulator and no egress to Gradle/Maven/Google SDK hosts); no hosted CI was dispatched. Physical-device and receiver validation remain PENDING.
+
 ## 0.5.83-dev (Phase 03B follow-up)
 - Lower dual-path CBR guard to API 21 to match classic rate control when the selected codec advertises CBR (VBR fallback preserved).
 - Align local MP4 recording csd-0 BT.709 colour metadata with patched RTMP streaming SPS/PPS on the classic path.

@@ -35,8 +35,8 @@ from verify_native_pages import inspect_apk, native_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_ID = "com.jubersaleem.mobilegamingstreamer"
-VERSION_NAME = "0.5.83"
-VERSION_CODE = 94
+VERSION_NAME = "0.5.84"
+VERSION_CODE = 95
 DEV_CERT_SHA256 = "9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b"
 REQUIRED_ENV_VARS = (
     "MGS_PRODUCTION_KEYSTORE",

@@ -4,9 +4,9 @@ An Android-first mobile livestreaming app. The first device-validation target is
 
 ## Current development version
 
-- App version: **0.5.83-dev**
-- Android version code: **94**
-- Installable test APK: **MobileGamingStreamer-0.5.83-release.apk** (published by CI as a pre-release; pull-request runs upload an Actions artifact only)
+- App version: **0.5.84-dev**
+- Android version code: **95**
+- Installable test APK: **MobileGamingStreamer-0.5.84-release.apk** (published by CI as a pre-release; pull-request runs upload an Actions artifact only)
 - Releases page: https://github.com/JUBERSALEEM/MobileGamingStreamer/releases
 
 ## Current implementation
@@ -33,8 +33,8 @@ An Android-first mobile livestreaming app. The first device-validation target is
 ## Install the latest test APK from your phone
 
 1. Open the [GitHub Releases page](https://github.com/JUBERSALEEM/MobileGamingStreamer/releases).
-2. Select the newest entry marked **Pre-release**. Its title starts with **MobileGamingStreamer v0.5.83**.
-3. Under **Assets**, tap **MobileGamingStreamer-0.5.83-release.apk**. Do not download the source-code ZIP files.
+2. Select the newest entry marked **Pre-release**. Its title starts with **MobileGamingStreamer v0.5.84**.
+3. Under **Assets**, tap **MobileGamingStreamer-0.5.84-release.apk**. Do not download the source-code ZIP files.
 4. If GitHub displays an asset download warning, choose Download anyway, then open the downloaded APK and allow your browser/file manager to install unknown apps if Android asks.
 5. Install the APK. The development-signed package is separate from a future Play Store package and may install alongside another package variant.
 
