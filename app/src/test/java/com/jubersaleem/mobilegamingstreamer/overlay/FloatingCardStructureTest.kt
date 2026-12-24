@@ -214,7 +214,7 @@ class FloatingCardStructureTest {
         assertTrue(render.contains("floatingStatusFor("))
         listOf("FloatingStatus.LIVE", "FloatingStatus.STOPPING", "FloatingStatus.RECONNECTING", "FloatingStatus.STARTING", "FloatingStatus.ERROR", "FloatingStatus.IDLE")
             .forEach { assertTrue("$it must be rendered", render.contains(it)) }
-        assertTrue("stop request is cleared only when not live or starting", service.contains("if (!broadcastActive && !broadcastStarting) stopRequested = false"))
+        assertTrue("stop request is cleared only when not live or starting", service.contains("if (!broadcastActive && !broadcastStarting) {\n                stopRequested = false"))
     }
 
     @Test

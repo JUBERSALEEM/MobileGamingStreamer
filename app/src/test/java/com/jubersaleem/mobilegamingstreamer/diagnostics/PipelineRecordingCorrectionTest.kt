@@ -221,6 +221,7 @@ class PipelineRecordingCorrectionTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         Probe.configure(false)
         val gen = Probe.newCodecGeneration()
+        Probe.beginCodecGeneration(gen)
         // A stale previous-generation format/parameter-set is ignored.
         Probe.recordVideoFormat(gen - 1L, "video/avc")
         Probe.recordObservedParameterSetCodec(gen - 1L, "avc")

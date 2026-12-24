@@ -213,7 +213,7 @@ object DiagnosticsReport {
                 val codec = if (destination.selectedCodec == null && destination.verifiedCodec == null) {
                     ""
                 } else {
-                    " • codec ${v(destination.verifiedCodec)} (selected ${v(destination.selectedCodec)})"
+                    " • codec ${v(destination.verifiedCodec ?: NOT_AVAILABLE)} (selected ${v(destination.selectedCodec ?: NOT_AVAILABLE)})"
                 }
                 lines.appendLine(
                     "  - ${safe(destination.label)} [${safe(destination.kind)}] " +

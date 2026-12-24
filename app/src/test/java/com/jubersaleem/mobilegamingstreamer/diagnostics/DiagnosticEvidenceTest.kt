@@ -168,34 +168,37 @@ class DiagnosticEvidenceTest {
 
     @Test fun probeCodecEvidenceIsSessionAndGenerationBound() {
         Probe.configure(false) // clears identity
-        assertNull(Probe.codecIdentityFor(1L))
-        Probe.beginCodecGeneration(1L)
-        Probe.recordVideoFormat(1L, "video/avc", 1920, 1080)
-        Probe.recordObservedParameterSetCodec(1L, "avc")
-        assertEquals("avc", Probe.codecIdentityFor(1L)?.verifiedCodec)
-        assertEquals("video/avc", Probe.codecIdentityFor(1L)?.formatMime)
+        val first = Probe.newCodecGeneration()
+        val second = Probe.newCodecGeneration()
+        val third = Probe.newCodecGeneration()
+        assertNull(Probe.codecIdentityFor(first))
+        Probe.beginCodecGeneration(first)
+        Probe.recordVideoFormat(first, "video/avc", 1920, 1080)
+        Probe.recordObservedParameterSetCodec(first, "avc")
+        assertEquals("avc", Probe.codecIdentityFor(first)?.verifiedCodec)
+        assertEquals("video/avc", Probe.codecIdentityFor(first)?.formatMime)
         // Late callback from an old generation is rejected.
         Probe.recordObservedParameterSetCodec(0L, "hevc")
-        assertEquals("avc", Probe.codecIdentityFor(1L)?.verifiedCodec)
+        assertEquals("avc", Probe.codecIdentityFor(first)?.verifiedCodec)
         // New encoder generation clears old evidence.
-        Probe.beginCodecGeneration(2L)
-        assertNull(Probe.codecIdentityFor(1L))
-        assertNull(Probe.codecIdentityFor(2L)?.verifiedCodec)
-        Probe.recordObservedParameterSetCodec(2L, "hevc")
-        assertEquals("hevc", Probe.codecIdentityFor(2L)?.verifiedCodec)
+        Probe.beginCodecGeneration(second)
+        assertNull(Probe.codecIdentityFor(first))
+        assertNull(Probe.codecIdentityFor(second)?.verifiedCodec)
+        Probe.recordObservedParameterSetCodec(second, "hevc")
+        assertEquals("hevc", Probe.codecIdentityFor(second)?.verifiedCodec)
         // Old-generation callback cannot overwrite current evidence.
-        Probe.recordObservedParameterSetCodec(1L, "avc")
-        Probe.recordVideoFormat(1L, "video/avc")
-        assertEquals("hevc", Probe.codecIdentityFor(2L)?.verifiedCodec)
-        assertNull(Probe.codecIdentityFor(2L)?.formatMime)
+        Probe.recordObservedParameterSetCodec(first, "avc")
+        Probe.recordVideoFormat(first, "video/avc")
+        assertEquals("hevc", Probe.codecIdentityFor(second)?.verifiedCodec)
+        assertNull(Probe.codecIdentityFor(second)?.formatMime)
         // New session clears previous MIME and parameter-set evidence.
         Probe.configure(false)
-        assertNull(Probe.codecIdentityFor(2L))
-        Probe.beginCodecGeneration(3L)
-        Probe.recordVideoFormat(3L, "video/hevc")
-        assertEquals("hevc", Probe.codecIdentityFor(3L)?.verifiedCodec)
+        assertNull(Probe.codecIdentityFor(second))
+        Probe.beginCodecGeneration(third)
+        Probe.recordVideoFormat(third, "video/hevc")
+        assertEquals("hevc", Probe.codecIdentityFor(third)?.verifiedCodec)
         Probe.clearCodecIdentity()
-        assertNull(Probe.codecIdentityFor(3L))
+        assertNull(Probe.codecIdentityFor(third))
     }
 
     @Test fun audioStatusSeparatesLifecycleFromProjectionAndPacketProgress() {
