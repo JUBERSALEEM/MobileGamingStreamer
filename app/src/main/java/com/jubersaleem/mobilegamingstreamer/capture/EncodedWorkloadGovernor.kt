@@ -32,29 +32,41 @@ internal class EncodedWorkloadGovernor {
         if (nowMs < lastMs) history.clear()
         lastMs = nowMs
         val os = status?.takeIf { it in 0..6 && observedAtMs != null && nowMs - observedAtMs in 0..15_000 }
-        // Forecast pressure mirrors ThermalWorkloadPolicy: a finite headroom >= 0.9f is treated
-        // like OS severe status. A forecast never escalates to CRITICAL (that is an OS-only signal).
-        val forecast = headroom?.takeIf { it.isFinite() && it >= 0f }?.let { it >= 0.9f } == true
+        // Headroom is normalized to the severe-throttling threshold: 0.7 is an early
+        // warning band and 0.9 is a constrained band. OS MODERATE (2) is the equivalent
+        // early warning; OS SEVERE (3) and above is constrained. Forecast never means CRITICAL.
+        val warningForecast = headroom?.takeIf { it.isFinite() && it >= 0f }?.let { it >= 0.7f } == true
+        val constrainedForecast = headroom?.takeIf { it.isFinite() && it >= 0f }?.let { it >= 0.9f } == true
+        val thermalWarning = os != null && os >= 2 || warningForecast
+        val thermalConstrained = os != null && os >= 3 || constrainedForecast
         history.keys.retainAll(signals.map { it.id }.toSet())
         return signals.associate { signal ->
             val requested = signal.requestedFps.coerceIn(1, 120)
             val h = history.getOrPut(signal.id) { History(requested) }
             h.fps = minOf(h.fps, requested)
-            val pressure = signal.backpressured || os != null && os >= 3 || forecast
+            val pressure = signal.backpressured || thermalWarning
             if (pressure) { if (h.pressureAt == null) h.pressureAt = nowMs; h.coolAt = null }
             else h.pressureAt = null
             val critical = os != null && os >= 4
             val sustained = h.pressureAt?.let { nowMs - it >= 10_000 } == true
             var tier = if (pressure) Tier.WARNING else Tier.NORMAL
             if (critical || sustained) {
-                h.thermal = h.thermal || (os != null && os >= 3) || forecast
-                h.forecastConstrained = h.forecastConstrained || forecast
-                // Severe (non-critical) cap: at most half the requested FPS, floored at 15, so it
-                // actually reduces a 30 FPS stream (30→15) instead of clamping at a flat 30. Critical
-                // OS pressure keeps the hard 15 FPS floor. A request already at/below 15 is unchanged.
-                val cap = if (critical) 15 else minOf(requested, maxOf(15, requested / 2))
+                h.thermal = h.thermal || thermalWarning
+                h.forecastConstrained = h.forecastConstrained || warningForecast
+                // Sustained early warning reduces cadence by 25%; constrained pressure
+                // or real consumer backpressure halves it. Critical OS pressure uses 15 FPS.
+                // Every cap is bounded by the requested profile and never raises an existing cap.
+                val cap = when {
+                    critical -> 15
+                    signal.backpressured || thermalConstrained -> minOf(requested, maxOf(15, requested / 2))
+                    else -> minOf(requested, maxOf(15, (requested * 3 + 3) / 4))
+                }
                 h.fps = minOf(h.fps, requested, cap)
-                tier = if (critical) Tier.CRITICAL else Tier.CONSTRAINED
+                tier = when {
+                    critical -> Tier.CRITICAL
+                    signal.backpressured || thermalConstrained -> Tier.CONSTRAINED
+                    else -> Tier.WARNING
+                }
             } else if (h.fps < requested) {
                 tier = Tier.RECOVERING
                 // Once a forecast has constrained a group, missing/stale headroom
