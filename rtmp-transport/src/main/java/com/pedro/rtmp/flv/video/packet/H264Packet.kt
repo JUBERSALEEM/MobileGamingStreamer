@@ -20,7 +20,6 @@ import android.util.Log
 import com.pedro.common.VideoCodec
 import com.pedro.common.frame.MediaFrame
 import com.pedro.common.getStartCodeSize
-import com.pedro.common.nal.NalReader
 import com.pedro.common.removeHeader
 import com.pedro.common.removeInfo
 import com.pedro.common.toByteArray
@@ -81,7 +80,7 @@ class H264Packet: BasePacket() {
     header[4] = cts.toByte()
 
     fixedBuffer.rewind()
-    val nals = NalReader.extractNals(fixedBuffer, VideoCodec.H264, true)
+    val nals = extractAccessUnitNals(fixedBuffer)
     if (nals.isEmpty()) return
 
     // In-band SPS/PPS are redundant with the AVCC sequence header, but they can
@@ -125,6 +124,45 @@ class H264Packet: BasePacket() {
     }
     System.arraycopy(header, 0, buffer, 0, header.size)
     callback(FlvPacket(buffer, ts, buffer.size, FlvType.VIDEO))
+  }
+
+
+  /**
+   * Annex-B split that preserves AUD/SEI NALs preceding a picture slice.
+   * Upstream NalReader unconditionally drops AUD/SEI, which loses access-unit
+   * framing and breaks IDR detection when an encoder emits them before IDR.
+   */
+  private fun extractAccessUnitNals(buffer: ByteBuffer): List<ByteBuffer> {
+    val array = buffer.array()
+    val offset = buffer.arrayOffset()
+    val start = offset + buffer.position()
+    val limit = offset + buffer.limit()
+    val units = ArrayList<ByteBuffer>()
+    var payloadStart = -1
+    var i = start
+    while (i < limit - 2) {
+      if (array[i] == 0.toByte() && array[i + 1] == 0.toByte() && array[i + 2] == 1.toByte()) {
+        val previousPayloadEnd = if (i > start && array[i - 1] == 0.toByte()) i - 1 else i
+        if (payloadStart != -1 && previousPayloadEnd > payloadStart) {
+          val nal = buffer.duplicate()
+          nal.position(payloadStart - offset)
+          nal.limit(previousPayloadEnd - offset)
+          units.add(nal.slice())
+        }
+        payloadStart = i + 3
+        i += 3
+      } else {
+        i++
+      }
+    }
+    if (payloadStart != -1 && payloadStart < limit) {
+      val nal = buffer.duplicate()
+      nal.position(payloadStart - offset)
+      nal.limit(limit - offset)
+      units.add(nal.slice())
+    }
+    if (units.isEmpty()) units.add(buffer)
+    return units
   }
 
   override fun reset(resetInfo: Boolean) {

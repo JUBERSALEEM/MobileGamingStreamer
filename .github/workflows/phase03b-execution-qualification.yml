@@ -57,6 +57,30 @@ jobs:
             sdkmanager --list_installed | tail -n +3
           } | tee qualification-toolchain.txt
 
+      - name: Pre-cache Robolectric instrumented SDK jars (4.17 and 4.14.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/precache_robolectric_sdks.py
+          # scene-engine pins Robolectric 4.14.1, whose SDK 35 artifact differs
+          # from the 4.17 artifact cached by the repository script.
+          VERSION="15-robolectric-12650502-i7"
+          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$VERSION"
+          DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$VERSION"
+          mkdir -p "$DEST"
+          for ext in jar pom; do
+            curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 --retry-delay 2 \
+              "$BASE/android-all-instrumented-$VERSION.$ext" \
+              -o "$DEST/android-all-instrumented-$VERSION.$ext"
+          done
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          p = Path.home() / ".m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7/android-all-instrumented-15-robolectric-12650502-i7.jar"
+          assert zipfile.is_zipfile(p), "Robolectric 4.14.1 SDK 35 jar invalid"
+          print("Robolectric 4.14.1 SDK 35 jar verified:", p.stat().st_size)
+          PY
+
       - name: Compile production (debug and release) sources, then lint (no APK packaging)
         shell: bash
         run: |
