@@ -293,9 +293,19 @@ jobs:
               if _p.exists():
                   _tail = " || ".join(x.strip() for x in _p.read_text(errors="replace").splitlines()[-60:] if x.strip())
                   print("::error::" + f"[Phase03B {_name} tail] " + _esc(_tail[:3000]))
-          _xmls = [str(x) for x in _P("app/build/outputs").rglob("TEST-*.xml")]
-          print("::notice title=Phase03B instrumentation XMLs::" + _esc(" ; ".join(_xmls[:20])))
           import xml.etree.ElementTree as _ET
+          _xmls = [str(x) for x in _P("app/build/outputs").rglob("TEST-*.xml")]
+          print("::error::[Phase03B full-run XMLs] " + _esc(" ; ".join(_xmls[:20])))
+          for _x in _xmls:
+              try:
+                  _r = _ET.parse(_x).getroot()
+                  print("::error::[Phase03B full-run suite] " + _esc(str(_r.attrib)))
+              except Exception:
+                  pass
+          for _name in ("qualification-instrumentation-summary.txt",):
+              _p = _P(_name)
+              if _p.exists():
+                  print("::error::[Phase03B " + _name + "] " + _esc(_p.read_text(errors="replace")[:2500]))
           _xmls = [str(x) for x in _P("targeted-xml").glob("TEST-*.xml")] + _xmls
           _fails = []
           for _xml in _xmls:
