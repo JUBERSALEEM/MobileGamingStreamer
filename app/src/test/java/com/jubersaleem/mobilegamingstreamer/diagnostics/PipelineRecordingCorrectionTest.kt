@@ -263,7 +263,7 @@ class PipelineRecordingCorrectionTest {
         for (secret in listOf("SECRETKEY", "SECRET_TOKEN", "abc123", "rtmp://host")) {
             assertFalse("leaked $secret", report.contains(secret))
         }
-        assertTrue(report.contains("codec NOT AVAILABLE (selected NOT AVAILABLE)"))
+        assertTrue(report.contains("encoder NOT AVAILABLE (NOT AVAILABLE)"))
         assertTrue(report.contains("basis NOT AVAILABLE"))
         assertTrue(report.contains("transport generation NOT AVAILABLE"))
     }

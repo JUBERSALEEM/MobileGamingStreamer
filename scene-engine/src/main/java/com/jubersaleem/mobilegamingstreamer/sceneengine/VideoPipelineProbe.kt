@@ -87,10 +87,7 @@ object VideoPipelineProbe {
     private var nextCodecGeneration = 0L
 
     /** All owner registry + allocator mutations share the single `lock` monitor. */
-    fun newCodecGeneration(): Long = synchronized(lock) {
-        nextCodecGeneration += 1L
-        nextCodecGeneration
-    }
+    fun newCodecGeneration(): Long = beginOwnerCodecGeneration(CLASSIC_OWNER)
 
     /** Begin a fresh generation for one owner, clearing ONLY that owner's evidence. */
     @JvmStatic

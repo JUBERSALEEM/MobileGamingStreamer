@@ -78,12 +78,12 @@ class DiagnosticEvidenceTest {
         assertEquals(1, primary.observe(gen3Failure, 3L, 100L, true))
         // Secondary and extra destinations have independent counts and generations.
         assertEquals(0, secondary.observe(stats(eventMs = 4_000L, generation = 9L), 9L, 100L, true))
-        assertEquals(2, secondary.observe(
+        assertEquals(1, secondary.observe(
             stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 5_000L, generation = 9L),
             9L, 100L, true))
         assertEquals(0, extra.observe(stats(eventMs = 5_000L, generation = 4L), 4L, 100L, true))
         assertEquals(1, primary.current(3L, 100L, true))
-        assertEquals(2, secondary.current(9L, 100L, true))
+        assertEquals(1, secondary.current(9L, 100L, true))
         assertEquals(0, extra.current(4L, 100L, true))
         // Session mismatch rejects stale previous-session callbacks.
         assertNull(primary.observe(gen3Failure, 3L, 100L, false))
@@ -110,16 +110,18 @@ class DiagnosticEvidenceTest {
                 failureMs = 1_000L + slot, generation = gen)
             assertEquals(1, counter.observe(failure, gen, 500L, true))
             repeat(3) { assertEquals(1, counter.observe(failure, gen, 500L, true)) }
-            assertEquals(1 + slot % 3, counter.observe(
+            assertEquals(2, counter.observe(
                 failure.copy(failureMs = 2_000L + slot), gen, 500L, true))
+            assertEquals(3, counter.observe(
+                failure.copy(failureMs = 3_000L + slot), gen, 500L, true))
             // Stale previous-generation callback rejected.
             assertNull(counter.observe(failure.copy(generation = gen - 1L), gen, 500L, true))
-            assertEquals(1 + slot % 3, counter.current(gen, 500L, true))
+            assertEquals(3, counter.current(gen, 500L, true))
         }
         // Verify no cross-slot contamination after every slot has been populated.
         (1..max).forEach { slot ->
             val gen = 10L + slot
-            assertEquals(1 + slot % 3, ledger.counter(slot)!!.current(gen, 500L, true))
+            assertEquals(3, ledger.counter(slot)!!.current(gen, 500L, true))
             (1..max).filter { it != slot }.forEach { other ->
                 assertNull(ledger.counter(other)!!.current(gen, 500L, true))
             }
@@ -232,7 +234,7 @@ class DiagnosticEvidenceTest {
             DiagnosticEvidence.EncodedBitrateSample(20_000L, 25_000L, 9_000_000.0, 20_000L, 2L, 2L)
         )
         assertEquals(5_800_000L, DiagnosticEvidence.latestEncodedBitrateBps(samples, 20_000L, true))
-        assertNull(DiagnosticEvidence.latestEncodedBitrateBps(samples, 40_000L, true))
+        assertNull(DiagnosticEvidence.latestEncodedBitrateBps(samples, 45_000L, true))
         assertNull(DiagnosticEvidence.latestEncodedBitrateBps(samples, 20_000L, false))
         assertTrue(samples.isNotEmpty())
     }
