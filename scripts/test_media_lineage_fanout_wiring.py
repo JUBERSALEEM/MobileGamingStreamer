@@ -28,7 +28,7 @@ class MediaLineageFanoutWiring(unittest.TestCase):
         self.assertIn('output.presentedLineage(pts, presenterEncoderGeneration)', engine)
         self.assertIn('captureGeneration.incrementAndGet()', engine.split('private fun replaceCaptureSurface(', 1)[1])
         acquired = engine.split('if (frameHealth.acquired(', 1)[1].split('} else {', 1)[0]
-        self.assertIn('acceptedCaptureAtSocketMs = System.nanoTime() / 1_000_000L', acquired)
+        self.assertIn('acceptedCaptureAtSocketMs = android.os.SystemClock.elapsedRealtime()', acquired)
         offered = engine.split('pipeline.output.offerLineage(ptsNs', 1)[1].split('pipeline.presentation.submit', 1)[0]
         self.assertIn('if (captureProvenanceKnown) acceptedCaptureAtSocketMs else -1', offered)
         pipeline = (CAP / 'OutputPipeline.kt').read_text()

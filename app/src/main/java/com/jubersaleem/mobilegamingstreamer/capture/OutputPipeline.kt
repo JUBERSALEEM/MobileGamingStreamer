@@ -111,6 +111,20 @@ internal class OutputPipeline(
     @Volatile private var activeBitrateBps: Int = bitrateBps
     @Volatile private var activeEncoderName: String = encoderName
     @Volatile private var encoderGeneration: Long = 1L
+    /** Owner-scoped codec evidence identity: one group owner, never a global current codec. */
+    internal val codecOwnerId: String = "dual-$id-" + System.identityHashCode(this)
+    @Volatile private var diagnosticCodecGeneration: Long = 0L
+    internal fun diagnosticCodecEvidence(): Probe.CodecIdentityEvidence? =
+        Probe.ownerCodecEvidence(codecOwnerId, diagnosticCodecGeneration)
+    private fun beginCodecEvidence() {
+        diagnosticCodecGeneration = Probe.beginOwnerCodecGeneration(codecOwnerId)
+    }
+    private fun clearCodecEvidence() {
+        diagnosticCodecGeneration = 0L
+        Probe.clearOwnerCodecEvidence(codecOwnerId)
+    }
+    /** Engine teardown clears only this pipeline's owner evidence. */
+    internal fun clearDiagnosticOwnerEvidence() = clearCodecEvidence()
 
     /** Covers codec transfer, drain handoff and presentation-owner transfer as one operation.
      * Serialized against whole-pipeline retirement ([releaseWith]) so the active
@@ -476,6 +490,9 @@ internal class OutputPipeline(
                 created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = created.createInputSurface()
                 createdSurface = surface
+                // Establish this group owner's identity BEFORE the codec starts
+                // so its first format/parameter-set callback has a live generation.
+                beginCodecEvidence()
                 created.start()
                 EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
                 initAttemptCompleted = true
@@ -490,6 +507,7 @@ internal class OutputPipeline(
                 Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
                 return surface
             } catch (error: Exception) {
+                clearCodecEvidence()
                 lastError = sanitizeDiagnosticText("encoder configure failed: ${error.message ?: "unknown"}")
                 EncoderCapabilityProbe.completeInitAttempt(
                     initAttempt, if (configureAttempted) CapabilityState.UNSUPPORTED else CapabilityState.UNKNOWN
@@ -636,8 +654,14 @@ internal class OutputPipeline(
     }
 
     /** Snapshot belongs to one transport generation; never blocks on network I/O. */
-    fun transportProgress(): Pair<Long, Long>? = synchronized(transportLock) {
-        if (closed || suspended) null else generation to activeClient.bytesSend
+    /** Video-specific delivery progress: authoritative DeliveryStats generation
+     * plus the last successful video/audio socket-write timestamps. */
+    fun videoDeliveryProgress(): Triple<Long, Long?, Long?>? = synchronized(transportLock) {
+        if (closed || suspended) null else {
+            val stats = activeClient.deliveryStats
+            val ready = stats.readinessSnapshot()
+            Triple(stats.generation(), ready.lastVideoMs, ready.lastAudioMs)
+        }
     }
 
     /** One generation's non-blocking transport counters; no socket I/O. */
@@ -882,7 +906,9 @@ internal class OutputPipeline(
             activeEncoderName = candidate.spec.encoderName.ifBlank { candidate.encoderName }
             encoderGeneration += 1L
             nextGen = encoderGeneration
-            com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
+            // Replacement codec ownership is established before its drain starts;
+            // only this group's evidence is retired/reissued.
+            beginCodecEvidence()
             sentSpsPps = false
             synchronized(groupLock) {
                 actualFormat = null
@@ -1042,24 +1068,28 @@ internal class OutputPipeline(
                         val actualWidth = dimension("crop-right", rawWidth - 1) - dimension("crop-left") + 1
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
-                        // Diagnostics-only codec identity from the real output format;
-                        // never used to alter rendering or encoding.
-                        try {
-                            format?.getString(MediaFormat.KEY_MIME)?.let { mime ->
-                                com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                    .recordVideoFormat(encoderGeneration, mime, actualWidth, actualHeight, null)
-                            }
-                        } catch (_: Exception) { }
                         val width = activeWidth
                         val height = activeHeight
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+                        var evidenceGen = 0L
                         val formatConsumers = synchronized(codecControlLock) {
                             if (codec !== active || activeGeneration != encoderGeneration) null
-                            else synchronized(groupLock) {
-                                actualFormat = Triple(actualWidth, actualHeight, geometryError)
-                                consumers.toList()
+                            else {
+                                evidenceGen = diagnosticCodecGeneration
+                                synchronized(groupLock) {
+                                    actualFormat = Triple(actualWidth, actualHeight, geometryError)
+                                    consumers.toList()
+                                }
                             }
                         } ?: continue
+                        // Diagnostics-only codec identity from the real output format,
+                        // fenced inside the SAME lock as format consumers.
+                        try {
+                            format?.getString(MediaFormat.KEY_MIME)?.let { mime ->
+                                Probe.recordOwnerVideoFormat(
+                                    codecOwnerId, evidenceGen, mime, actualWidth, actualHeight, null)
+                            }
+                        } catch (_: Exception) { }
                         fanout(activeGeneration, formatConsumers) { member -> member.onVideoFormat?.invoke(activeGeneration, actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
                             reportDrainDeath(geometryError, active, activeGeneration)
@@ -1098,14 +1128,14 @@ internal class OutputPipeline(
                                             val sps = config.sps
                                             if (sps.isNotEmpty()) {
                                                 if ((sps[0].toInt() and 0x7E) == 0x40) {
-                                                    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                                        .recordObservedParameterSetCodec(activeGeneration, "hevc")
+                                                    Probe.recordOwnerParameterSetCodec(
+                                                        codecOwnerId, diagnosticCodecGeneration, "hevc")
                                                 } else if (sps.size >= 4 && sps[0] == 0x00.toByte() &&
                                                     sps[1] == 0x00.toByte() &&
                                                     (sps[2] == 0x00.toByte() || sps[2] == 0x01.toByte()) &&
                                                     (sps[3].toInt() and 0x1F) == 7) {
-                                                    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-                                                        .recordObservedParameterSetCodec(activeGeneration, "avc")
+                                                    Probe.recordOwnerParameterSetCodec(
+                                                        codecOwnerId, diagnosticCodecGeneration, "avc")
                                                 }
                                             }
                                         }
@@ -1295,6 +1325,7 @@ internal class OutputPipeline(
                 suspended = true
             }
             running.set(false)
+            clearCodecEvidence()
             // Capture and drop the active generation without touching the drain.
             var capturedCodec: MediaCodec? = null
             var capturedSurface: Surface? = null

@@ -87,13 +87,15 @@ public abstract class DisplayBase {
    * established in prepareVideo (and resetVideoEncoder) before any codec format
    * or parameter-set callback, and cleared on stop/release. */
   private final Object codecEvidenceLock = new Object();
+  private final String codecOwnerId = "DisplayBase-" + System.identityHashCode(this);
   private volatile android.media.MediaFormat diagnosticVideoFormat;
   private volatile long codecEvidenceGeneration;
 
   private void beginCodecEvidenceGeneration() {
+    long generation = VideoPipelineProbe.beginOwnerCodecGeneration(codecOwnerId);
     synchronized (codecEvidenceLock) {
       diagnosticVideoFormat = null;
-      codecEvidenceGeneration = VideoPipelineProbe.newCodecGeneration();
+      codecEvidenceGeneration = generation;
     }
   }
 
@@ -101,14 +103,17 @@ public abstract class DisplayBase {
     synchronized (codecEvidenceLock) {
       diagnosticVideoFormat = null;
       codecEvidenceGeneration = 0L;
-      VideoPipelineProbe.clearCodecIdentity();
     }
+    VideoPipelineProbe.clearOwnerCodecEvidence(codecOwnerId);
   }
 
   public android.media.MediaFormat diagnosticVideoFormat(long generation) {
     return generation > 0L && generation == codecEvidenceGeneration ? diagnosticVideoFormat : null;
   }
   public long codecEvidenceGeneration() { return codecEvidenceGeneration; }
+  public VideoPipelineProbe.CodecIdentityEvidence diagnosticCodecEvidence() {
+    return VideoPipelineProbe.ownerCodecEvidence(codecOwnerId, codecEvidenceGeneration);
+  }
   private int dpi = 320;
   private int resultCode = -1;
   private Intent data;
@@ -185,31 +190,37 @@ public abstract class DisplayBase {
     // Establish the authoritative codec-evidence generation BEFORE encoder
     // preparation: onVideoFormat/onVideoInfoImp can arrive once the encoder
     // starts, and every observation must be fenced to this generation.
+    clearCodecEvidenceGeneration();
     beginCodecEvidenceGeneration();
-    videoInitialized =
-        videoEncoder.prepareVideoEncoder(width, height, fps, bitrate, rotation, iFrameInterval,
-            FormatVideoEncoder.SURFACE, profile, level);
-    if (!videoInitialized) {
+    try {
+      videoInitialized =
+          videoEncoder.prepareVideoEncoder(width, height, fps, bitrate, rotation, iFrameInterval,
+              FormatVideoEncoder.SURFACE, profile, level);
+      if (!videoInitialized) {
+        clearCodecEvidenceGeneration();
+        return false;
+      }
+      if (glInterface != null) {
+        int w = width;
+        int h = height;
+        boolean isPortrait = false;
+        if (rotation == 90 || rotation == 270) {
+          h = width;
+          w = height;
+          isPortrait = true;
+        }
+        glInterface.setEncoderSize(w, h);
+        if (glInterface instanceof GlStreamInterface glStreamInterface) {
+          glStreamInterface.setPreviewResolution(w, h);
+          glStreamInterface.setIsPortrait(isPortrait);
+        }
+      }
+      forceFpsLimit(true);
+      return videoInitialized;
+    } catch (RuntimeException error) {
       clearCodecEvidenceGeneration();
-      return false;
+      throw error;
     }
-    if (glInterface != null) {
-      int w = width;
-      int h = height;
-      boolean isPortrait = false;
-      if (rotation == 90 || rotation == 270) {
-        h = width;
-        w = height;
-        isPortrait = true;
-      }
-      glInterface.setEncoderSize(w, h);
-      if (glInterface instanceof GlStreamInterface glStreamInterface) {
-        glStreamInterface.setPreviewResolution(w, h);
-        glStreamInterface.setIsPortrait(isPortrait);
-      }
-    }
-    forceFpsLimit(true);
-    return videoInitialized;
   }
 
   public boolean prepareVideo(int width, int height, int fps, int bitrate, int rotation, int dpi) {
@@ -372,8 +383,12 @@ public abstract class DisplayBase {
    * Stop record MP4 video started with @startRecord. If you don't call it file will be unreadable.
    */
   public void stopRecord() {
+    if (!streaming) clearCodecEvidenceGeneration();
     recordController.stopRecord();
-    if (!streaming) stopStream();
+    if (!streaming) {
+      stopStream();
+      beginCodecEvidenceGeneration();
+    }
   }
 
   protected abstract void startStreamImp(String url);
@@ -463,28 +478,43 @@ public abstract class DisplayBase {
    * Stop stream started with @startStream.
    */
   public void stopStream() {
-    clearCodecEvidenceGeneration();
-    if (streaming) {
-      streaming = false;
-      stopStreamImp();
+    // A recording that stays active keeps its live codec generation.
+    final boolean retireGeneration = !recordController.isRecording();
+    if (retireGeneration) clearCodecEvidenceGeneration();
+    try {
+      if (streaming) {
+        streaming = false;
+        stopStreamImp();
+      }
+      if (!recordController.isRecording()) {
+        if (audioInitialized) microphoneManager.stop();
+        if (mediaProjection != null) {
+          mediaProjection.stop();
+          mediaProjection = null;
+        }
+        if (glInterface != null) {
+          glInterface.removeMediaCodecSurface();
+          glInterface.stop();
+        }
+        if (virtualDisplay != null) {
+          virtualDisplay.release();
+        }
+        videoEncoder.stop();
+        audioEncoder.stop();
+        data = null;
+        recordController.resetFormats();
+      }
+    } finally {
+      if (retireGeneration) clearCodecEvidenceGeneration();
     }
-    if (!recordController.isRecording()) {
-      if (audioInitialized) microphoneManager.stop();
-      if (mediaProjection != null) {
-        mediaProjection.stop();
-        mediaProjection = null;
-      }
-      if (glInterface != null) {
-        glInterface.removeMediaCodecSurface();
-        glInterface.stop();
-      }
-      if (virtualDisplay != null) {
-        virtualDisplay.release();
-      }
-      videoEncoder.stop();
-      audioEncoder.stop();
-      data = null;
-      recordController.resetFormats();
+  }
+
+  /** Teardown boundary: never leaves a live codec generation or retained format. */
+  public void release() {
+    try {
+      stopStream();
+    } finally {
+      clearCodecEvidenceGeneration();
     }
   }
 
@@ -562,20 +592,32 @@ public abstract class DisplayBase {
 
   public boolean resetVideoEncoder() {
     clearCodecEvidenceGeneration();
-    if (glInterface != null) {
-      glInterface.removeMediaCodecSurface();
-      boolean result = videoEncoder.reset();
-      if (!result) return false;
-      glInterface.addMediaCodecSurface(videoEncoder.getInputSurface());
-    } else {
-      boolean result = videoEncoder.reset();
-      if (!result) return false;
-      if (virtualDisplay != null) virtualDisplay.setSurface(videoEncoder.getInputSurface());
+    // The hook installs the replacement generation between the new codec's
+    // prepareVideoEncoder() and restart(), before any callback can arrive.
+    videoEncoder.setDiagnosticGenerationHook(
+        (previousGeneration) -> beginCodecEvidenceGeneration());
+    try {
+      if (glInterface != null) {
+        glInterface.removeMediaCodecSurface();
+        boolean result = videoEncoder.reset();
+        if (!result) {
+          clearCodecEvidenceGeneration();
+          return false;
+        }
+        glInterface.addMediaCodecSurface(videoEncoder.getInputSurface());
+      } else {
+        boolean result = videoEncoder.reset();
+        if (!result) {
+          clearCodecEvidenceGeneration();
+          return false;
+        }
+        if (virtualDisplay != null) virtualDisplay.setSurface(videoEncoder.getInputSurface());
+      }
+      return true;
+    } catch (RuntimeException error) {
+      clearCodecEvidenceGeneration();
+      throw error;
     }
-    // A reset creates a new encoder instance: fence its callbacks with a fresh
-    // generation so retired callbacks cannot contaminate the replacement.
-    beginCodecEvidenceGeneration();
-    return true;
   }
 
   public boolean resetAudioEncoder() {
@@ -647,6 +689,12 @@ public abstract class DisplayBase {
     public void onVideoInfo(@NonNull ByteBuffer sps, @Nullable ByteBuffer pps, @Nullable ByteBuffer vps) {
       // Diagnostics-only codec identity from the actual parameter set emitted by
       // the encoder; never inferred from a default configuration command.
+      long generation;
+      synchronized (codecEvidenceLock) {
+        generation = codecEvidenceGeneration;
+        // Retired/unprepared generation: never forward stale SPS/PPS/VPS to clients.
+        if (generation <= 0L) return;
+      }
       if (sps.remaining() >= 4) {
         ByteBuffer copy = sps.duplicate();
         byte[] bytes = new byte[Math.min(copy.remaining(), 8)];
@@ -654,13 +702,8 @@ public abstract class DisplayBase {
         boolean avc = bytes[0] == 0x00 && bytes[1] == 0x00 &&
             (bytes[2] == 0x00 || bytes[2] == 0x01) && (bytes[3] & 0x1F) == 7;
         boolean hevc = (bytes[0] & 0x7E) == 0x40;
-        synchronized (codecEvidenceLock) {
-          long generation = codecEvidenceGeneration;
-          if (generation > 0L) {
-            if (avc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "avc");
-            else if (hevc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "hevc");
-          }
-        }
+        if (avc) VideoPipelineProbe.recordOwnerParameterSetCodec(codecOwnerId, generation, "avc");
+        else if (hevc) VideoPipelineProbe.recordOwnerParameterSetCodec(codecOwnerId, generation, "hevc");
       }
       onVideoInfoImp(sps.duplicate(),  pps != null ? pps.duplicate(): null, vps != null ? vps.duplicate() : null);
     }
@@ -680,7 +723,7 @@ public abstract class DisplayBase {
         long generation = codecEvidenceGeneration;
         if (generation <= 0L) return; // retired or unprepared encoder generation
         diagnosticVideoFormat = mediaFormat;
-        VideoPipelineProbe.recordVideoFormat(generation, mime, -1, -1, null);
+        VideoPipelineProbe.recordOwnerVideoFormat(codecOwnerId, generation, mime, -1, -1, null);
       }
       // Keep local MP4 recording in the same BT.709 colour space as the
       // patched RTMP streaming SPS/PPS. Hardware encoders may ignore

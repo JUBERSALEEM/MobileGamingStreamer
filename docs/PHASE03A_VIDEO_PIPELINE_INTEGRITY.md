@@ -117,3 +117,9 @@ Pass criteria: central gameplay in #1/#2 matches with no corruption; #2 shows co
 ## Cross-phase note (Phase 03B follow-up, 2026-12-15)
 
 Row D above stated "RootEncoder `VideoEncoder` additionally sets BT.709 VUI". At HEAD `e9a108e` (v0.5.83), `forceBt709Color` defaulted to `false` and was never enabled by the app, so neither encoder path requested BT.709. Phase 03B enabled it on the classic path and added BT.709 keys + SPS VUI patching on the dual path; the Phase 03B follow-up additionally aligned recording `csd-0` colour with streaming. The earlier sentence is retained for history and corrected here; no Phase 03A conclusion about physical-device or receiver playback is upgraded by this note.
+
+---
+
+## Phase 03B final source closure cross-reference (2026-12-15)
+
+Phase 03B final closure preserves all Phase 03A pipeline integrity corrections (bottom-left GL viewport conversion, H.264/H.265 parameter sets, BT.709 patching, foreground/background blur separation, shader precision, encoder CBR/VBR selection, bounded RTMP backlog/keyframe gating, independent destination recovery, eight destination diagnostic slots, session/transport generation fencing and honest `NOT AVAILABLE`). It adds immutable per-codec callback ownership, owner-scoped codec evidence, video-specific `DeliveryStats.lastVideoMs` stall detection and actual active-path rendering geometry; full details in [`PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT`](PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT.md). Android compilation, device and receiver gates remain unchanged and pending.

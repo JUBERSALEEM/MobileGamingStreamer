@@ -2,7 +2,7 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets. Phase 03B follow-up: DisplayBase.getVideoData.onVideoFormat patches recording format csd-0 to BT.709 when forceBt709Color is enabled, matching the streaming SPS/PPS. Diagnostics-correction follow-up: DisplayBase exposes the current-session codec-reported video format and records observed AVC/HEVC parameter-set identity in VideoPipelineProbe for honest per-destination codec evidence; StreamBase exposes isAudioEncoderRunning and starts/clears codec-identity generations on prepareVideo/release. Final diagnostics correction binds all format/parameter-set evidence to a session/encoder generation and clears it at session boundaries. Final two-defect correction: StreamBase (classic/shared MultiRtmpStream owner) establishes a unique positive codec-evidence generation in prepareVideo before encoder/format callbacks, exposes generation-fenced diagnosticVideoFormat(generation), records generation-bound MIME/canvas in onVideoFormat, and clears/refreshes on stop/reset/release; DisplayBase uses the same unique generation fencing in prepareVideo/resetVideoEncoder/stopStream.",
+  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets. Phase 03B follow-up: DisplayBase.getVideoData.onVideoFormat patches recording format csd-0 to BT.709 when forceBt709Color is enabled, matching the streaming SPS/PPS. Diagnostics-correction follow-up: DisplayBase exposes the current-session codec-reported video format and records observed AVC/HEVC parameter-set identity in VideoPipelineProbe for honest per-destination codec evidence; StreamBase exposes isAudioEncoderRunning and starts/clears codec-identity generations on prepareVideo/release. Final diagnostics correction binds all format/parameter-set evidence to a session/encoder generation and clears it at session boundaries. Final two-defect correction: StreamBase (classic/shared MultiRtmpStream owner) establishes a unique positive codec-evidence generation in prepareVideo before encoder/format callbacks, exposes generation-fenced diagnosticVideoFormat(generation), records generation-bound MIME/canvas in onVideoFormat, and clears/refreshes on stop/reset/release; DisplayBase uses the same unique generation fencing in prepareVideo/resetVideoEncoder/stopStream. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets.",
   "files": [
     {
       "path": "com/pedro/library/base/Camera1Base.java",
@@ -17,7 +17,7 @@
     {
       "path": "com/pedro/library/base/DisplayBase.java",
       "upstreamSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1",
-      "localSha256": "ed26d23248e602ff2111555e752a5654a0a50a79c2605b698873e272eaa247c4"
+      "localSha256": "fa2905bff5db854a2ab72f0461613176f03caaf5847aa3f4d76e25a85a25f9ed"
     },
     {
       "path": "com/pedro/library/base/FromFileBase.java",
@@ -32,7 +32,7 @@
     {
       "path": "com/pedro/library/base/StreamBase.kt",
       "upstreamSha256": "43e4e575c53b7d2de6ad1c4d252c0324b48051b1a2b26cd1d130afb6fc69d8b4",
-      "localSha256": "6f9c8bed0c22c45200f31fc99a4cd974d89d176f4294c1280e7a375b51dceeb0"
+      "localSha256": "2d6d2e9810f78d3559a2b1c880baefa13094849332e5519eebfbffe46e51efb8"
     },
     {
       "path": "com/pedro/library/base/recording/AsyncBaseRecordController.kt",

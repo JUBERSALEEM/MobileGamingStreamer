@@ -98,6 +98,13 @@ class MultiRtmpStream(
     /** Actual prepared dimensions, including encoder rotation. */
     internal fun currentVideoResolution(): android.util.Size = getVideoResolution()
 
+    /** Never retain SPS/PPS/VPS from a retired codec generation. */
+    override fun onDiagnosticCodecGenerationRetired() {
+        synchronized(this) {
+            latestVideoInfo = null
+        }
+    }
+
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot = encoderOutputCounter.snapshot()
@@ -273,10 +280,16 @@ class MultiRtmpStream(
         val client = RtmpClient(checker).also { it.setLogs(false) }
         client.setVideoCodec(latestVideoCodec)
         client.setAudioCodec(latestAudioCodec)
+        val resolution = super.getVideoResolution()
+        client.setVideoResolution(resolution.width, resolution.height)
+        client.setFps(super.getVideoFps())
         latestAudioInfo?.let { (sampleRate, stereo) -> client.setAudioInfo(sampleRate, stereo) }
-        latestVideoInfo?.let { config ->
-            client.setVideoInfo(ByteBuffer.wrap(config.sps),
-                config.pps?.let { ByteBuffer.wrap(it) }, config.vps?.let { ByteBuffer.wrap(it) })
+        // Only current-generation parameter sets may be installed on a new client.
+        if (diagnosticCodecEvidenceGeneration() > 0L) {
+            latestVideoInfo?.let { config ->
+                client.setVideoInfo(ByteBuffer.wrap(config.sps),
+                    config.pps?.let { ByteBuffer.wrap(it) }, config.vps?.let { ByteBuffer.wrap(it) })
+            }
         }
         extraOutputs.add(ExtraOutput(client, RtmpStreamClient(client, keyframeListener)))
         return extraOutputs.size - 1
@@ -411,7 +424,7 @@ class MultiRtmpStream(
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-            audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
+            audioSocketLineage.encoded(info.presentationTimeUs, android.os.SystemClock.elapsedRealtime())
             audioProgress.record(info.size, info.presentationTimeUs)
             Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         }
@@ -438,6 +451,9 @@ class MultiRtmpStream(
 
     @Synchronized
     override fun onVideoInfoImp(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
+        // Use THIS StreamBase owner's generation, never a global registry lookup.
+        val generation = diagnosticCodecEvidenceGeneration()
+        if (generation <= 0L) return
         fun copy(buffer: ByteBuffer): ByteArray = ByteArray(buffer.remaining()).also {
             buffer.duplicate().get(it)
         }
@@ -450,9 +466,8 @@ class MultiRtmpStream(
                 (bytes[2] == 0x00.toByte() || bytes[2] == 0x01.toByte()) &&
                 (bytes[3].toInt() and 0x1F) == 7
             val hevcVps = (bytes[0].toInt() and 0x7E) == 0x40
-            val generation = Probe.currentCodecGeneration()
-            if (avcSps) Probe.recordObservedParameterSetCodec(generation, "avc")
-            else if (hevcVps) Probe.recordObservedParameterSetCodec(generation, "hevc")
+            if (avcSps) recordDiagnosticParameterSet(generation, "avc")
+            else if (hevcVps) recordDiagnosticParameterSet(generation, "hevc")
         }
         primaryClient.setVideoInfo(sps, pps, vps)
         secondaryClient.setVideoInfo(sps, pps, vps)
@@ -469,7 +484,7 @@ class MultiRtmpStream(
         val sendAt = Probe.start()
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
             // Capture before fanout: the transport copies this exact codec PTS.
-            codecSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
+            codecSocketLineage.encoded(info.presentationTimeUs, android.os.SystemClock.elapsedRealtime())
             encoderOutputCounter.record(info.size, info.presentationTimeUs)
             Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0

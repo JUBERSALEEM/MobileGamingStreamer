@@ -1,7 +1,10 @@
 package com.pedro.rtmp.rtmp
 
 /** Per-client fixed-schema observations; no endpoint, payload, description or credentials. */
-class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+/** All timestamps share SystemClock.elapsedRealtime(), the same monotonic
+ * clock used by service watchdogs and diagnostics, so stall durations and
+ * freshness checks compare values from one clock domain. */
+class DeliveryStats(private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
   enum class Event { IDLE, CONNECTING, PUBLISH_ACCEPTED, SERVER_REJECTED, SERVER_UNPUBLISHED, SERVER_CLOSED, READ_FAILED, WRITE_FAILED, DISCONNECTED }
   /** Last verified local connection milestone; never a receiver/playback claim. */
   enum class Stage {

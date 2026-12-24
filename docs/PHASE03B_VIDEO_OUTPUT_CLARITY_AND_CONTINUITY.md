@@ -241,3 +241,21 @@ All Phase 03A/03B video pipeline fixes and the prior four diagnostics correction
 - `PipelineRecordingCorrectionTest` (7 tests): adds 8-destination report isolation and current-generation classic MIME/canvas evidence with `NOT AVAILABLE` producer source.
 - Local Python checks repeated unchanged: framing matrix 9/9, clarity 11/11, privacy 12/12, full discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream lineage/manifest PASS, transport/scene-engine/signing/wiring/duplicate-import PASS, `py_compile` and `git diff --check` PASS.
 - Kotlin/JVM and Android compilation/tests remain **BLOCKED** locally (no JDK/Kotlin/Gradle/Android SDK; CI freeze). Device and receiver acceptance remain **DEVICE PENDING / MISSING**; Phase 03B is not declared complete.
+
+---
+
+## Phase 03B final source closure (on `7090f2d5`, 2026-12-15)
+
+Detailed fresh post-implementation audit, second defect matrix, closure answers and acceptance procedure: [`PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT`](PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT.md).
+
+Implemented source closure (uncommitted at audit time; no CI, APK/AAB build, version bump or Play submission):
+
+- **Lifecycle ownership**: `CodecCallbackOwnership` fences all four async `MediaCodec.Callback` methods and synchronous drain in `BaseEncoder`; `StreamBase`/`DisplayBase` clear/begin owner-scoped generations on every prepare/reset/stop/release failure path; replacement generation is established by `DiagnosticCodecGenerationHook` before `restart()`.
+- **Unified evidence registry**: `VideoPipelineProbe` now owns one monotonic allocator and one owner-scoped registry under `lock`; classic `StreamBase`, `DisplayBase` and every dual `OutputPipeline` share it; `configure(true/false)` never erases live evidence and teardown never erases another owner. `MultiRtmpStream` uses only its own owner generation and clears `latestVideoInfo` on retirement.
+- **Dual ownership**: `OutputPipeline` establishes evidence before codec start/drain, fences format and parameter-set evidence inside `codecControlLock`, clears on retirement; `DualOutputEngine` resolves shared destinations to their group leader owner.
+- **Video-specific stall detection**: `VideoStallDetector`, `OutputProgressWatchdog`, `DualOutputEngine`, `StreamHealthMonitor`, `ExtraOutputSlot` and `RtmpBroadcastService` use `DeliveryStats.generation()` + `lastVideoMs`/`lastAudioMs` only; audio-only traffic cannot mask a video-only stall; watchdog state is pruned; failure counters are keyed on `activeSessionToken`. All socket-clock timestamps now share `SystemClock.elapsedRealtime()`.
+- **Honest geometry**: active `OutputTransform.Placement` from `OutputGlProgram.draw` (dual) and actual `DirectSceneGlRenderer` drawn pixels or `NOT_AVAILABLE` (classic/shared); no hypothetical geometry.
+- **GPU/OES qualification source**: new `Phase03BSharpForegroundGpuTest` covers sharp foreground over intentional blurred background, portrait/landscape/aspect changes, changing OES frames, scene replacement and output retirement.
+- **Local validation**: framing 9/9, clarity 11/11, privacy 12/12, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream manifest lineage 146+4 / 75+3 / 68+8 / 48+17, signing/wiring/duplicate-import checks, `py_compile` and `git diff --check` PASS. New JVM behavioural tests (`CodecCallbackOwnershipTest`, `VideoStallDetectorTest`, `OutputProgressWatchdogTest`) and Android instrumentation are written but **BLOCKED** from compilation/execution locally.
+
+`SOURCE` closure is complete; `ANDROID QUALIFICATION` is BLOCKED, `PHYSICAL DEVICE` is DEVICE PENDING and `RECEIVER PLAYBACK` is MISSING. No "video output fixed" claim is made.

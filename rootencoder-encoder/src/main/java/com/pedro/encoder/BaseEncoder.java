@@ -55,6 +55,8 @@ public abstract class BaseEncoder implements EncoderCallback {
   private volatile ExecutorService executorService;
   protected BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(80);
   protected volatile MediaCodec codec;
+  /** Immutable per-codec ownership fence for async callbacks and synchronous drain. */
+  private final CodecCallbackOwnership<MediaCodec> callbackOwnership = new CodecCallbackOwnership<>();
   protected volatile long presentTimeUs;
   protected volatile boolean running = false;
   protected boolean isBufferMode = true;
@@ -100,16 +102,22 @@ public abstract class BaseEncoder implements EncoderCallback {
   }
 
   protected void setCallback() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && type != AudioCodec.G711) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && type != AudioCodec.G711 && codec != null) {
+      final long tokenGeneration = callbackOwnership.register(codec);
       handlerThread = new HandlerThread(TAG);
       handlerThread.start();
       handler = new Handler(handlerThread.getLooper());
-      createAsyncCallback();
+      createAsyncCallback(tokenGeneration);
       codec.setCallback(callback, handler);
     }
   }
 
   private void initCodec() {
+    final MediaCodec ownedCodec = codec;
+    final long tokenGeneration = ownedCodec != null && type != AudioCodec.G711
+        ? (callbackOwnership.currentInstance() == ownedCodec
+            ? callbackOwnership.currentGeneration() : callbackOwnership.register(ownedCodec))
+        : 0L;
     running = true;
     if (type != AudioCodec.G711) codec.start();
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || type == AudioCodec.G711) {
@@ -117,7 +125,7 @@ public abstract class BaseEncoder implements EncoderCallback {
       executorService.submit(() -> {
         while (running) {
           try {
-            getDataFromEncoder();
+            getDataFromEncoder(ownedCodec, tokenGeneration);
           } catch (IllegalStateException e) {
             Log.i(TAG, "Encoding error", e);
             new Thread(() -> reloadCodec(e), TAG + " recovery").start();
@@ -182,6 +190,9 @@ public abstract class BaseEncoder implements EncoderCallback {
     }
     running = false;
     stopImp();
+    // Retire callback ownership BEFORE any join/release: a queued callback from
+    // this codec can never be confused with the replacement encoder's callbacks.
+    callbackOwnership.retire(codec);
     if (handlerThread != null) {
       if (handlerThread.getLooper() != null) {
         handlerThread.getLooper().getThread().interrupt();
@@ -223,25 +234,29 @@ public abstract class BaseEncoder implements EncoderCallback {
   protected abstract MediaCodecInfo chooseEncoder(String mime);
 
   protected void getDataFromEncoder() throws IllegalStateException {
+    getDataFromEncoder(codec, callbackOwnership.currentGeneration());
+  }
+
+  protected void getDataFromEncoder(MediaCodec owned, long tokenGeneration) throws IllegalStateException {
     if (type == AudioCodec.G711) {
       processG711();
       return;
     }
-    MediaCodec codec = this.codec;
-    if (codec == null) return;
+    if (owned == null || !callbackOwnership.owns(owned, tokenGeneration)) return;
     if (isBufferMode) {
-      int inBufferIndex = codec.dequeueInputBuffer(0);
-      if (inBufferIndex >= 0) {
-        inputAvailable(codec, inBufferIndex);
+      int inBufferIndex = owned.dequeueInputBuffer(0);
+      if (inBufferIndex >= 0 && callbackOwnership.owns(owned, tokenGeneration)) {
+        inputAvailable(owned, inBufferIndex);
       }
     }
-    while (running) {
-      int outBufferIndex = codec.dequeueOutputBuffer(bufferInfo, 0);
+    while (running && callbackOwnership.owns(owned, tokenGeneration)) {
+      int outBufferIndex = owned.dequeueOutputBuffer(bufferInfo, 0);
+      if (!callbackOwnership.owns(owned, tokenGeneration)) break;
       if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-        MediaFormat mediaFormat = codec.getOutputFormat();
-        formatChanged(codec, mediaFormat);
+        MediaFormat mediaFormat = owned.getOutputFormat();
+        if (callbackOwnership.owns(owned, tokenGeneration)) formatChanged(owned, mediaFormat);
       } else if (outBufferIndex >= 0) {
-        outputAvailable(codec, outBufferIndex, bufferInfo);
+        if (callbackOwnership.owns(owned, tokenGeneration)) outputAvailable(owned, outBufferIndex, bufferInfo);
       } else {
         break;
       }
@@ -314,13 +329,15 @@ public abstract class BaseEncoder implements EncoderCallback {
   }
 
   @RequiresApi(api = Build.VERSION_CODES.M)
-  private void createAsyncCallback() {
+  private void createAsyncCallback(long tokenGeneration) {
     callback = new MediaCodec.Callback() {
       @Override
       public void onInputBufferAvailable(@NonNull MediaCodec mediaCodec, int inBufferIndex) {
+        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
         try {
           inputAvailable(mediaCodec, inBufferIndex);
         } catch (IllegalStateException e) {
+          if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
           Log.i(TAG, "Encoding error", e);
           reloadCodec(e);
         }
@@ -329,9 +346,11 @@ public abstract class BaseEncoder implements EncoderCallback {
       @Override
       public void onOutputBufferAvailable(@NonNull MediaCodec mediaCodec, int outBufferIndex,
           @NonNull MediaCodec.BufferInfo bufferInfo) {
+        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
         try {
           outputAvailable(mediaCodec, outBufferIndex, bufferInfo);
         } catch (IllegalStateException e) {
+          if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
           Log.i(TAG, "Encoding error", e);
           reloadCodec(e);
         }
@@ -339,6 +358,7 @@ public abstract class BaseEncoder implements EncoderCallback {
 
       @Override
       public void onError(@NonNull MediaCodec mediaCodec, @NonNull MediaCodec.CodecException e) {
+        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
         Log.e(TAG, "Error", e);
         CodecErrorCallback callback = encoderErrorCallback;
         if (callback != null) callback.onCodecError(typeError, e);
@@ -347,6 +367,7 @@ public abstract class BaseEncoder implements EncoderCallback {
       @Override
       public void onOutputFormatChanged(@NonNull MediaCodec mediaCodec,
           @NonNull MediaFormat mediaFormat) {
+        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
         formatChanged(mediaCodec, mediaFormat);
       }
     };

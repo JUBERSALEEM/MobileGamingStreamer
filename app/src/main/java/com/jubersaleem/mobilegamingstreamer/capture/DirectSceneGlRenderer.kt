@@ -107,6 +107,17 @@ internal class DirectSceneGlRenderer {
     var sampledScreen = false
         private set
 
+    /** Actual geometry used by the most recent draw for one output, never a hypothetical transform. */
+    data class ActualOutputGeometry(
+        val outputWidth: Int, val outputHeight: Int,
+        val screenLeft: Float, val screenTop: Float, val screenRight: Float, val screenBottom: Float,
+        val basis: String
+    )
+    private val lastActualGeometry = mutableMapOf<String, ActualOutputGeometry>()
+    fun diagnosticActualGeometry(outputId: String): ActualOutputGeometry? = synchronized(lastActualGeometry) {
+        lastActualGeometry[outputId]
+    }
+
     fun build(): Boolean {
         oesProgram = program(true)
         imageProgram = program(false)
@@ -129,6 +140,10 @@ internal class DirectSceneGlRenderer {
             sampledScreen = true
             quad(screenTexture, true, true, screenMatrix, width, height,
                 0f, 0f, width.toFloat(), height.toFloat())
+            synchronized(lastActualGeometry) {
+                lastActualGeometry[id] = ActualOutputGeometry(
+                    width, height, 0f, 0f, width.toFloat(), height.toFloat(), "DIRECT_SCREEN_ACTUAL")
+            }
             check(GL.glGetError() == GL.GL_NO_ERROR)
             // Retire complex-scene caches on a live transition to the cheap path.
             if (usedByOutput.containsKey(id) || plans.containsKey(id)) releaseOutput(id)
@@ -183,6 +198,15 @@ internal class DirectSceneGlRenderer {
         val aspect = sw.toFloat() / sh.coerceAtLeast(1)
         val cached = plan(id, scene, width, height, aspect)
         val plan = cached.plan
+        // Record the screen layer's ACTUAL drawn pixels; not a hypothetical transform.
+        val screenLayer = cached.layers.firstOrNull { it.layer.kind == SceneSourceKind.SCREEN }
+        if (screenLayer != null) {
+            synchronized(lastActualGeometry) {
+                lastActualGeometry[id] = ActualOutputGeometry(
+                    width, height, screenLayer.left, screenLayer.top,
+                    screenLayer.right, screenLayer.bottom, "SCENE_PLAN_ACTUAL")
+            }
+        }
         bind(framebuffer, width, height)
         clear(plan.background.fallback.toInt())
         if (plan.background.mode != BackgroundMode.BLUR) buffers.remove("$id:blur")
@@ -394,6 +418,7 @@ internal class DirectSceneGlRenderer {
         GL.glDeleteFramebuffers(1, intArrayOf(target.framebuffer), 0); deleteTexture(target.texture)
     }
     fun releaseOutput(id: String) {
+        synchronized(lastActualGeometry) { lastActualGeometry.remove(id) }
         usedByOutput.remove(id)
         strategies.remove(id)
         transitioning.remove(id)

@@ -120,6 +120,14 @@ class RtmpBroadcastService : Service() {
     private var reportedPreparedQuality = ""
     private var stopping = false
     private val healthMonitor = StreamHealthMonitor()
+    /** Video-only stall evidence (DeliveryStats.lastVideoMs + generation), never bytes/bitrate. */
+    private val primaryVideoStall = VideoStallDetector()
+    private var primaryLastVideoAtElapsedMs = 0L
+    private val secondaryVideoStall = VideoStallDetector()
+    private var secondaryLastVideoAtElapsedMs = 0L
+    @Volatile private var lastVideoStallKind = VideoStallDetector.Kind.UNKNOWN
+    private var lastPrimaryVideoStallVerdict: VideoStallDetector.Verdict =
+        VideoStallDetector.Verdict(false, false, VideoStallDetector.Kind.UNKNOWN)
     // N4 dual output: the secondary owns its retry budget, recovery
     // driver, health monitor, and confirmation flag. The primary
     // keeps every historical behavior; the aggregate (either live)
@@ -737,8 +745,12 @@ class RtmpBroadcastService : Service() {
                 // N4: primary-scoped confirmation (single-output
                 // identical); in dual mode the stall branches below
                 // fail over instead of stopping.
+                // Video-only stall evidence: DeliveryStats.lastVideoMs + transport
+                // generation. Aggregate bitrate/bytes/audio can never keep a
+                // frozen video stream alive.
+                lastVideoStallKind = lastPrimaryVideoStallVerdict.kind
                 val action = recoveryDriver.onWatchdogTick(
-                    primaryConfirmed, maxOf(lastPositiveBitrateAt, healthMonitor.lastTransmissionProgressMs), tickNow,
+                    primaryConfirmed, primaryLastVideoAtElapsedMs, tickNow,
                     CaptureSessionPolicy.isVideoFlowing(captureState.phase)
                 )
                 // Health-aware diagnosis of the pair just produced. Observes
@@ -1402,7 +1414,7 @@ class RtmpBroadcastService : Service() {
     /** Independent local AAC and video socket evidence for every shared destination.
      * Neither these observations nor the video projection prove playback. */
     private fun sharedOutputStatus(base: OutputAggregate.OutputStatus, slot: Int): OutputAggregate.OutputStatus {
-        val socketNow = System.nanoTime() / 1_000_000L
+        val socketNow = SystemClock.elapsedRealtime()
         val stream = display
         val delivery = stream?.deliverySnapshot(slot)
         val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
@@ -1422,7 +1434,7 @@ class RtmpBroadcastService : Service() {
         slot: Int,
         elapsedNow: Long = SystemClock.elapsedRealtime()
     ): SessionMediaAssessment.Result {
-        val socketNow = System.nanoTime() / 1_000_000L
+        val socketNow = SystemClock.elapsedRealtime()
         val stream = display
         val delivery = stream?.deliverySnapshot(slot)
         val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
@@ -1625,7 +1637,7 @@ class RtmpBroadcastService : Service() {
     /** Polled even before LIVE, using each transport's current generation. */
     private fun confirmSharedVideoWrites(stream: MultiRtmpStream) {
         if (stopping || display !== stream) return
-        val now = System.nanoTime() / 1_000_000L // DeliveryStats uses the same monotonic clock.
+        val now = SystemClock.elapsedRealtime() // DeliveryStats uses the same elapsedRealtime clock.
         val hadConfirmedOutput = streamingConfirmed
         if (!primaryFailed && !primaryConfirmed &&
             SharedOutputReadiness.ready(stream.deliveryReadinessSnapshot(0), now) &&
@@ -1735,6 +1747,7 @@ class RtmpBroadcastService : Service() {
         val sample = try {
             val client = stream.getSecondaryStreamClient()
             val generation = stream.deliveryReadinessSnapshot(1)?.generation ?: return
+            val videoVerdict = observeSharedVideoStall(1, secondaryVideoStall, SystemClock.elapsedRealtime(), false)
             val observed = StreamHealthSample(
                 nowMs = SystemClock.elapsedRealtime(),
                 bitrateBps = secondaryBitrate,
@@ -1753,7 +1766,8 @@ class RtmpBroadcastService : Service() {
                 lastPositiveBitrateMs = secondaryLastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
                 recovering = secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING,
-                transportGeneration = generation
+                transportGeneration = generation,
+                videoStallVerdict = videoVerdict
             )
             if (stream.deliveryReadinessSnapshot(1)?.generation != generation) return
             observed
@@ -1769,9 +1783,9 @@ class RtmpBroadcastService : Service() {
 
     private fun sharedNetworkDestinations(): List<SharedNetworkHealth.Destination> = buildList {
         val stream = display
-        // DeliveryStats uses nanoTime; take the timestamp before snapshots so a
+        // DeliveryStats uses elapsedRealtime; take the timestamp before snapshots so a
         // concurrent later publication/write is conservatively deferred a tick.
-        val now = System.nanoTime() / 1_000_000L
+        val now = SystemClock.elapsedRealtime()
         val primary = stream?.deliveryReadinessSnapshot(0)
         val secondary = stream?.deliveryReadinessSnapshot(1)
         val primaryGeneration = primary?.generation
@@ -2627,6 +2641,11 @@ class RtmpBroadcastService : Service() {
         secondaryRecoveryDriver.startSession()
         healthMonitor.startSession(SystemClock.elapsedRealtime())
         secondaryHealthMonitor.startSession(SystemClock.elapsedRealtime())
+        primaryVideoStall.reset()
+        secondaryVideoStall.reset()
+        primaryLastVideoAtElapsedMs = 0L
+        secondaryLastVideoAtElapsedMs = 0L
+        lastVideoStallKind = VideoStallDetector.Kind.UNKNOWN
         diagnosticToken = sessionToken
         diagnostics.startSession(sessionToken, SystemClock.elapsedRealtime())
         // A fallback retry explains its provenance in the NEW session (the
@@ -3837,7 +3856,7 @@ class RtmpBroadcastService : Service() {
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
             if (!pipeline.state.isTerminal) requiredIds += pipeline.id
-            val now = System.nanoTime() / 1_000_000
+            val now = SystemClock.elapsedRealtime()
             val observation = engine.deliveryWithLineage(slot, now)
             val delivery = observation?.first
             val base = OutputAggregate.OutputStatus(
@@ -4330,6 +4349,12 @@ class RtmpBroadcastService : Service() {
                 override fun queueItems(): Int = client.getItemsInCache()
                 override fun queueBytesOut(): Long = client.getQueueBytesOut()
                 override fun congested(): Boolean = client.hasCongestion()
+                override fun deliveryGeneration(): Long? =
+                    stream.deliveryReadinessSnapshot(slot.index + 2)?.generation
+                override fun lastVideoMs(): Long? =
+                    stream.deliveryReadinessSnapshot(slot.index + 2)?.lastVideoMs
+                override fun lastAudioMs(): Long? =
+                    stream.deliveryReadinessSnapshot(slot.index + 2)?.lastAudioMs
             }
             try {
                 slot.sample(telemetry, lastPositiveFpsAt)
@@ -4907,6 +4932,41 @@ class RtmpBroadcastService : Service() {
     }
 
     /**
+     * Video-specific stall observation for one classic/shared destination.
+     * Reads ONLY the authoritative DeliveryStats generation and its
+     * lastVideoMs/lastAudioMs socket-write timestamps; rejects a changed
+     * generation mid-snapshot and never consults aggregate bytes/bitrate.
+     */
+    private fun observeSharedVideoStall(
+        slot: Int,
+        detector: VideoStallDetector,
+        nowElapsedMs: Long,
+        primary: Boolean
+    ): VideoStallDetector.Verdict {
+        val stream = display ?: return VideoStallDetector.Verdict(false, false, VideoStallDetector.Kind.UNKNOWN)
+        val first = stream.deliveryReadinessSnapshot(slot) ?: return detector.observe(-1L, null, null, SystemClock.elapsedRealtime())
+        val generation = first.generation
+        val second = stream.deliveryReadinessSnapshot(slot) ?: return detector.observe(-1L, null, null, SystemClock.elapsedRealtime())
+        if (second.generation != generation) {
+            // Replacement transport mid-read: re-baseline on next tick.
+            if (primary) primaryLastVideoAtElapsedMs = 0L else secondaryLastVideoAtElapsedMs = 0L
+            return VideoStallDetector.Verdict(false, false, VideoStallDetector.Kind.UNKNOWN)
+        }
+        val previousGeneration = detector.currentGeneration()
+        val verdict = detector.observe(generation, second.lastVideoMs, second.lastAudioMs,
+            SystemClock.elapsedRealtime())
+        if (previousGeneration != generation) {
+            // New transport baseline: never borrow the old socket's elapsed timestamp.
+            if (primary) primaryLastVideoAtElapsedMs = 0L else secondaryLastVideoAtElapsedMs = 0L
+        }
+        if (verdict.videoFresh) {
+            if (primary) primaryLastVideoAtElapsedMs = nowElapsedMs
+            else secondaryLastVideoAtElapsedMs = nowElapsedMs
+        }
+        return verdict
+    }
+
+    /**
      * Feed one observational health sample from the live pipeline. Runs only
      * on the existing watchdog tick, before the authoritative driver
      * decision; a sampling failure skips the tick and never affects the
@@ -4919,6 +4979,9 @@ class RtmpBroadcastService : Service() {
         val sample = try {
             val client = stream.getStreamClient()
             val generation = stream.deliveryReadinessSnapshot(0)?.generation ?: return
+            val videoVerdict = observeSharedVideoStall(0, primaryVideoStall, SystemClock.elapsedRealtime(), true)
+            lastPrimaryVideoStallVerdict = videoVerdict
+            lastVideoStallKind = videoVerdict.kind
             val observed = StreamHealthSample(
                 nowMs = SystemClock.elapsedRealtime(),
                 bitrateBps = lastBitrate,
@@ -4933,7 +4996,8 @@ class RtmpBroadcastService : Service() {
                 lastPositiveBitrateMs = lastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
                 recovering = recoveryDriver.state.phase == StreamPhase.RECONNECTING,
-                transportGeneration = generation
+                transportGeneration = generation,
+                videoStallVerdict = videoVerdict
             )
             if (stream.deliveryReadinessSnapshot(0)?.generation != generation) return
             observed
@@ -5391,11 +5455,14 @@ class RtmpBroadcastService : Service() {
                     "destination-${descriptor.destinationSlot}", profile, eligible)
             })
         val publishNowMs = SystemClock.elapsedRealtime()
-        val sessionEpoch = sessionStartElapsedMs.takeIf { it > 0L && active && activeSessionToken > 0L }
+        // Failure counters are keyed on the unique active session token,
+        // never on a wall-clock epoch that could repeat across sessions.
+        val sessionEpoch = activeSessionToken.takeIf { it > 0L && active }
         val sessionMatches = sessionEpoch != null
-        val probe = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-        val codecGeneration = probe.currentCodecGeneration()
-        val codecEvidence = probe.codecIdentityFor(codecGeneration)
+        // Classic/shared evidence is owner-scoped to THIS StreamBase instance;
+        // never look up a global "current codec" shared with dual owners.
+        val codecGeneration = display?.diagnosticCodecEvidenceGeneration() ?: 0L
+        val codecEvidence = display?.diagnosticCodecEvidence()
         val classicFormat = display?.diagnosticVideoFormat(codecGeneration)
         val classicCanvas = classicFormat?.let { format ->
             val w = try { format.getInteger(android.media.MediaFormat.KEY_WIDTH) } catch (_: Exception) { -1 }
@@ -5434,12 +5501,26 @@ class RtmpBroadcastService : Service() {
                     val producerSourceDims = activeDualEngine?.diagnosticSourceDimensions()
                     val sourceBasis = if (producerSourceDims != null) "PRODUCER_MEASURED"
                         else if (verified != null) "CODEC_CANVAS_ONLY" else "NOT_AVAILABLE"
-                    val placement = if (producerSourceDims != null) {
-                        profile?.let { p ->
-                            (OutputTransform.resolveFor(producerSourceDims.first, producerSourceDims.second, p)
-                                as? OutputTransform.Result.Success)?.placement
+                    // Geometry ONLY from the active rendering path: the exact
+                    // OutputTransform.Placement passed to OutputGlProgram.draw for
+                    // dual, or DirectSceneGlRenderer's actual drawn pixels for
+                    // classic. Never resolve a hypothetical transform.
+                    val placement = activeDualEngine?.diagnosticActualPlacement(index)
+                    val classicGeometry = (activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)
+                        ?.diagnosticActualGeometry()?.takeIf { activeDualEngine == null }
+                    val geometryBasis = when {
+                        placement != null -> "OUTPUT_GL_PROGRAM_ACTUAL"
+                        classicGeometry != null -> classicGeometry.basis
+                        else -> "NOT_AVAILABLE"
+                    }
+                    val actualCropRect = placement?.sourceCrop?.let { "(${it.left},${it.top},${it.width},${it.height})" }
+                        ?: classicGeometry?.let {
+                            "(${it.screenLeft.toInt()},${it.screenTop.toInt()}," +
+                                "${(it.screenRight - it.screenLeft).toInt()},${(it.screenBottom - it.screenTop).toInt()})"
                         }
-                    } else null
+                    val actualDestRect = placement?.destination?.let { "(${it.left},${it.top},${it.width},${it.height})" }
+                        ?: classicGeometry?.let { "(${it.screenLeft.toInt()},${it.screenTop.toInt()}," +
+                            "${(it.screenRight - it.screenLeft).toInt()},${(it.screenBottom - it.screenTop).toInt()})" }
                     val driver = if (index == 0) recoveryDriver else secondaryRecoveryDriver
                     val delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index)
                     val expectedGeneration = activeDualEngine?.diagnosticTransportGeneration(index)
@@ -5460,12 +5541,16 @@ class RtmpBroadcastService : Service() {
                         sessionEpochMs = sessionEpoch,
                         sessionMatches = sessionMatches
                     )
+                    // Resolve dual evidence to this destination's own group owner;
+                    // classic/shared evidence to this StreamBase owner.
+                    val destinationCodecEvidence = activeDualEngine?.diagnosticCodecEvidence(index)
+                        ?: codecEvidence
                     val codecSelection = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
                         .codecEvidence(
                             requestedName = profile?.videoCodec,
-                            verifiedMime = if (activeDualEngine != null) codecEvidence?.formatMime else classicMime,
-                            verifiedCodecName = codecEvidence?.formatCodecName,
-                            observedParameterSet = codecEvidence?.parameterSetCodec
+                            verifiedMime = destinationCodecEvidence?.formatMime ?: classicMime,
+                            verifiedCodecName = destinationCodecEvidence?.formatCodecName,
+                            observedParameterSet = destinationCodecEvidence?.parameterSetCodec
                         )
                     val audioActive = if (activeDualEngine != null) dualAudio?.first else sharedAudioActive
                     val audioEncodedState = if (activeDualEngine != null) dualAudio?.second else sharedAudioState
@@ -5501,13 +5586,13 @@ class RtmpBroadcastService : Service() {
                         sourceWidth = producerSourceDims?.first,
                         sourceHeight = producerSourceDims?.second,
                         sourceDimensionsBasis = sourceBasis,
-                        geometryEvidenceBasis = if (placement != null) "PRODUCER_MEASURED" else sourceBasis,
+                        geometryEvidenceBasis = geometryBasis,
                         canvasWidth = verified?.first,
                         canvasHeight = verified?.second,
-                        scaling = if (placement != null) profile?.scaling?.name else null,
+                        scaling = if (geometryBasis != "NOT_AVAILABLE") profile?.scaling?.name else null,
                         rotationDegrees = placement?.rotationDegrees,
-                        cropRect = placement?.sourceCrop?.let { "(${it.left},${it.top},${it.width},${it.height})" },
-                        destinationRect = placement?.destination?.let { "(${it.left},${it.top},${it.width},${it.height})" },
+                        cropRect = actualCropRect,
+                        destinationRect = actualDestRect,
                         frameSizeMismatch = when {
                             requested != null && verified != null -> requested != verified
                             else -> null
@@ -5515,8 +5600,8 @@ class RtmpBroadcastService : Service() {
                         selectedCodec = codecSelection.selected?.label,
                         verifiedCodec = codecSelection.verified?.label,
                         verifiedCodecMime = if (codecSelection.verified != null)
-                            (if (activeDualEngine != null) codecEvidence?.formatMime else classicMime) else null,
-                        observedCodecParameterSet = codecEvidence?.parameterSetCodec,
+                            (destinationCodecEvidence?.formatMime ?: classicMime) else null,
+                        observedCodecParameterSet = destinationCodecEvidence?.parameterSetCodec,
                         recoveryPhase = driver.state.phase.name.takeIf { index <= 1 },
                         retryAttemptsUsed = driver.state.attemptsUsed.takeIf { index <= 1 },
                         retryBudgetRemaining = StreamConnectionPolicy.attemptsRemaining(driver.state.attemptsUsed)
@@ -5530,7 +5615,7 @@ class RtmpBroadcastService : Service() {
                         expectedEncoderGeneration = null,
                         transportGenerationMatches = generationMatches,
                         generationMatch = generationStatus.name)
-                }, sessionEpochMs = sessionStartElapsedMs, aggregate = workloadSummary)
+                }, sessionEpochMs = sessionEpoch, aggregate = workloadSummary)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else ThermalWorkloadMonitor.asi.measuredSocketBitrateBps()
         // K9: the service owns the live bit (same truth as the status

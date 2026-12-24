@@ -7,7 +7,7 @@ import com.pedro.rtmp.rtmp.DeliveryStats
  * never evidence that the receiver decoded or displayed a frame. No media is kept.
  * Callbacks may arrive in any order (codec output can race the EGL swap return). */
 internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 4096,
-    private val socketClockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+    private val socketClockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
     init { require(sessionId > 0 && capacity in 16..8192) }
     data class Match(val sessionId: Long, val encoderGroupId: String, val destinationId: String,
         val captureGeneration: Long, val captureSequence: Long?,

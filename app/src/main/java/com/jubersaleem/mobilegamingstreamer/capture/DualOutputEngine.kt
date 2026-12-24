@@ -965,7 +965,7 @@ internal class DualOutputEngine(
         transactionSocketEpochs.keys.retainAll(activeIds)
         rollbackQualificationEpochs.keys.retainAll(activeIds)
         if (activeTx.isEmpty()) return
-        val nowSocket = System.nanoTime() / 1_000_000L
+        val nowSocket = android.os.SystemClock.elapsedRealtime()
         for ((groupId, record) in activeTx) {
             val rollback = record.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
             if (rollback && !record.rollbackLocallyRestored) continue
@@ -998,7 +998,7 @@ internal class DualOutputEngine(
                 nowMs
             } else record.switchedAtMs ?: continue
             val snap = asi.snapshot()
-            // Both lineage timestamps use nanoTime's socket clock, which must
+            // Both lineage timestamps use elapsedRealtime's socket clock, which must
             // not be compared to elapsedRealtime across device suspend.
             val socketEpoch = transactionSocketEpochs.getOrPut(record.transactionId) { nowSocket }
             val verified = nonTerminal.filter { memberId ->
@@ -1316,7 +1316,7 @@ internal class DualOutputEngine(
             // buffer must not reach them or fault an output during a stop.
             if (released.get()) return
             if (info.size > 0 && info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
+                audioSocketLineage.encoded(info.presentationTimeUs, android.os.SystemClock.elapsedRealtime())
                 audioProgress.record(info.size, info.presentationTimeUs)
             }
             // `pipelines` contains encoder-group leaders, not destinations.
@@ -1395,6 +1395,17 @@ internal class DualOutputEngine(
     /** Captured frame dims used by this engine's placements, or null before start. */
     fun diagnosticSourceDimensions(): Pair<Int, Int>? =
         sourceWidth.takeIf { it > 0 && sourceHeight > 0 }?.let { it to sourceHeight }
+
+    /** Actual placement handed to OutputGlProgram.draw for one destination.
+     * Null means the active path is not an OutputTransform path (e.g. reference
+     * scene) and geometry must be reported as NOT AVAILABLE. */
+    fun diagnosticActualPlacement(slot: Int): OutputTransform.Placement? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        return synchronized(frameLock) {
+            if (referenceContext != null) null
+            else pipelines.firstOrNull { it.id == id }?.placement
+        }
+    }
 
     /** Genuinely verified codec canvas for one destination (never a requested profile). */
     fun diagnosticVerifiedCanvas(slot: Int): Pair<Int, Int>? {
@@ -1480,9 +1491,21 @@ internal class DualOutputEngine(
         }
     }
 
+    /** Clear only this engine's owner evidence; never another owner's live evidence. */
+    private fun clearDualCodecEvidence() {
+        synchronized(stateLock) { outputs.values.toList() }.forEach { it.clearDiagnosticOwnerEvidence() }
+    }
+
+    /** Owner-scoped codec evidence for one destination, resolved to its group owner. */
+    fun diagnosticCodecEvidence(slot: Int): com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.CodecIdentityEvidence? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val leaderId = try { groupFor(id).first().id } catch (_: Exception) { id }
+        return synchronized(stateLock) { outputs[leaderId] }?.diagnosticCodecEvidence()
+    }
+
     private fun startLocked(sourceWidth: Int, sourceHeight: Int): Boolean {
-        // New dual engine session: clear any previous-session codec identity evidence.
-        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
+        // New dual engine session: clear only this engine's previous-session evidence.
+        clearDualCodecEvidence()
         // An empty input list is the capture-only instrumentation fixture;
         // it creates no codec and must not depend on encoder availability.
         if (inputs.isNotEmpty()) {
@@ -1695,7 +1718,7 @@ internal class DualOutputEngine(
     private fun autoObservation(id: String, output: OutputPipeline?): IndependentSmartAuto.Observation? {
         output ?: return null
         val epoch = captureGeneration.get()
-        val nowSocket = System.nanoTime() / 1_000_000
+        val nowSocket = android.os.SystemClock.elapsedRealtime()
         // Audio and video must describe the same destination observation; a
         // reconnect between lineage and queue sampling cannot reuse old proof.
         val media = output.deliveryWithLineage(epoch, nowSocket, includeRates = false)
@@ -2244,12 +2267,17 @@ internal class DualOutputEngine(
                     val liveOutputs = synchronized(stateLock) {
                         outputs.filterKeys { state.byId(it)?.state == PipelineState.LIVE }.toList()
                     }
+                    // Prune watchdogs for outputs that are no longer LIVE.
+                    progressWatchdogs.keys.retainAll(liveOutputs.map { it.first }.toSet())
+                    val nowVideoClockMs = android.os.SystemClock.elapsedRealtime()
                     for ((id, output) in liveOutputs) {
-                        val progress = output.transportProgress() ?: continue
-                        val stalled = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
-                            .stalled(progress.first, progress.second, android.os.SystemClock.elapsedRealtime())
-                        if (stalled) transportLost(id, progress.first, FailureReason.TRANSPORT_FAILED,
-                            "no socket byte progress for 30 seconds")
+                        val progress = output.videoDeliveryProgress() ?: continue
+                        val verdict = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
+                            .stalled(progress.first, progress.second, progress.third, nowVideoClockMs)
+                        // Only a video stall triggers video recovery; audio-only
+                        // stalls are reported separately and never mask video.
+                        if (verdict.videoStalled) transportLost(id, progress.first, FailureReason.TRANSPORT_FAILED,
+                            "no socket video write for ${VideoStallDetector.DEFAULT_STALL_MS / 1000} seconds")
                     }
                 } finally {
                     armProgressWatchdog()
@@ -2636,7 +2664,7 @@ internal class DualOutputEngine(
                     captureCadence.acquired()
                     acceptedCaptureSequence++
                     acceptedProducerTimestampNs = texture.timestamp
-                    acceptedCaptureAtSocketMs = System.nanoTime() / 1_000_000L
+                    acceptedCaptureAtSocketMs = android.os.SystemClock.elapsedRealtime()
                     captureProvenanceKnown = true
                     if (!hasLatchedFrame) {
                         captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -3306,7 +3334,7 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
-        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
+        clearDualCodecEvidence()
         releaseRecoveryState()
         mediaGraphTransactions.retire(android.os.SystemClock.elapsedRealtime())
         audioSocketLineage.retire()

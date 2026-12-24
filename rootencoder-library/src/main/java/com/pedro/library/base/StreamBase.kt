@@ -176,8 +176,10 @@ abstract class StreamBase(
       differentRecordResolution = true
     }
     val videoResult = videoSource.init(max(width, recordWidth), max(height, recordHeight), fps, rotation)
-    if (videoResult) {
-      beginDiagnosticCodecGeneration()
+    if (!videoResult) return false
+    clearDiagnosticCodecGeneration()
+    beginDiagnosticCodecGeneration()
+    return try {
       if (differentRecordResolution) {
         //using different record resolution
         if (rotation == 90 || rotation == 270) glInterface.setEncoderRecordSize(recordHeight, recordWidth)
@@ -192,14 +194,23 @@ abstract class StreamBase(
       if (differentRecordResolution) {
         val result = videoEncoderRecord.prepareVideoEncoder(recordWidth, recordHeight, fps, recordBitrate, rotation,
           iFrameInterval, FormatVideoEncoder.SURFACE, profile, level)
-        if (!result) return false
+        if (!result) {
+          clearDiagnosticCodecGeneration()
+          return false
+        }
       }
       val result = videoEncoder.prepareVideoEncoder(width, height, fps, bitrate, rotation,
         iFrameInterval, FormatVideoEncoder.SURFACE, profile, level)
+      if (!result) {
+        clearDiagnosticCodecGeneration()
+        return false
+      }
       forceFpsLimit(true)
-      return result
+      true
+    } catch (error: Throwable) {
+      clearDiagnosticCodecGeneration()
+      throw error
     }
-    return false
   }
 
   /**
@@ -291,15 +302,25 @@ abstract class StreamBase(
    * Must be called after prepareVideo and prepareAudio.
    */
   fun stopStream(): Boolean {
-    clearDiagnosticCodecGeneration()
+    // When a recording stays active its codec generation stays live;
+    // only the reprepare path retires and re-issues a generation.
+    if (!isRecording) clearDiagnosticCodecGeneration()
     isStreaming = false
     stopStreamImp()
     if (!isRecording) {
       stopSources()
-      beginDiagnosticCodecGeneration()
-      return prepareEncoders()
+      return reprepareEncodersWithFreshGeneration()
     }
     return true
+  }
+
+  private fun reprepareEncodersWithFreshGeneration(): Boolean = try {
+    val prepared = prepareEncoders()
+    if (prepared) beginDiagnosticCodecGeneration() else clearDiagnosticCodecGeneration()
+    prepared
+  } catch (error: Throwable) {
+    clearDiagnosticCodecGeneration()
+    throw error
   }
 
   /**
@@ -328,10 +349,13 @@ abstract class StreamBase(
    * Must be called after prepareVideo and prepareAudio.
    */
   fun stopRecord(): Boolean {
+    // When a stream is still active its codec generation must stay alive;
+    // only the stop-and-reprepare path retires and re-issues a generation.
+    if (!isStreaming) clearDiagnosticCodecGeneration()
     recordController.stopRecord()
     if (!isStreaming) {
       stopSources()
-      return prepareEncoders()
+      return reprepareEncodersWithFreshGeneration()
     }
     return true
   }
@@ -606,13 +630,22 @@ abstract class StreamBase(
    */
   fun release() {
     clearDiagnosticCodecGeneration()
-    if (isStreaming) stopStream()
-    if (isRecording) stopRecord()
-    if (isOnPreview) stopPreview()
-    stopSources()
-    videoSource.release()
-    audioSource.release()
-    if (glInterface.isRunning) glInterface.surfaceTexture.tryClear()
+    try {
+      // Internal teardown paths never call prepareEncoders(), so release can
+      // never recreate an encoder or a live diagnostic generation.
+      if (isStreaming) {
+        isStreaming = false
+        stopStreamImp()
+      }
+      if (isRecording) recordController.stopRecord()
+      if (isOnPreview) stopPreview()
+      stopSources()
+      videoSource.release()
+      audioSource.release()
+      if (glInterface.isRunning) glInterface.surfaceTexture.tryClear()
+    } finally {
+      clearDiagnosticCodecGeneration()
+    }
   }
 
   /**
@@ -622,20 +655,34 @@ abstract class StreamBase(
    */
   fun resetVideoEncoder(): Boolean {
     clearDiagnosticCodecGeneration()
+    // The hook establishes the replacement generation between the new codec's
+    // prepareVideoEncoder() and restart(), before its first callback can fire.
+    videoEncoder.setDiagnosticGenerationHook(
+      com.pedro.encoder.video.VideoEncoder.DiagnosticCodecGenerationHook {
+        beginDiagnosticCodecGeneration()
+      })
     if (differentRecordResolution) {
       glInterface.removeMediaCodecRecordSurface()
       val result = videoEncoderRecord.reset()
-      if (!result) return false
+      if (!result) {
+        clearDiagnosticCodecGeneration()
+        return false
+      }
       glInterface.addMediaCodecRecordSurface(videoEncoderRecord.inputSurface)
     }
     resettingVideoSurface = true
     return try {
       glInterface.removeMediaCodecSurface()
       val result = videoEncoder.reset()
-      if (!result) return false
-      beginDiagnosticCodecGeneration()
+      if (!result) {
+        clearDiagnosticCodecGeneration()
+        return false
+      }
       glInterface.addMediaCodecSurface(videoEncoder.inputSurface)
       true
+    } catch (error: Throwable) {
+      clearDiagnosticCodecGeneration()
+      throw error
     } finally {
       resettingVideoSurface = false
     }
@@ -652,6 +699,8 @@ abstract class StreamBase(
   fun isAudioEncoderRunning(): Boolean = audioEncoder.isRunning
 
   private val codecEvidenceLock = Any()
+  /** Stable owner identity for this StreamBase codec instance. */
+  protected val codecOwnerId: String = "StreamBase-" + System.identityHashCode(this)
   @Volatile private var activeDiagnosticVideoFormat: MediaFormat? = null
   @Volatile private var diagnosticCodecGeneration: Long = 0L
 
@@ -660,21 +709,37 @@ abstract class StreamBase(
     activeDiagnosticVideoFormat.takeIf { generation > 0L && generation == diagnosticCodecGeneration }
   }
   fun diagnosticCodecEvidenceGeneration(): Long = diagnosticCodecGeneration
+  /** Owner-scoped verified codec identity from the unified registry. */
+  fun diagnosticCodecEvidence(): com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.CodecIdentityEvidence? =
+    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+      .ownerCodecEvidence(codecOwnerId, diagnosticCodecGeneration)
+  /** Bind parameter-set evidence to THIS owner's generation, never a global lookup. */
+  protected fun recordDiagnosticParameterSet(generation: Long, codec: String) {
+    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+      .recordOwnerParameterSetCodec(codecOwnerId, generation, codec)
+  }
+  /** Hook for subclasses to drop cached SPS/PPS/VPS when a codec generation retires. */
+  protected open fun onDiagnosticCodecGenerationRetired() {}
 
-  /** Begin a fresh, unique codec-identity generation for diagnostics on every encoder preparation/reset. */
+  /** Begin a fresh, unique owner generation for diagnostics on every encoder preparation/reset. */
   protected fun beginDiagnosticCodecGeneration() {
+    val gen = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+      .beginOwnerCodecGeneration(codecOwnerId)
     synchronized(codecEvidenceLock) {
       activeDiagnosticVideoFormat = null
-      diagnosticCodecGeneration =
-        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.newCodecGeneration()
+      diagnosticCodecGeneration = gen
     }
   }
   protected fun clearDiagnosticCodecGeneration() {
     synchronized(codecEvidenceLock) {
       activeDiagnosticVideoFormat = null
       diagnosticCodecGeneration = 0L
-      com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
     }
+    // Clear ONLY this owner's evidence; retiring one owner must never erase
+    // another active classic/dual owner's evidence.
+    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+      .clearOwnerCodecEvidence(codecOwnerId)
+    onDiagnosticCodecGenerationRetired()
   }
 
   private fun prepareEncoders(): Boolean {
@@ -698,6 +763,10 @@ abstract class StreamBase(
 
   private val getVideoData: GetVideoData = object : GetVideoData {
     override fun onVideoInfo(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
+      // Gate BEFORE the subclass can install stale SPS/PPS/VPS on any RTMP client.
+      synchronized(codecEvidenceLock) {
+        if (diagnosticCodecGeneration <= 0L) return
+      }
       onVideoInfoImp(sps.duplicate(), pps?.duplicate(), vps?.duplicate())
     }
 
@@ -714,11 +783,10 @@ abstract class StreamBase(
       val mime = try { mediaFormat.getString(MediaFormat.KEY_MIME) } catch (_: Exception) { null }
       synchronized(codecEvidenceLock) {
         val generation = diagnosticCodecGeneration
-        if (generation > 0L) {
-          activeDiagnosticVideoFormat = mediaFormat
-          com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
-            .recordVideoFormat(generation, mime, -1, -1, null)
-        }
+        if (generation <= 0L) return
+        activeDiagnosticVideoFormat = mediaFormat
+        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+          .recordOwnerVideoFormat(codecOwnerId, generation, mime, -1, -1, null)
       }
       if (!differentRecordResolution) {
         recordController.setVideoFormat(mediaFormat)

@@ -3,7 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /** Small service-owned fence for shared audio observations. It never owns or
  * starts an input. A replaced render owner or input cannot publish an in-flight
  * sample after invalidation. A sample is local progress, not PCM-to-AAC identity. */
-internal class SharedAudioEvidence<T : Any>(private val socketClockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+internal class SharedAudioEvidence<T : Any>(private val socketClockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
     private data class Binding<T>(val owner: Any, val input: T, val generation: Long, val boundAtSocketMs: Long)
     private var nextGeneration = 0L
     private var binding: Binding<T>? = null

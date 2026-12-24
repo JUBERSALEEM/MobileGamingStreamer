@@ -56,6 +56,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
 
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
+    /** Actual pixels drawn by DirectSceneGlRenderer for this shared output, or null. */
+    internal fun diagnosticActualGeometry(): DirectSceneGlRenderer.ActualOutputGeometry? =
+        session?.renderer?.diagnosticActualGeometry("shared")
+
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
         width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0 && fps > 0
 

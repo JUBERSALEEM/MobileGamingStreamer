@@ -241,6 +241,16 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
     Log.i(TAG, "stopped");
   }
 
+  /** Called after the replacement codec is prepared and before it is started. */
+  public interface DiagnosticCodecGenerationHook {
+    void onReplacementCodecPrepared(long previousGeneration);
+  }
+  private volatile DiagnosticCodecGenerationHook diagnosticGenerationHook;
+
+  public void setDiagnosticGenerationHook(DiagnosticCodecGenerationHook hook) {
+    this.diagnosticGenerationHook = hook;
+  }
+
   @Override
   public boolean reset() {
     long previousGen = activeLineageGeneration;
@@ -248,6 +258,10 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
     boolean result = prepareVideoEncoder(width, height, fps, bitRate, rotation, iFrameInterval, formatVideoEncoder,
         profile, level);
     if (!result) return false;
+    // Establish the replacement diagnostic generation BEFORE restart(): the new
+    // MediaCodec can emit its first format/parameter-set during start().
+    DiagnosticCodecGenerationHook hook = diagnosticGenerationHook;
+    if (hook != null) hook.onReplacementCodecPrepared(previousGen);
     restart();
     VideoCodecLineageObserver observer = lineageObserver;
     if (observer != null) {

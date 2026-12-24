@@ -468,3 +468,13 @@ Starting HEAD `c3760bb561c852870e0d994aa557ab019609da75`; all Phase 03A/03B vide
 - [x] Establish authoritative positive codec evidence generation in classic/shared `StreamBase.prepareVideo()` (and parallel `DisplayBase.prepareVideo()`) before encoder callbacks, with generation-fenced `diagnosticVideoFormat(generation)`/MIME/canvas, reset/reconfigure/stop/release fencing and unique probe generations.
 - [x] Add focused regression tests (`DiagnosticEvidenceTest`, `ClassicCodecGenerationTest`, `PipelineRecordingCorrectionTest`) and repeat all local Python/source-level checks.
 - [ ] Kotlin/JVM and Android compilation/tests **BLOCKED** (no local JVM/Kotlin/Gradle/Android SDK; CI freeze). Physical-device, receiver, thermal, six-hour and 16 KB runtime remain **DEVICE PENDING / MISSING**; no "video output fixed" or Phase 03B complete claim.
+
+### Phase 03B final source closure (2026-12-15, on `7090f2d5`)
+
+Detailed fresh post-implementation audit, second defect matrix, closure answers and acceptance procedure: [`PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT`](PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT.md).
+
+- [x] Owner-scoped unified `VideoPipelineProbe` codec evidence with one monotonic allocator; immutable per-codec `BaseEncoder` callback fence; `StreamBase`/`DisplayBase`/`MultiRtmpStream`/`DualOutputEngine`/`OutputPipeline` generation cleanup and parameter-set gating across every prepare/reset/stop/release failure path.
+- [x] Video-specific `DeliveryStats.lastVideoMs` + generation stall detection (video-only, audio-only, full), watchdog pruning, `activeSessionToken` failure counters, unified `SystemClock.elapsedRealtime()` socket clock; actual active-path rendering geometry (`OutputGlProgram` / `DirectSceneGlRenderer` / `NOT_AVAILABLE`).
+- [x] New Android GPU/OES sharp-foreground-over-blurred-background instrumentation test and deterministic JVM ownership/stall/watchdog tests; recomputed upstream manifest hashes.
+- [x] Local deterministic validation: framing 9/9, clarity 11/11, privacy 12/12, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, manifests, signing/wiring/duplicate-import checks, `py_compile`, `git diff --check` PASS.
+- [ ] `ANDROID QUALIFICATION` **BLOCKED** (no local JVM/Kotlin/Gradle/Android SDK; CI freeze). `PHYSICAL DEVICE` and `RECEIVER PLAYBACK` **PENDING / MISSING**; no Phase 03B full validation or "video output fixed" claim.

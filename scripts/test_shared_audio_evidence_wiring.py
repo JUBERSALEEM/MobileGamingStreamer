@@ -70,7 +70,7 @@ class SharedAudioWiring(unittest.TestCase):
         evidence = (CAP / 'SharedAudioEvidence.kt').read_text()
         health = (CAP / 'AudioDeliveryHealth.kt').read_text()
         dual = (CAP / 'DualOutputEngine.kt').read_text()
-        self.assertIn('System.nanoTime() / 1_000_000L', evidence)
+        self.assertIn('android.os.SystemClock.elapsedRealtime()', evidence)
         self.assertIn('start.boundAtSocketMs', evidence)
         self.assertIn('codecMatch.encodedAtMs <= evidence.sourceBoundAtSocketMs', health)
         self.assertIn('sharedAudioEvidence.bind(video, audio)', SERVICE)

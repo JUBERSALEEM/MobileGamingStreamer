@@ -2,12 +2,12 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI.",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets.",
   "files": [
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
       "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
-      "localSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0"
+      "localSha256": "0a1cc5e16258c80051c2aa17e3973a4734f6300221d081d098066e1d031ececf"
     },
     {
       "path": "com/pedro/encoder/CodecErrorCallback.kt",
@@ -742,12 +742,17 @@
     {
       "path": "com/pedro/encoder/video/VideoEncoder.java",
       "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
-      "localSha256": "c91cb8c82f71cdb8f07dedf44619aa89b6ca275f8f67d6e4a83c44692f0df123"
+      "localSha256": "ec917d8a3a967c7ae4accdc3700a22088fbe016f3f988c5a09cc7c6b3bb0ddc3"
     },
     {
       "path": "com/pedro/encoder/video/VideoEncoderHelper.java",
       "upstreamSha256": "3bba59087aa94452451f838c14a1463a7d9ef820676909cc139cb583b35479e9",
       "localSha256": "3bba59087aa94452451f838c14a1463a7d9ef820676909cc139cb583b35479e9"
+    },
+    {
+      "path": "com/pedro/encoder/CodecCallbackOwnership.java",
+      "upstreamSha256": "",
+      "localSha256": "3931e1b6d290783c1dd2d99ae061d44c841f359f4fb29c213779bdc3e3d8aece"
     }
   ]
 }

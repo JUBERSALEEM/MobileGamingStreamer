@@ -1,21 +1,23 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
-/** Socket-byte progress only, not queue consumption or requested bitrate.
- * One instance per output; confined to the engine's recovery scheduler.
- * Counter resets and new transports establish a fresh baseline.
+/**
+ * Video-specific delivery watchdog for one output; confined to the engine's
+ * recovery scheduler. Uses ONLY `DeliveryStats.generation()` plus the
+ * `lastVideoMs` / `lastAudioMs` socket-write timestamps from the current
+ * generation: never aggregate bytes, bitrate callbacks, queue depth or
+ * sent-frame counters. Audio-only traffic therefore cannot mask a video stall.
  */
-internal class OutputProgressWatchdog(private val timeoutMs: Long = 30_000L) {
-    private var generation = Long.MIN_VALUE
-    private var bytes = 0L
-    private var lastProgressMs = 0L
+internal class OutputProgressWatchdog(
+    private val stallMs: Long = VideoStallDetector.DEFAULT_STALL_MS
+) {
+    private val detector = VideoStallDetector(stallMs = stallMs)
 
-    fun stalled(currentGeneration: Long, bytesSent: Long, nowMs: Long): Boolean {
-        if (generation != currentGeneration || bytesSent != bytes || nowMs < lastProgressMs) {
-            generation = currentGeneration
-            bytes = bytesSent
-            lastProgressMs = nowMs
-            return false
-        }
-        return nowMs - lastProgressMs >= timeoutMs
-    }
+    fun stalled(
+        currentGeneration: Long,
+        lastVideoMs: Long?,
+        lastAudioMs: Long?,
+        nowMs: Long
+    ): VideoStallDetector.Verdict = detector.observe(currentGeneration, lastVideoMs, lastAudioMs, nowMs)
+
+    fun reset() = detector.reset()
 }
