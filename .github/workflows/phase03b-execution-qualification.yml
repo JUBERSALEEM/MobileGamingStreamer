@@ -214,6 +214,13 @@ jobs:
             --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation-targeted.log || true
           mkdir -p targeted-xml
           find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cp {} targeted-xml/ \; 2>/dev/null || true
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          for f in sorted(Path("targeted-xml").glob("TEST-*.xml")):
+              r = ET.parse(f).getroot()
+              print("::error::[Phase03B targeted suite] " + str(r.attrib).replace("%","%25").replace("\n"," "))
+          PY
           echo "targeted XML files: $(find targeted-xml -name 'TEST-*.xml' | wc -l)"
           echo "targeted emulator health: $(adb devices 2>&1 | tr '\n' ';')"
           rm -rf app/build/outputs/androidTest-results
