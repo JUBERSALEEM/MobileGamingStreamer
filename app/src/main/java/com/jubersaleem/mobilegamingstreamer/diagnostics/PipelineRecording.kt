@@ -490,9 +490,8 @@ internal object PipelineRecording {
             last != null && !last.isNull("sessionEpochElapsedMs") &&
             last.optLong("sessionEpochElapsedMs", -1L) == sessionEpoch &&
             sampleSession == currentAsiSession
-        val encodedSamples = last?.optJSONArray("asi")?.let { asi ->
-            ((0 until asi.length()).mapNotNull { i -> asi.optJSONObject(i) }
-                .firstOrNull() ?: asi).optJSONArray("lastBitrateCommands")?.let { commands ->
+        val encodedSamples = last?.optJSONObject("asi")?.optJSONArray("lastBitrateCommands")
+            ?.let { commands ->
                 (0 until commands.length()).mapNotNull { i -> commands.optJSONObject(i) }
                     .mapNotNull { command ->
                         val output = command.optJSONObject("codecOutput") ?: return@mapNotNull null
@@ -507,8 +506,7 @@ internal object PipelineRecording {
                             sessionMatches = sessionMatches
                         )
                     }
-            }
-        }.orEmpty()
+            }.orEmpty()
         val measuredEncodedBps = DiagnosticEvidence.latestEncodedBitrateBps(
             encodedSamples, nowMs, sessionMatches)
         val audioLifecycle = DiagnosticEvidence.AudioLifecycle(
