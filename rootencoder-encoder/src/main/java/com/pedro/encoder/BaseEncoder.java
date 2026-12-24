@@ -47,6 +47,8 @@ public abstract class BaseEncoder implements EncoderCallback {
 
   private static final int MAX_RESET_ATTEMPTS = 3;
   private static final long RESET_ATTEMPTS_WINDOW_MS = 30_000;
+  /** Safety bound for draining admitted callbacks; correctness does NOT rely on join(500). */
+  private static final long CALLBACK_QUIESCENCE_MS = CodecCallbackOwnership.DEFAULT_QUIESCENCE_MS;
 
   protected String TAG = "BaseEncoder";
   protected final G711Codec g711Codec = new G711Codec();
@@ -188,38 +190,45 @@ public abstract class BaseEncoder implements EncoderCallback {
     if (resetTs) {
       presentTimeUs = 0;
     }
+    // Phase 1: close callback admission at the very start of stopping, before
+    // stopImp(), unblocking or any codec operation. No callback entering from
+    // here on can pass the ownership check (Race A).
+    final long retiredGeneration = callbackOwnership.beginRetirement(codec);
     running = false;
     stopImp();
-    // Retire callback ownership BEFORE any join/release: a queued callback from
-    // this codec can never be confused with the replacement encoder's callbacks.
-    callbackOwnership.retire(codec);
-    if (handlerThread != null) {
-      if (handlerThread.getLooper() != null) {
-        handlerThread.getLooper().getThread().interrupt();
-        handlerThread.getLooper().quit();
+    // Phase 2: unblock already-admitted callbacks so they can exit their
+    // downstream processing before we wait for quiescence (no lock held here).
+    final HandlerThread thread = handlerThread;
+    if (thread != null) {
+      if (thread.getLooper() != null) {
+        thread.getLooper().getThread().interrupt();
+        thread.getLooper().quit();
       }
-      handlerThread.quit();
+      thread.quit();
+    }
+    final ExecutorService executor = executorService;
+    if (executor != null) executor.shutdownNow();
+    queue.clear();
+    queue = new ArrayBlockingQueue<>(80);
+    if (retiredGeneration > 0L) callbackOwnership.awaitQuiescence(CALLBACK_QUIESCENCE_MS);
+    // Phase 3: legacy bounded joins are cleanup aids, never correctness proof.
+    if (thread != null) {
       if (codec != null) {
         try {
           codec.flush();
         } catch (IllegalStateException ignored) { }
       }
-      //wait for thread to die for 500ms.
       try {
-        handlerThread.getLooper().getThread().join(500);
+        thread.getLooper().getThread().join(500);
       } catch (Exception ignored) { }
     }
-    ExecutorService executor = executorService;
     if (executor != null) {
-      executor.shutdownNow();
       try {
         executor.awaitTermination(500, TimeUnit.MILLISECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
     }
-    queue.clear();
-    queue = new ArrayBlockingQueue<>(80);
     try {
       codec.stop();
       codec.release();
@@ -245,20 +254,33 @@ public abstract class BaseEncoder implements EncoderCallback {
     if (owned == null || !callbackOwnership.owns(owned, tokenGeneration)) return;
     if (isBufferMode) {
       int inBufferIndex = owned.dequeueInputBuffer(0);
-      if (inBufferIndex >= 0 && callbackOwnership.owns(owned, tokenGeneration)) {
-        inputAvailable(owned, inBufferIndex);
+      if (inBufferIndex >= 0) {
+        long lease = callbackOwnership.beginExecution(owned, tokenGeneration);
+        if (lease != 0L) {
+          try {
+            dispatchInput(owned, inBufferIndex, tokenGeneration, lease);
+          } finally {
+            callbackOwnership.endExecution(lease);
+          }
+        }
       }
     }
     while (running && callbackOwnership.owns(owned, tokenGeneration)) {
       int outBufferIndex = owned.dequeueOutputBuffer(bufferInfo, 0);
       if (!callbackOwnership.owns(owned, tokenGeneration)) break;
-      if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-        MediaFormat mediaFormat = owned.getOutputFormat();
-        if (callbackOwnership.owns(owned, tokenGeneration)) formatChanged(owned, mediaFormat);
-      } else if (outBufferIndex >= 0) {
-        if (callbackOwnership.owns(owned, tokenGeneration)) outputAvailable(owned, outBufferIndex, bufferInfo);
-      } else {
-        break;
+      long lease = callbackOwnership.beginExecution(owned, tokenGeneration);
+      if (lease == 0L) break;
+      try {
+        if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+          MediaFormat mediaFormat = owned.getOutputFormat();
+          dispatchFormat(owned, mediaFormat, tokenGeneration, lease);
+        } else if (outBufferIndex >= 0) {
+          dispatchOutput(owned, outBufferIndex, bufferInfo, tokenGeneration, lease);
+        } else {
+          break;
+        }
+      } finally {
+        callbackOwnership.endExecution(lease);
       }
     }
   }
@@ -267,15 +289,37 @@ public abstract class BaseEncoder implements EncoderCallback {
 
   protected abstract long calculatePts(Frame frame, long presentTimeUs);
 
+  /** Single admitted dispatch path for async callbacks and synchronous drain. */
+  private void dispatchInput(@NonNull MediaCodec mediaCodec, int inBufferIndex,
+      long tokenGeneration, long lease) throws IllegalStateException {
+    if (!callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
+    inputAvailable(mediaCodec, inBufferIndex, tokenGeneration, lease);
+  }
+
+  private void dispatchOutput(@NonNull MediaCodec mediaCodec, int outBufferIndex,
+      @NonNull MediaCodec.BufferInfo bufferInfo, long tokenGeneration, long lease) throws IllegalStateException {
+    if (!callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
+    outputAvailable(mediaCodec, outBufferIndex, bufferInfo, tokenGeneration, lease);
+  }
+
+  private void dispatchFormat(@NonNull MediaCodec mediaCodec, @NonNull MediaFormat mediaFormat,
+      long tokenGeneration, long lease) {
+    if (!callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
+    formatChanged(mediaCodec, mediaFormat);
+  }
+
   private void processInput(@NonNull ByteBuffer byteBuffer, @NonNull MediaCodec mediaCodec,
-      int inBufferIndex) throws IllegalStateException {
+      int inBufferIndex, long tokenGeneration, long lease) throws IllegalStateException {
     try {
       Frame frame = getInputFrame();
       while (frame == null) frame = getInputFrame();
+      // Retirement may have completed while getInputFrame() blocked.
+      if (!callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
       byteBuffer.clear();
       int size = Math.max(0, Math.min(frame.getSize(), byteBuffer.remaining()));
       byteBuffer.put(frame.getBuffer(), frame.getOffset(), size);
       long pts = calculatePts(frame, presentTimeUs);
+      if (!callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
       mediaCodec.queueInputBuffer(inBufferIndex, 0, size, pts, 0);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -291,9 +335,21 @@ public abstract class BaseEncoder implements EncoderCallback {
       @NonNull MediaCodec.BufferInfo bufferInfo);
 
   private void processOutput(@NonNull ByteBuffer byteBuffer, @NonNull MediaCodec mediaCodec,
-      int outBufferIndex, @NonNull MediaCodec.BufferInfo bufferInfo) throws IllegalStateException {
-    if (checkBuffer(byteBuffer, bufferInfo)) sendBuffer(byteBuffer, bufferInfo);
-    mediaCodec.releaseOutputBuffer(outBufferIndex, false);
+      int outBufferIndex, @NonNull MediaCodec.BufferInfo bufferInfo,
+      long tokenGeneration, long lease) throws IllegalStateException {
+    // Final downstream admission check: a callback already inside getOutputBuffer
+    // when retirement began must never forward a frame or format afterwards.
+    boolean active = callbackOwnership.isActive(lease, mediaCodec, tokenGeneration);
+    if (active && checkBuffer(byteBuffer, bufferInfo)) {
+      if (callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) {
+        sendBuffer(byteBuffer, bufferInfo);
+      }
+    }
+    try {
+      mediaCodec.releaseOutputBuffer(outBufferIndex, false);
+    } catch (IllegalStateException e) {
+      if (callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) throw e;
+    }
   }
 
   public void forceCodecType(CodecUtil.CodecType codecType) {
@@ -307,25 +363,37 @@ public abstract class BaseEncoder implements EncoderCallback {
   @Override
   public void inputAvailable(@NonNull MediaCodec mediaCodec, int inBufferIndex)
       throws IllegalStateException {
+    inputAvailable(mediaCodec, inBufferIndex, 0L, 0L);
+  }
+
+  private void inputAvailable(@NonNull MediaCodec mediaCodec, int inBufferIndex,
+      long tokenGeneration, long lease) throws IllegalStateException {
+    if (lease != 0L && !callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
     ByteBuffer byteBuffer;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       byteBuffer = mediaCodec.getInputBuffer(inBufferIndex);
     } else {
       byteBuffer = mediaCodec.getInputBuffers()[inBufferIndex];
     }
-    processInput(byteBuffer, mediaCodec, inBufferIndex);
+    processInput(byteBuffer, mediaCodec, inBufferIndex, tokenGeneration, lease);
   }
 
   @Override
   public void outputAvailable(@NonNull MediaCodec mediaCodec, int outBufferIndex,
       @NonNull MediaCodec.BufferInfo bufferInfo) throws IllegalStateException {
+    outputAvailable(mediaCodec, outBufferIndex, bufferInfo, 0L, 0L);
+  }
+
+  private void outputAvailable(@NonNull MediaCodec mediaCodec, int outBufferIndex,
+      @NonNull MediaCodec.BufferInfo bufferInfo, long tokenGeneration, long lease) throws IllegalStateException {
+    if (lease != 0L && !callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) return;
     ByteBuffer byteBuffer;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       byteBuffer = mediaCodec.getOutputBuffer(outBufferIndex);
     } else {
       byteBuffer = mediaCodec.getOutputBuffers()[outBufferIndex];
     }
-    processOutput(byteBuffer, mediaCodec, outBufferIndex, bufferInfo);
+    processOutput(byteBuffer, mediaCodec, outBufferIndex, bufferInfo, tokenGeneration, lease);
   }
 
   @RequiresApi(api = Build.VERSION_CODES.M)
@@ -333,42 +401,68 @@ public abstract class BaseEncoder implements EncoderCallback {
     callback = new MediaCodec.Callback() {
       @Override
       public void onInputBufferAvailable(@NonNull MediaCodec mediaCodec, int inBufferIndex) {
-        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
+        long lease = callbackOwnership.beginExecution(mediaCodec, tokenGeneration);
+        if (lease == 0L) return;
+        IllegalStateException failure = null;
         try {
-          inputAvailable(mediaCodec, inBufferIndex);
+          dispatchInput(mediaCodec, inBufferIndex, tokenGeneration, lease);
         } catch (IllegalStateException e) {
-          if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
-          Log.i(TAG, "Encoding error", e);
-          reloadCodec(e);
+          failure = e;
+        } finally {
+          callbackOwnership.endExecution(lease);
+        }
+        if (failure != null && callbackOwnership.owns(mediaCodec, tokenGeneration)) {
+          Log.i(TAG, "Encoding error", failure);
+          reloadCodec(failure);
         }
       }
 
       @Override
       public void onOutputBufferAvailable(@NonNull MediaCodec mediaCodec, int outBufferIndex,
           @NonNull MediaCodec.BufferInfo bufferInfo) {
-        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
+        long lease = callbackOwnership.beginExecution(mediaCodec, tokenGeneration);
+        if (lease == 0L) return;
+        IllegalStateException failure = null;
         try {
-          outputAvailable(mediaCodec, outBufferIndex, bufferInfo);
+          dispatchOutput(mediaCodec, outBufferIndex, bufferInfo, tokenGeneration, lease);
         } catch (IllegalStateException e) {
-          if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
-          Log.i(TAG, "Encoding error", e);
-          reloadCodec(e);
+          failure = e;
+        } finally {
+          callbackOwnership.endExecution(lease);
+        }
+        if (failure != null && callbackOwnership.owns(mediaCodec, tokenGeneration)) {
+          Log.i(TAG, "Encoding error", failure);
+          reloadCodec(failure);
         }
       }
 
       @Override
       public void onError(@NonNull MediaCodec mediaCodec, @NonNull MediaCodec.CodecException e) {
-        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
-        Log.e(TAG, "Error", e);
-        CodecErrorCallback callback = encoderErrorCallback;
-        if (callback != null) callback.onCodecError(typeError, e);
+        long lease = callbackOwnership.beginExecution(mediaCodec, tokenGeneration);
+        if (lease == 0L) return;
+        try {
+          if (callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) {
+            Log.e(TAG, "Error", e);
+            CodecErrorCallback listener = encoderErrorCallback;
+            if (listener != null && callbackOwnership.isActive(lease, mediaCodec, tokenGeneration)) {
+              listener.onCodecError(typeError, e);
+            }
+          }
+        } finally {
+          callbackOwnership.endExecution(lease);
+        }
       }
 
       @Override
       public void onOutputFormatChanged(@NonNull MediaCodec mediaCodec,
           @NonNull MediaFormat mediaFormat) {
-        if (!callbackOwnership.owns(mediaCodec, tokenGeneration)) return;
-        formatChanged(mediaCodec, mediaFormat);
+        long lease = callbackOwnership.beginExecution(mediaCodec, tokenGeneration);
+        if (lease == 0L) return;
+        try {
+          dispatchFormat(mediaCodec, mediaFormat, tokenGeneration, lease);
+        } finally {
+          callbackOwnership.endExecution(lease);
+        }
       }
     };
   }

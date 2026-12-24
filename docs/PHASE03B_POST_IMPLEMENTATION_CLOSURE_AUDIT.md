@@ -2,8 +2,9 @@
 
 Date: 2026-12-15 (UTC)
 Branch: `arena/5d8f3871-mobilegamingstreamer`
-Implementation baseline: `7090f2d5c298f25b20c44efe4c6002f10cf614df` (clean at start of this turn; worktree modified and **not committed** at audit time)
-Status: **SOURCE CLOSURE COMPLETE / ANDROID QUALIFICATION BLOCKED / PHYSICAL DEVICE + RECEIVER PLAYBACK PENDING**
+Implementation baseline: `7090f2d5c298f25b20c44efe4c6002f10cf614df` (clean at start; committed as `a8326d79f1dc091c9980ba783ef9af4bf00eaee3`)
+Final targeted correction baseline: `a8326d79f1dc091c9980ba783ef9af4bf00eaee3` (in-flight `MediaCodec.Callback` retirement race)
+Status: **SOURCE CLOSURE COMPLETE INCLUDING FINAL CALLBACK RETIREMENT RACE FIX / ANDROID QUALIFICATION BLOCKED / PHYSICAL DEVICE + RECEIVER PLAYBACK PENDING**
 
 Independent statuses (never merged):
 
@@ -33,7 +34,7 @@ Entries P1–P8 and D-A1–D-A15 are the pre-implementation matrix; D-A16–D-A1
 | ID | Defect | Resolution / fresh cross-check |
 |---|---|---|
 | P1-A..F | Classic/shared generation leaks on failed `prepareVideo`, `stopStream` reprepare failure, `stopRecord`, `release`, `resetVideoEncoder` callbacks, reset failure | `StreamBase.prepareVideo` clears on `videoSource.init` failure/exception and on any `prepareVideoEncoder` false/exception; `reprepareEncodersWithFreshGeneration()` issues generation only on success; `stopRecord`/`stopStream` clear only when no sibling recording/stream keeps the codec alive; `release()` uses internal teardown (never `prepareEncoders`) with final `finally` clear; `resetVideoEncoder()` installs `DiagnosticCodecGenerationHook` before `restart()` and clears on failure/exception; `DisplayBase` mirrors every path. **SOURCE FIXED** |
-| P2 | `BaseEncoder` retired `MediaCodec.Callback` methods and synchronous drain can fire after `join(500)` timeout | `CodecCallbackOwnership<T>` immutable `(instance, generation)` token; `setCallback()` registers before `codec.setCallback`; `initCodec()` captures the token; all 4 async callbacks and `getDataFromEncoder(owned, tokenGeneration)` (including dequeue→`inputAvailable`, `formatChanged`, `outputAvailable`) fence ownership; `stop()` retires before `join`/`release`; G711 explicitly exempted. **SOURCE FIXED** |
+| P2 | `BaseEncoder` retired `MediaCodec.Callback` methods and synchronous drain can fire after `join(500)` timeout | `CodecCallbackOwnership<T>` immutable `(instance, generation)` token plus two-phase execution leases; `setCallback()` registers before `codec.setCallback`; `initCodec()` captures the token; all 4 async callbacks and `getDataFromEncoder(owned, tokenGeneration)` acquire a lease via `beginExecution`, re-check `isActive` before downstream `queueInputBuffer`/`sendBuffer`/`formatChanged`, and release in `finally`; `stop()` begins retirement at entry, unblocks and awaits quiescence before `join(500)`/`codec.release()`; G711 explicitly exempted. **SOURCE FIXED** |
 | P3 | `MultiRtmpStream` uses global current codec generation and can install stale SPS/PPS/VPS on new clients | `onVideoInfoImp` uses `diagnosticCodecEvidenceGeneration()` from its own `StreamBase` owner and `recordDiagnosticParameterSet`; `onDiagnosticCodecGenerationRetired()` clears `latestVideoInfo`; `addExtraOutput` applies cached parameter sets only when its owner generation > 0 and installs current resolution/fps/codec/audio info. `RtmpBroadcastService` reads `display.diagnosticCodecEvidence()` instead of global `probe.currentCodecGeneration()`. **SOURCE FIXED** |
 | P4 | Dual evidence/global clear/format recorded before ownership fence; shared destinations must resolve to group owner | `VideoPipelineProbe` unified owner registry (`beginOwnerCodecGeneration`, `ownerCodecEvidence`, `recordOwnerVideoFormat`, `recordOwnerParameterSetCodec`, `clearOwnerCodecEvidence`, bounded `MAX_OWNERS=24`, single `lock`); `OutputPipeline` owns one generation per codec lineage, established before `created.start()` and before `startDrain` on candidate switch, with format/parameter-set recording inside `codecControlLock` ownership checks; `DualOutputEngine` clears only its own outputs and resolves `diagnosticCodecEvidence(slot)` via `groupFor(id).first().id`; `configure(true/false)` never erases live evidence. **SOURCE FIXED** |
 | P5 | Video stall uses aggregate bytes/bitrate/queue/sent-frame counters; audio-only traffic masks video stall | `VideoStallDetector` + `OutputProgressWatchdog` use only `DeliveryStats.generation` + `lastVideoMs`/`lastAudioMs`; `DualOutputEngine.armProgressWatchdog` prunes inactive watchdogs and triggers video recovery only on `videoStalled`; classic shared `StreamHealthMonitor` `STALLED`/progress is gated by `videoStallVerdict` from `DeliveryStats`; `ExtraOutputSlot` supplies the same verdict; video-only, audio-only and full stalls are distinguished. **SOURCE FIXED** |
@@ -58,6 +59,7 @@ Entries P1–P8 and D-A1–D-A15 are the pre-implementation matrix; D-A16–D-A1
 | D-A16 | Mixed clock domains (`System.nanoTime` vs `SystemClock.elapsedRealtime`) comparing `DeliveryStats.lastVideoMs` against watchdog/diagnostic `nowMs` | Unified all socket-clock timestamps to `SystemClock.elapsedRealtime()` in `DeliveryStats`, lineage matchers, health monitors, watchdogs, `VideoStallDetector` and diagnostics; updated two static clock pins. **FIXED** |
 | D-A17 | Public Kotlin signatures exposing `internal` types (`VideoStallDetector.Verdict`, `DirectSceneGlRenderer.ActualOutputGeometry`) | `VideoStallDetector` made public; `ReferenceSceneSource.diagnosticActualGeometry()` made `internal`. **FIXED** (manual compiler-equivalent check; compile still blocked) |
 | D-A18 | `stopStream()`/`stopRecord()` retiring a codec generation while a sibling recording/stream remains live | Clear conditioned on `!isRecording` (StreamBase/DisplayBase `stopStream`) and `!isStreaming` (StreamBase/DisplayBase `stopRecord`). **FIXED** |
+| D-A19 | **Final Stage E gate — in-flight callback retirement races (A and B)**: ownership was retired only after `stopImp()`, and `owns()` was checked only at callback entry/reload, so (A) a callback entering during `stopImp()` passed the check, and (B) an admitted callback could continue into `sendBuffer`/`formatChanged`/`queueInputBuffer` after retirement and `join(500)` timeout | `CodecCallbackOwnership` two-phase lease fence; `BaseEncoder.stop()` calls `beginRetirement(codec)` at the very start (before `stopImp`), interrupts/qui threads and clears queue to unblock admitted callbacks, then `awaitQuiescence` (excluding caller thread to avoid re-entrant self-deadlock); all dispatch paths acquire a lease, re-check `isActive` immediately before downstream forwarding, and release in `finally`; `reloadCodec` runs only after lease release and ownership re-check; `join(500)` and `awaitTermination(500)` remain cleanup aids, never correctness proof. **SOURCE FIXED** |
 
 ---
 
@@ -101,3 +103,40 @@ Execute on a Samsung Galaxy S25 Ultra and at least one lower-tier Android device
 8. **Evidence honesty**: local socket-write verification is never receiver playback proof; receiver FPS/pixel verification requires the receiver recording and `ffprobe`/`ffmpeg` results. Attach local recording, MGS text report, and receiver recording per destination to the qualification ticket.
 
 **Acceptance is NOT granted by this document.** Until owner device and receiver recordings plus the above measurements exist, `ANDROID QUALIFICATION` is BLOCKED and `PHYSICAL DEVICE` / `RECEIVER PLAYBACK` are PENDING/MISSING.
+
+---
+
+## Final callback retirement race correction (on `a8326d7`)
+
+Stage E gate failed on an independent review finding of two `BaseEncoder` callback retirement races, reproduced by source trace of the starting SHA `a8326d79f1dc091c9980ba783ef9af4bf00eaee3`:
+
+- **Race A (dispatch after stopping begins)**: `stop(boolean)` set `running=false` and ran `stopImp()` (releasing `VideoEncoder.inputSurface`, clearing lineage) *before* `callbackOwnership.retire(codec)` at line 195. An async `MediaCodec.Callback` entering in that window still passed `owns(mediaCodec, tokenGeneration)` and dispatched `inputAvailable`/`outputAvailable`/`onOutputFormatChanged`/`onError`. Consequences: stale encoded frames forwarded via `VideoEncoder.sendBuffer → getVideoData.getVideoData → StreamBase.getVideoDataImp` (StreamBase had no `isStreaming` gate on `getVideoData`), stale format/SPS/PPS evidence via `VideoEncoder.formatChanged`, and `reloadCodec` recovery during teardown of the old generation.
+- **Race B (in-flight continuation after retirement)**: `owns()` was checked only at callback entry and in the `IllegalStateException` catch. A callback admitted immediately before retirement could be inside `getOutputBuffer`/`checkBuffer`/`sendBuffer` or `getInputFrame`/`queueInputBuffer` when `stop()` retired ownership, timed out on `handlerThread.join(500)`, released the codec and (via `reset()`) started a replacement codec. The old callback could then still forward stale frames or call `formatChanged`/`queueInputBuffer` against the released codec and pollute diagnostics/recovery for the new generation.
+
+**Correction**
+
+- `CodecCallbackOwnership` (`rootencoder-encoder/.../CodecCallbackOwnership.java`) became a two-phase execution fence: `beginRetirement(codec)` atomically closes admission and bumps the generation without waiting; `beginExecution`/`endExecution` issue unique leases tracked with their owning thread; `isActive(lease, codec, generation)` re-checks both lease and ownership; `awaitQuiescence(timeoutMs)` waits for admitted executions on *other* threads (caller thread excluded, so re-entrant `stop()` cannot self-deadlock) while holding no lock across MediaCodec work.
+- `BaseEncoder.stop(boolean)` now calls `beginRetirement(codec)` at entry (before `stopImp()`), interrupts/quiets the handler/executor threads and replaces the input queue to unblock blocked `queue.take()`, and awaits quiescence before `codec.flush()`/`join(500)`/`codec.stop()`/`codec.release()`. `join(500)` and `awaitTermination(500)` are cleanup aids only.
+- All four async `MediaCodec.Callback` methods and synchronous `getDataFromEncoder(owned, tokenGeneration)` acquire a lease through `beginExecution`, dispatch via `dispatchInput`/`dispatchOutput`/`dispatchFormat`, and release in `finally`. `processInput` re-checks `isActive` after `getInputFrame()` and before `queueInputBuffer`; `processOutput` re-checks before `checkBuffer`/`sendBuffer` and tolerates `IllegalStateException` on `releaseOutputBuffer` only when retired. `reloadCodec` is invoked only after lease release and an ownership re-check, preventing re-entrant quiescence self-deadlock.
+
+**Stage C/D re-audit**
+
+- Re-read complete `BaseEncoder.java`, `CodecCallbackOwnership.java`, `VideoEncoder.java` (`stopImp`, `reset`, `formatChanged`, `sendBuffer`), `AudioEncoder.java` (`prepareAudioEncoder`, `stopImp`, `reset`, `getInputFrame`), `StreamBase.kt`, `DisplayBase.java`, `MultiRtmpStream.kt`, `DualOutputEngine.kt` and `OutputPipeline.kt`.
+- All `BaseEncoder` subclass lifecycle paths (`reset()`, `restart()`, `stopStream()`, `release()`, G711) retain generation ownership: `VideoEncoder.reset()` calls `stop(false)` → `beginRetirement` → `prepareVideoEncoder` → `setCallback()` registers new token → `DiagnosticCodecGenerationHook` establishes replacement diagnostic generation → `restart()` → `initCodec()` captures new token; `StreamBase`/`DisplayBase` generation clearing remains outside the callback fence and is strictly owner-scoped.
+- No lock-order inversion: `awaitQuiescence` holds only the ownership monitor while in `wait()` (released during wait); `stop()` never holds a lifecycle lock across MediaCodec `flush`/`stop`/`release`; `reloadCodec` runs outside any lease.
+- No additional unguarded `MediaCodec.Callback` or `join(500)`-as-proof sites remain in production code.
+
+**Updated Stage E closure answers**
+
+- Part 2 (`BaseEncoder` ownership): Race A and Race B both closed in source; entry admission, in-flight lease, downstream re-check and quiescence all enforced independently of `join(500)`; G711 and synchronous drain preserved.
+- Part 1 / Part 4 (lifecycle and classic generation ownership): still pass with the two-phase fence; old-generation callbacks can no longer forward frames or format/parameter-set evidence into a replacement generation.
+- Part 3 / Part 5 (unified registry and dual ownership): unchanged and still pass; no second source of truth introduced.
+- Parts 6–11 (stall detection, geometry, GPU tests, cross-checks, acceptance procedure, docs): unchanged and still pass.
+- `SOURCE`: **COMPLETE** (final Stage E gate passed at source level). `ANDROID QUALIFICATION`: **BLOCKED** — new `BaseEncoderCallbackRetirementTest` (6 instrumentation cases against actual `BaseEncoder` async callbacks, synchronous drain, replacement codecs and concurrent stop) and expanded `CodecCallbackOwnershipTest` (9 JVM cases) are written but cannot be compiled or executed locally. `PHYSICAL DEVICE`: **DEVICE PENDING**. `RECEIVER PLAYBACK`: **MISSING / DEVICE PENDING**.
+
+**Behavioural test classification for the correction**
+
+| Test | Paths exercised | Status |
+|---|---|---|
+| `CodecCallbackOwnershipTest` (9 cases, `app/src/test`) | Admission after retirement, admitted lease losing `isActive`, quiescence waiting on foreign thread, re-entrant stop self-deadlock avoidance, replacement isolation | **SOURCE WRITTEN / JVM COMPILATION BLOCKED** |
+| `BaseEncoderCallbackRetirementTest` (6 cases, `app/src/androidTest`) | Actual `BaseEncoder` 4 async callbacks, `getDataFromEncoder` synchronous drain, `inputAvailable`/`outputAvailable`/`formatChanged` downstream checks, replacement codec, concurrent stop/release via deterministic fake `MediaCodec` | **SOURCE WRITTEN / ANDROID INSTRUMENTATION BLOCKED** |

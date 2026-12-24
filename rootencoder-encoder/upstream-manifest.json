@@ -2,12 +2,12 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets.",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets. Final callback retirement race correction: two-phase executor lease fence (beginRetirement before stopImp, awaitQuiescence after unblocking admitted callbacks, downstream isActive re-checks) prevents Race A dispatch during stop and Race B processing after retirement.",
   "files": [
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
       "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
-      "localSha256": "0a1cc5e16258c80051c2aa17e3973a4734f6300221d081d098066e1d031ececf"
+      "localSha256": "dcfca3b23bc2f48e31b819fcb91faa9611913a95e83bde3def94cd95bd68871d"
     },
     {
       "path": "com/pedro/encoder/CodecErrorCallback.kt",
@@ -752,7 +752,7 @@
     {
       "path": "com/pedro/encoder/CodecCallbackOwnership.java",
       "upstreamSha256": "",
-      "localSha256": "3931e1b6d290783c1dd2d99ae061d44c841f359f4fb29c213779bdc3e3d8aece"
+      "localSha256": "c6bb16d20ded497fa3b4e454ec3eef048fb70cd4188b8f814988f07a77790501"
     }
   ]
 }

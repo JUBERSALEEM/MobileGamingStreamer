@@ -478,3 +478,10 @@ Detailed fresh post-implementation audit, second defect matrix, closure answers 
 - [x] New Android GPU/OES sharp-foreground-over-blurred-background instrumentation test and deterministic JVM ownership/stall/watchdog tests; recomputed upstream manifest hashes.
 - [x] Local deterministic validation: framing 9/9, clarity 11/11, privacy 12/12, full Python discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, manifests, signing/wiring/duplicate-import checks, `py_compile`, `git diff --check` PASS.
 - [ ] `ANDROID QUALIFICATION` **BLOCKED** (no local JVM/Kotlin/Gradle/Android SDK; CI freeze). `PHYSICAL DEVICE` and `RECEIVER PLAYBACK` **PENDING / MISSING**; no Phase 03B full validation or "video output fixed" claim.
+
+### Phase 03B final callback retirement race correction (on `a8326d7`)
+
+- [x] Two-phase `CodecCallbackOwnership` execution lease fence and `BaseEncoder.stop()` retirement ordering close Race A (dispatch during `stopImp`) and Race B (in-flight downstream processing after retirement / `join(500)` timeout); all four async callbacks and synchronous drain re-check `isActive` before forwarding; G711 and replacement/reset/release lifecycle preserved.
+- [x] Added actual-`BaseEncoder`-path instrumentation tests (`BaseEncoderCallbackRetirementTest`, 6 cases) and expanded JVM fence tests (`CodecCallbackOwnershipTest`, 9 cases); recomputed upstream manifest hashes; updated defect matrix D-A19 and Stage E closure in [`PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT`](PHASE03B_POST_IMPLEMENTATION_CLOSURE_AUDIT.md).
+- [x] Local deterministic checks repeated and PASS (442 / 433 passed / 9 BLOCKED, framing/clarity/privacy/wiring/manifests/duplicate imports/`git diff --check`).
+- [ ] New JVM and Android instrumentation tests **BLOCKED** locally (no JDK/Kotlin/Gradle/Android SDK; CI freeze); physical-device and receiver playback **PENDING / MISSING**.
