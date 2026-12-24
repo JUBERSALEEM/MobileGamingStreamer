@@ -139,7 +139,14 @@ class RtmpBroadcastService : Service() {
     private var diagnosticSelectedProfiles = emptyList<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>()
     /** Persistent per-destination write-failure counters, owned by this service session. */
     private val diagnosticFailureLedger = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
-        .DestinationFailureLedger(3)
+        .DestinationFailureLedger(
+            com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS)
+    /** Stable diagnostics slot (1..MAX_DESTINATIONS) paired with the transport owner's 0-based slot. */
+    private data class DiagnosticDestination(
+        val status: OutputAggregate.OutputStatus,
+        val destinationSlot: Int,
+        val transportSlot: Int
+    )
     private var diagnosticRequests = emptyList<RequestedMediaEvidence.Entry>()
     private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
         scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
@@ -2599,6 +2606,7 @@ class RtmpBroadcastService : Service() {
         activeSessionToken = sessionToken
         // H9 TIMER epoch: every startBroadcast is a new session.
         sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        diagnosticFailureLedger.reset()
         // N6 notification epoch (wall clock for the chronometer).
         sessionWallStartMs = System.currentTimeMillis()
         captureState = CaptureSessionPolicy.onStopped(captureState)
@@ -5291,6 +5299,28 @@ class RtmpBroadcastService : Service() {
         }
     }
 
+    /**
+     * Map engine statuses to stable diagnostics/ledger slots. Extra outputs use
+     * the engine-assigned `ExtraOutputSlot.index` (not list position), so adding,
+     * removing or reordering outputs never aliases another destination's counter.
+     */
+    private fun buildDiagnosticDestinations(dualStatuses: List<OutputAggregate.OutputStatus>):
+        List<DiagnosticDestination> {
+        val max = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS
+        val raw = if (dualStatuses.isNotEmpty()) {
+            dualStatuses.mapIndexed { transportSlot, status ->
+                DiagnosticDestination(status, transportSlot + 1, transportSlot)
+            }
+        } else {
+            listOf(DiagnosticDestination(primary, 1, 0), DiagnosticDestination(secondary, 2, 1)) +
+                extraOutputStatuses().zip(extraSlots).map { (status, slot) ->
+                    DiagnosticDestination(status, slot.index + 3, slot.index + 2)
+                }
+        }
+        return raw.filter { it.destinationSlot in 1..max && it.transportSlot >= 0 }
+            .sortedBy { it.destinationSlot }.take(max)
+    }
+
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
         val safeMessage = sanitizeDiagnosticText(message)
         val safeAbrProof = sanitizeDiagnosticText(abrLastProof)
@@ -5343,8 +5373,7 @@ class RtmpBroadcastService : Service() {
         // T06 aggregate workload: group count, aggregate encoded pixels/s and total uplink,
         // computed from the same profiles the destinations use. Diagnostics-only — reports
         // configured cost, never changes any streaming behaviour.
-        val workloadStatusList = if (dualStatuses.isNotEmpty()) dualStatuses else
-            listOf(primary, secondary) + extraOutputStatuses()
+        val diagnosticDestinations = buildDiagnosticDestinations(dualStatuses)
         // Part 4: publish workload from the REAL engine runtime objects when a dual
         // engine is live. Entries without real measurement stay UNKNOWN — never a fabricated
         // "healthy" total. Falls back to the configured aggregate when no engine is live.
@@ -5352,14 +5381,14 @@ class RtmpBroadcastService : Service() {
         val workloadSummary = liveAggregate?.let {
             com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.fromLive(it)
         } ?: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarizeEligible(
-            workloadStatusList.mapIndexed { index, status ->
-                val profile = activeDualEngine?.diagnosticProfile(index)
+            diagnosticDestinations.map { descriptor ->
+                val profile = activeDualEngine?.diagnosticProfile(descriptor.transportSlot)
                     ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
-                val eligible = active && status.state in setOf(
+                val eligible = active && descriptor.status.state in setOf(
                     OutputAggregate.OutputState.CONNECTING, OutputAggregate.OutputState.LIVE,
                     OutputAggregate.OutputState.DEGRADED, OutputAggregate.OutputState.RECONNECTING)
                 com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.EligibleDestination(
-                    "destination-${index + 1}", profile, eligible)
+                    "destination-${descriptor.destinationSlot}", profile, eligible)
             })
         val publishNowMs = SystemClock.elapsedRealtime()
         val sessionEpoch = sessionStartElapsedMs.takeIf { it > 0L && active && activeSessionToken > 0L }
@@ -5390,9 +5419,10 @@ class RtmpBroadcastService : Service() {
         if (!sessionMatches) diagnosticFailureLedger.reset()
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,
-            (if (dualStatuses.isNotEmpty()) dualStatuses else
-                listOf(primary, secondary) + extraOutputStatuses())
-                .mapIndexed { index, value ->
+            diagnosticDestinations.map { descriptor ->
+                    val index = descriptor.transportSlot
+                    val value = descriptor.status
+                    val destinationSlot = descriptor.destinationSlot
                     val profile = activeDualEngine?.diagnosticProfile(index)
                         ?: diagnosticSelectedProfiles.getOrNull(index).takeIf { activeDualEngine == null }
                     val requested = profile?.dimensions()
@@ -5424,7 +5454,7 @@ class RtmpBroadcastService : Service() {
                         expectedGeneration = expectedGeneration,
                         sessionMatches = generationMatches
                     )
-                    val writeFailures = diagnosticFailureLedger.counter(index).observe(
+                    val writeFailures = diagnosticFailureLedger.counter(destinationSlot)?.observe(
                         delivery = delivery,
                         expectedGeneration = expectedGeneration,
                         sessionEpochMs = sessionEpoch,
@@ -5451,7 +5481,7 @@ class RtmpBroadcastService : Service() {
                         )
                     ).label
                     com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
-                        index + 1, DeliveryHealth.present(value, delivery, publishNowMs).state.name,
+                        destinationSlot, DeliveryHealth.present(value, delivery, publishNowMs).state.name,
                         value.bitrateBps, value.reconnects,
                         requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
                         verified?.first, verified?.second,

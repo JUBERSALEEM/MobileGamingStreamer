@@ -82,10 +82,29 @@ public abstract class DisplayBase {
   private AudioEncoder audioEncoder;
   private boolean streaming = false;
   private VirtualDisplay virtualDisplay;
-  /** Last codec-reported video output format for the current session; diagnostics-only,
-   * never a rendering input. Cleared on stopStream so a new session cannot inherit it. */
+  /** Last codec-reported video output format for the current encoder/session;
+   * diagnostics-only, never a rendering input. Authoritative generation is
+   * established in prepareVideo (and resetVideoEncoder) before any codec format
+   * or parameter-set callback, and cleared on stop/release. */
+  private final Object codecEvidenceLock = new Object();
   private volatile android.media.MediaFormat diagnosticVideoFormat;
   private volatile long codecEvidenceGeneration;
+
+  private void beginCodecEvidenceGeneration() {
+    synchronized (codecEvidenceLock) {
+      diagnosticVideoFormat = null;
+      codecEvidenceGeneration = VideoPipelineProbe.newCodecGeneration();
+    }
+  }
+
+  private void clearCodecEvidenceGeneration() {
+    synchronized (codecEvidenceLock) {
+      diagnosticVideoFormat = null;
+      codecEvidenceGeneration = 0L;
+      VideoPipelineProbe.clearCodecIdentity();
+    }
+  }
+
   public android.media.MediaFormat diagnosticVideoFormat(long generation) {
     return generation > 0L && generation == codecEvidenceGeneration ? diagnosticVideoFormat : null;
   }
@@ -163,9 +182,17 @@ public abstract class DisplayBase {
   public boolean prepareVideo(int width, int height, int fps, int bitrate, int rotation, int dpi,
       int profile, int level, int iFrameInterval) {
     this.dpi = dpi;
+    // Establish the authoritative codec-evidence generation BEFORE encoder
+    // preparation: onVideoFormat/onVideoInfoImp can arrive once the encoder
+    // starts, and every observation must be fenced to this generation.
+    beginCodecEvidenceGeneration();
     videoInitialized =
         videoEncoder.prepareVideoEncoder(width, height, fps, bitrate, rotation, iFrameInterval,
             FormatVideoEncoder.SURFACE, profile, level);
+    if (!videoInitialized) {
+      clearCodecEvidenceGeneration();
+      return false;
+    }
     if (glInterface != null) {
       int w = width;
       int h = height;
@@ -436,9 +463,7 @@ public abstract class DisplayBase {
    * Stop stream started with @startStream.
    */
   public void stopStream() {
-    diagnosticVideoFormat = null;
-    codecEvidenceGeneration = 0L;
-    VideoPipelineProbe.clearCodecIdentity();
+    clearCodecEvidenceGeneration();
     if (streaming) {
       streaming = false;
       stopStreamImp();
@@ -536,6 +561,7 @@ public abstract class DisplayBase {
   }
 
   public boolean resetVideoEncoder() {
+    clearCodecEvidenceGeneration();
     if (glInterface != null) {
       glInterface.removeMediaCodecSurface();
       boolean result = videoEncoder.reset();
@@ -546,6 +572,9 @@ public abstract class DisplayBase {
       if (!result) return false;
       if (virtualDisplay != null) virtualDisplay.setSurface(videoEncoder.getInputSurface());
     }
+    // A reset creates a new encoder instance: fence its callbacks with a fresh
+    // generation so retired callbacks cannot contaminate the replacement.
+    beginCodecEvidenceGeneration();
     return true;
   }
 
@@ -625,9 +654,13 @@ public abstract class DisplayBase {
         boolean avc = bytes[0] == 0x00 && bytes[1] == 0x00 &&
             (bytes[2] == 0x00 || bytes[2] == 0x01) && (bytes[3] & 0x1F) == 7;
         boolean hevc = (bytes[0] & 0x7E) == 0x40;
-        long generation = VideoPipelineProbe.currentCodecGeneration();
-        if (avc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "avc");
-        else if (hevc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "hevc");
+        synchronized (codecEvidenceLock) {
+          long generation = codecEvidenceGeneration;
+          if (generation > 0L) {
+            if (avc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "avc");
+            else if (hevc) VideoPipelineProbe.recordObservedParameterSetCodec(generation, "hevc");
+          }
+        }
       }
       onVideoInfoImp(sps.duplicate(),  pps != null ? pps.duplicate(): null, vps != null ? vps.duplicate() : null);
     }
@@ -641,12 +674,14 @@ public abstract class DisplayBase {
 
     @Override
     public void onVideoFormat(@NonNull MediaFormat mediaFormat) {
-      long generation = VideoPipelineProbe.currentCodecGeneration();
-      diagnosticVideoFormat = generation > 0L ? mediaFormat : null;
-      codecEvidenceGeneration = generation;
       String mime = null;
       try { mime = mediaFormat.getString(MediaFormat.KEY_MIME); } catch (Exception ignored) { }
-      VideoPipelineProbe.recordVideoFormat(generation, mime, -1, -1, null);
+      synchronized (codecEvidenceLock) {
+        long generation = codecEvidenceGeneration;
+        if (generation <= 0L) return; // retired or unprepared encoder generation
+        diagnosticVideoFormat = mediaFormat;
+        VideoPipelineProbe.recordVideoFormat(generation, mime, -1, -1, null);
+      }
       // Keep local MP4 recording in the same BT.709 colour space as the
       // patched RTMP streaming SPS/PPS. Hardware encoders may ignore
       // KEY_COLOR_* in csd-0, so patch the recording format too when

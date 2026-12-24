@@ -82,7 +82,8 @@ internal object PipelineRecording {
     fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null,
         aggregate: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary? = null) {
         // Fixed enum allowlist, not a general-purpose redaction regex.
-        val safe = values.take(3).map { d ->
+        val safe = values.take(com.jubersaleem.mobilegamingstreamer.destinations
+            .CustomDestinationPolicy.MAX_DESTINATIONS).map { d ->
             // Fixed enum/regex allowlists only; no arbitrary string, log, URL or
             // error message from a destination ever enters the bounded recording.
             fun cleanCodec(raw: String?): String? = raw?.takeIf {

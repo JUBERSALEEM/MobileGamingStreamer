@@ -76,15 +76,31 @@ object VideoPipelineProbe {
     }
 
     @Volatile private var codecIdentity = CodecIdentityEvidence(generation = 0L)
+    /** Monotonic source of unique, positive codec-identity generations; never reused. */
+    private var nextCodecGeneration = 0L
     /** Returns identity only for the requested positive generation, else null. */
     fun codecIdentityFor(generation: Long): CodecIdentityEvidence? =
         codecIdentity.forGeneration(generation)
     fun currentCodecGeneration(): Long = codecIdentity.generation
 
+    /**
+     * Issue an authoritative, unique positive generation for one encoder/session
+     * and clear all previous codec evidence atomically. Concurrent or retired
+     * callbacks carrying an older generation are fenced out.
+     */
+    fun newCodecGeneration(): Long = synchronized(lock) {
+        nextCodecGeneration += 1L
+        codecIdentity = CodecIdentityEvidence(generation = nextCodecGeneration)
+        nextCodecGeneration
+    }
+
     fun captureStarted(generation: Long) {
-        val previous = codecIdentity
-        if (previous.generation != generation) {
-            codecIdentity = CodecIdentityEvidence(generation = generation)
+        require(generation > 0L)
+        synchronized(lock) {
+            nextCodecGeneration = maxOf(nextCodecGeneration, generation)
+            if (codecIdentity.generation != generation) {
+                codecIdentity = CodecIdentityEvidence(generation = generation)
+            }
         }
     }
 
@@ -92,6 +108,7 @@ object VideoPipelineProbe {
     fun beginCodecGeneration(generation: Long) {
         require(generation > 0L)
         synchronized(lock) {
+            nextCodecGeneration = maxOf(nextCodecGeneration, generation)
             if (generation != codecIdentity.generation) {
                 codecIdentity = CodecIdentityEvidence(generation = generation)
             }
@@ -132,7 +149,9 @@ object VideoPipelineProbe {
     fun configure(enable: Boolean) = synchronized(lock) {
         enabled = false
         samples.fill(null)
-        codecIdentity = CodecIdentityEvidence(generation = 0L)
+        // Enabling diagnostic sampling mid-session (explicit report start) must
+        // not erase verified codec evidence of the still-active encoder generation.
+        if (!enable) codecIdentity = CodecIdentityEvidence(generation = 0L)
         epoch = System.nanoTime()
         enabled = enable
     }

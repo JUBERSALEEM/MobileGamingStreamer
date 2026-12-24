@@ -9,6 +9,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,6 +176,69 @@ class PipelineRecordingCorrectionTest {
         assertTrue(report.contains("encoded bitrate NOT AVAILABLE"))
         assertFalse(report.contains("encoded bitrate 6000000 bps"))
         assertTrue(report.contains("receiver FPS NOT AVAILABLE"))
+    }
+
+    @Test fun allEightDestinationsKeepIndependentFailureCountsAndGenerationMatches() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val max = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS
+        assertEquals(8, max)
+        val all = (1..max).map { slot ->
+            destination(slot = slot, sourceDimensionsBasis = "PRODUCER_MEASURED",
+                canvasWidth = 1080, canvasHeight = 1920,
+                delivery = delivery(generation = slot.toLong()),
+                writeFailureCount = slot,
+                generationMatch = "MATCH")
+        }
+        PipelineRecording.publish(false, all, sessionEpochMs = 100L)
+        PipelineRecording.start(context)
+        PipelineRecording.sampleNow()
+        PipelineRecording.stop()
+        val report = PipelineRecording.textReport()
+        (1..max).forEach { slot ->
+            assertTrue(report.contains("Destination $slot:"))
+            assertTrue(report.contains("write failures $slot"))
+            assertTrue(report.contains("slot $slot:"))
+        }
+        val destinations = JSONObject(PipelineRecording.json())
+            .getJSONArray("samples").getJSONObject(0).getJSONArray("destinations")
+        assertEquals(max, destinations.length())
+        (0 until max).forEach { i ->
+            val d = destinations.getJSONObject(i)
+            assertEquals(i + 1, d.getInt("slot"))
+            assertEquals(i + 1, d.getJSONObject("recovery").getInt("writeFailureCount"))
+            assertEquals("MATCH", d.getJSONObject("recovery").getString("generationMatch"))
+        }
+    }
+
+    @Test fun classicReportsCurrentGenerationCodecMimeAndCanvasOnly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Probe.configure(false)
+        val gen = Probe.newCodecGeneration()
+        // A stale previous-generation format/parameter-set is ignored.
+        Probe.recordVideoFormat(gen - 1L, "video/avc")
+        Probe.recordObservedParameterSetCodec(gen - 1L, "avc")
+        Probe.recordVideoFormat(gen, "video/hevc")
+        Probe.recordObservedParameterSetCodec(gen, "hevc")
+        assertEquals("hevc", Probe.codecIdentityFor(gen)?.verifiedCodec)
+        PipelineRecording.publish(false, listOf(destination(
+            canvasWidth = 1280, canvasHeight = 720,
+            selectedCodec = "avc (H.264)",
+            verifiedCodec = "hevc (H.265)",
+            verifiedCodecMime = "video/hevc",
+            observedCodecParameterSet = "hevc",
+            sourceDimensionsBasis = "CODEC_CANVAS_ONLY"
+        )), sessionEpochMs = 100L)
+        PipelineRecording.start(context)
+        PipelineRecording.sampleNow()
+        PipelineRecording.stop()
+        val report = PipelineRecording.textReport()
+        assertTrue(report.contains("selected avc (H.264), verified hevc (H.265)"))
+        assertTrue(report.contains("verified codec canvas 1280x720 (basis CODEC_CANVAS_ONLY)"))
+        assertTrue(report.contains("producer source NOT AVAILABLE"))
+        // New encoder generation clears evidence; requested codec alone is never verified.
+        val next = Probe.newCodecGeneration()
+        assertNull(Probe.codecIdentityFor(next))
+        assertNull(Probe.codecIdentityFor(gen))
     }
 
     @Test fun dirtyPerDestinationEvidenceIsRejectedByAllowlistAndNeverRendered() {

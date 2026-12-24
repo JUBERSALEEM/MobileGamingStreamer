@@ -180,15 +180,26 @@ internal object DiagnosticEvidence {
             else null
     }
 
-    /** Bounded per-destination owner for persistent write-failure counters. */
-    class DestinationFailureLedger(private val slots: Int = 3) {
-        init { require(slots in 1..8) }
-        private val counters = List(slots) { WriteFailureCounter() }
+    /**
+     * Bounded per-destination owner for persistent write-failure counters.
+     * Keyed by the authoritative 1-based destination slot (1..MAX_DESTINATIONS),
+     * NOT by list position. Invalid slots return null rather than clamping into
+     * another destination's counter.
+     */
+    class DestinationFailureLedger(
+        private val capacity: Int = com.jubersaleem.mobilegamingstreamer.destinations
+            .CustomDestinationPolicy.MAX_DESTINATIONS
+    ) {
+        init { require(capacity in 1..com.jubersaleem.mobilegamingstreamer.destinations
+            .CustomDestinationPolicy.MAX_DESTINATIONS) }
+        private val counters: Map<Int, WriteFailureCounter> =
+            (1..capacity).associateWith { WriteFailureCounter() }
 
-        @Synchronized fun counter(slot: Int): WriteFailureCounter =
-            counters[slot.coerceIn(0, slots - 1)]
+        /** Returns the exact destination's counter, or null for an invalid slot. */
+        @Synchronized fun counter(destinationSlot: Int): WriteFailureCounter? =
+            counters[destinationSlot]
 
-        @Synchronized fun reset() = counters.forEach { it.reset() }
+        @Synchronized fun reset() = counters.values.forEach { it.reset() }
     }
 
     /** Audio lifecycle evidence, strictly separate from MediaProjection activity. */

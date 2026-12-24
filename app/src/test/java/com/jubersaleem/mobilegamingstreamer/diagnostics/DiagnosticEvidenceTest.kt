@@ -46,8 +46,8 @@ class DiagnosticEvidenceTest {
     }
 
     @Test fun persistentFailureCounterSurvivesPublishCyclesDuplicatesTwoFailuresAndSessionReset() {
-        val ledger = DiagnosticEvidence.DestinationFailureLedger(3)
-        val primary = ledger.counter(0)
+        val ledger = DiagnosticEvidence.DestinationFailureLedger()
+        val primary = ledger.counter(1)!!
         val first = stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 2_000L, generation = 1L)
         assertEquals(1, primary.observe(first, 1L, 100L, true))
         // Duplicate observation across multiple publish cycles accumulates once.
@@ -67,10 +67,10 @@ class DiagnosticEvidenceTest {
     }
 
     @Test fun failureCounterRejectsStaleGenerationsAndIsolatesSiblings() {
-        val ledger = DiagnosticEvidence.DestinationFailureLedger(3)
-        val primary = ledger.counter(0)
-        val secondary = ledger.counter(1)
-        val extra = ledger.counter(2)
+        val ledger = DiagnosticEvidence.DestinationFailureLedger()
+        val primary = ledger.counter(1)!!
+        val secondary = ledger.counter(2)!!
+        val extra = ledger.counter(3)!!
         val gen2Failure = stats(failure = DeliveryStats.Event.WRITE_FAILED, failureMs = 3_000L, generation = 2L)
         // Old-generation callback after reconnect is rejected, expected generation is 3.
         assertNull(primary.observe(gen2Failure, 3L, 100L, true))
@@ -90,6 +90,49 @@ class DiagnosticEvidenceTest {
         assertEquals(1, primary.current(3L, 100L, true))
         ledger.reset()
         assertNull(primary.current(3L, 100L, true))
+    }
+
+    @Test fun everySupportedDestinationSlotHasAnIndependentPersistentCounter() {
+        val ledger = DiagnosticEvidence.DestinationFailureLedger()
+        val max = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS
+        assertEquals(8, max)
+        // Invalid indices are rejected (never clamped into another destination).
+        assertNull(ledger.counter(0))
+        assertNull(ledger.counter(-1))
+        assertNull(ledger.counter(max + 1))
+        assertNull(ledger.counter(Int.MAX_VALUE))
+        // Exercise all 8 slots: each gets distinct generations, failure counts,
+        // duplicate timestamps, session epochs and stale-callback rejections.
+        (1..max).forEach { slot ->
+            val counter = ledger.counter(slot)!!
+            val gen = 10L + slot
+            val failure = stats(failure = DeliveryStats.Event.WRITE_FAILED,
+                failureMs = 1_000L + slot, generation = gen)
+            assertEquals(1, counter.observe(failure, gen, 500L, true))
+            repeat(3) { assertEquals(1, counter.observe(failure, gen, 500L, true)) }
+            assertEquals(1 + slot % 3, counter.observe(
+                failure.copy(failureMs = 2_000L + slot), gen, 500L, true))
+            // Stale previous-generation callback rejected.
+            assertNull(counter.observe(failure.copy(generation = gen - 1L), gen, 500L, true))
+            assertEquals(1 + slot % 3, counter.current(gen, 500L, true))
+        }
+        // Verify no cross-slot contamination after every slot has been populated.
+        (1..max).forEach { slot ->
+            val gen = 10L + slot
+            assertEquals(1 + slot % 3, ledger.counter(slot)!!.current(gen, 500L, true))
+            (1..max).filter { it != slot }.forEach { other ->
+                assertNull(ledger.counter(other)!!.current(gen, 500L, true))
+            }
+        }
+        // New session resets every slot, and counters persist across repeated publishes.
+        (1..max).forEach { slot ->
+            val gen = 10L + slot
+            val counter = ledger.counter(slot)!!
+            assertEquals(0, counter.observe(stats(eventMs = 3_000L + slot, generation = gen),
+                gen, 600L, true))
+            assertEquals(0, counter.current(gen, 600L, true))
+            assertNull(counter.current(gen, 500L, true))
+        }
     }
 
     @Test fun transportGenerationMatchIsIndependentOfSessionAndNeverDefaultsToTrue() {

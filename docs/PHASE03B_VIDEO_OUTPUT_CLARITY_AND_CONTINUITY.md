@@ -209,3 +209,35 @@ The plain-text report now explicitly separates: requested configuration, selecte
 ### Remaining limitations
 
 Android build qualification and physical-device/receiver acceptance remain separate and **BLOCKED / DEVICE PENDING**. No Phase 03B full validation, user-visible blur/cut/stop/pause resolution, or "video output fixed" claim is made from source-level checks.
+
+---
+
+## Phase 03B final two-defect correction (on `c3760bb`)
+
+Date: 2026-12-15 (UTC)
+Branch: `arena/5d8f3871-mobilegamingstreamer`
+Status: **SOURCE CORRECTIONS + DETERMINISTIC LOCAL VALIDATION COMPLETE / ANDROID COMPILE BLOCKED / DEVICE + RECEIVER PENDING**
+
+All Phase 03A/03B video pipeline fixes and the prior four diagnostics corrections remain intact. Two independent-review defects are corrected:
+
+### Defect 1 — all 8 destinations have independent, stable failure counters
+
+- `DiagnosticEvidence.DestinationFailureLedger` now defaults to `CustomDestinationPolicy.MAX_DESTINATIONS` (8) and is keyed by authoritative 1-based destination slot `1..8`, not list position. Invalid indices return `null` (`NOT AVAILABLE`) rather than clamping into another destination's counter.
+- `RtmpBroadcastService` constructs the ledger with `CustomDestinationPolicy.MAX_DESTINATIONS` and maps statuses through `buildDiagnosticDestinations()`: primary → slot 1 / transport 0, secondary → slot 2 / transport 1, extras → `ExtraOutputSlot.index + 3` / `ExtraOutputSlot.index + 2`. Extra counters follow the engine-assigned stable index even if outputs are added, removed or reordered, and never alias by list ordering.
+- `PipelineRecording.publish()` now accepts up to `MAX_DESTINATIONS` (8) instead of truncating to 3, and every destination's failure count, `generationMatch`, stall, recovery and framing are reported independently.
+- Genuine session boundaries reset the ledger (`startBroadcast` and inactive `publish()`), never ordinary diagnostics publications. Session epoch, authoritative transport generation, strict `WRITE_FAILED` timestamp deduplication and stale-callback rejection are preserved.
+
+### Defect 2 — classic/shared codec generation initialized before callbacks
+
+- Classic/shared lifecycle traced: `RtmpBroadcastService` creates `MultiRtmpStream` (extends `StreamBase`, NOT `DisplayBase`), calls `StreamBase.prepareVideo(...)` → `videoSource.init(...)` → `beginDiagnosticCodecGeneration()` → `glInterface.setEncoderSize(...)` → `videoEncoder.prepareVideoEncoder(...)`, then `startStream()` → `startStreamImp()` / `startEncoders()` → encoder/GL surface, which trigger `GetVideoData.onVideoInfo` / `onVideoFormat`; reset via `resetVideoEncoder()`, stop via `stopStream()`, release via `release()`. The committed `c3760bb` called `display?.diagnosticVideoFormat(generation)` on `MultiRtmpStream`, but that method existed only on the parallel `DisplayBase` class, so classic/shared MIME/canvas evidence was unavailable.
+- `VideoPipelineProbe.newCodecGeneration()` issues a monotonic, unique positive generation and clears previous evidence atomically. `configure(true)` (explicit mid-session report start) preserves the active generation's verified evidence; `configure(false)`, `clearCodecIdentity()` and `stopStream()`/`release()` clear it.
+- `StreamBase` (the actual classic/shared owner) now exposes `diagnosticVideoFormat(generation)` and `diagnosticCodecEvidenceGeneration()` bound to its authoritative `diagnosticCodecGeneration`, records MIME/canvas in `GetVideoData.onVideoFormat` only for that positive generation, and uses `newCodecGeneration()` at `prepareVideo`, clears/begins fresh generations in `stopStream()` and `resetVideoEncoder()`, and clears on `release()`.
+- `DisplayBase` (parallel upstream display owner) calls `beginCodecEvidenceGeneration()` **before** `videoEncoder.prepareVideoEncoder(...)`, clears on failed preparation, refreshes on `resetVideoEncoder()` success, and clears on `stopStream()`. Its `onVideoFormat` and `onVideoInfo` fence observations to the current positive `codecEvidenceGeneration`, rejecting retired callbacks; `diagnosticVideoFormat(generation)` returns the format only for the exact current generation. Dual-output generation behavior is unchanged.
+
+### New regression tests and local results
+
+- `DiagnosticEvidenceTest` (10 tests): adds `everySupportedDestinationSlotHasAnIndependentPersistentCounter` covering slots 1–8, duplicates, two failures, generations, session reset, stale callbacks and cross-slot isolation.
+- `ClassicCodecGenerationTest` (5 tests): unique generation issuance, stale callback rejection, mid-session `configure(true)` preservation, stop/restart non-inheritance, `DisplayBase`/`StreamBase` lifecycle source pins, and ledger-capacity/stable-extra-slot source pins.
+- `PipelineRecordingCorrectionTest` (7 tests): adds 8-destination report isolation and current-generation classic MIME/canvas evidence with `NOT AVAILABLE` producer source.
+- Local Python checks repeated unchanged: framing matrix 9/9, clarity 11/11, privacy 12/12, full discovery **442 / 433 passed / 0 failed / 9 BLOCKED**, upstream lineage/manifest PASS, transport/scene-engine/signing/wiring/duplicate-import PASS, `py_compile` and `git diff --check` PASS.
+- Kotlin/JVM and Android compilation/tests remain **BLOCKED** locally (no JDK/Kotlin/Gradle/Android SDK; CI freeze). Device and receiver acceptance remain **DEVICE PENDING / MISSING**; Phase 03B is not declared complete.

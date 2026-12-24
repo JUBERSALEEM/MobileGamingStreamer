@@ -52,3 +52,10 @@ Four lifetime/freshness/honesty defects in the diagnostics evidence added above 
 - **Transport-generation equality**: authoritative expected generation comes from `OutputPipeline`/`DualOutputEngine`/`MultiRtmpStream` and is compared as `MATCH`/`MISMATCH`/`UNKNOWN` separately from session identity; stale delivery, failure, stall, bitrate and audio progress are rejected.
 
 All six required evidence items in the table above remain **MISSING / DEVICE PENDING** until owner device and receiver reproduction. Local socket/encoder/capture evidence is not receiver playback proof; network congestion is NOT claimed as the v0.5.82 cause.
+
+### Phase 03B final two-defect correction (2026-12-15)
+
+- **Destination failure isolation**: ledger capacity and keys now use `CustomDestinationPolicy.MAX_DESTINATIONS` (8) with 1-based stable slots, and `RtmpBroadcastService` maps extras by `ExtraOutputSlot.index` rather than list position; `PipelineRecording.publish()` accepts all 8 destinations. Invalid indices return `NOT AVAILABLE` instead of clamping; session/generation scoping and timestamp deduplication are unchanged.
+- **Classic/shared codec generation**: `StreamBase` (superclass of `MultiRtmpStream`, the actual classic/shared owner) now establishes a unique positive probe generation in `prepareVideo()` before encoder/format callbacks, exposes generation-fenced `diagnosticVideoFormat(generation)` and records MIME/canvas in `onVideoFormat`, refreshing/clearing on `stopStream()`, `resetVideoEncoder()` and `release()`. The parallel `DisplayBase` applies the same unique-generation fencing in `prepareVideo` / `resetVideoEncoder` / `stopStream`. `VideoPipelineProbe.configure(true)` no longer erases active-session evidence; stale generation callbacks are rejected.
+
+The six required receiver/owner evidence items above remain **MISSING / DEVICE PENDING**. Local codec canvas and socket observations are not receiver playback proof; network congestion is NOT claimed as the v0.5.82 cause.

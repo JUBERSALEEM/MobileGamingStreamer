@@ -291,10 +291,12 @@ abstract class StreamBase(
    * Must be called after prepareVideo and prepareAudio.
    */
   fun stopStream(): Boolean {
+    clearDiagnosticCodecGeneration()
     isStreaming = false
     stopStreamImp()
     if (!isRecording) {
       stopSources()
+      beginDiagnosticCodecGeneration()
       return prepareEncoders()
     }
     return true
@@ -603,8 +605,7 @@ abstract class StreamBase(
    * You must call it after finish all the work.
    */
   fun release() {
-    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
-    diagnosticCodecGeneration = 0L
+    clearDiagnosticCodecGeneration()
     if (isStreaming) stopStream()
     if (isRecording) stopRecord()
     if (isOnPreview) stopPreview()
@@ -620,6 +621,7 @@ abstract class StreamBase(
    * @return true if success, false if failed
    */
   fun resetVideoEncoder(): Boolean {
+    clearDiagnosticCodecGeneration()
     if (differentRecordResolution) {
       glInterface.removeMediaCodecRecordSurface()
       val result = videoEncoderRecord.reset()
@@ -631,6 +633,7 @@ abstract class StreamBase(
       glInterface.removeMediaCodecSurface()
       val result = videoEncoder.reset()
       if (!result) return false
+      beginDiagnosticCodecGeneration()
       glInterface.addMediaCodecSurface(videoEncoder.inputSurface)
       true
     } finally {
@@ -648,12 +651,31 @@ abstract class StreamBase(
   /** Diagnostics-only: real AAC encoder lifecycle, not MediaProjection consent. */
   fun isAudioEncoderRunning(): Boolean = audioEncoder.isRunning
 
-  /** Begin a fresh codec-identity generation for diagnostics on every prepareVideo. */
-  protected fun beginDiagnosticCodecGeneration() {
-    com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.beginCodecGeneration(diagnosticCodecGeneration + 1L)
-    diagnosticCodecGeneration = com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.currentCodecGeneration()
+  private val codecEvidenceLock = Any()
+  @Volatile private var activeDiagnosticVideoFormat: MediaFormat? = null
+  @Volatile private var diagnosticCodecGeneration: Long = 0L
+
+  /** Last codec-reported format, available only for the exact active generation. */
+  fun diagnosticVideoFormat(generation: Long): MediaFormat? = synchronized(codecEvidenceLock) {
+    activeDiagnosticVideoFormat.takeIf { generation > 0L && generation == diagnosticCodecGeneration }
   }
-  private var diagnosticCodecGeneration: Long = 0L
+  fun diagnosticCodecEvidenceGeneration(): Long = diagnosticCodecGeneration
+
+  /** Begin a fresh, unique codec-identity generation for diagnostics on every encoder preparation/reset. */
+  protected fun beginDiagnosticCodecGeneration() {
+    synchronized(codecEvidenceLock) {
+      activeDiagnosticVideoFormat = null
+      diagnosticCodecGeneration =
+        com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.newCodecGeneration()
+    }
+  }
+  protected fun clearDiagnosticCodecGeneration() {
+    synchronized(codecEvidenceLock) {
+      activeDiagnosticVideoFormat = null
+      diagnosticCodecGeneration = 0L
+      com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.clearCodecIdentity()
+    }
+  }
 
   private fun prepareEncoders(): Boolean {
     if (differentRecordResolution) {
@@ -686,6 +708,18 @@ abstract class StreamBase(
     }
 
     override fun onVideoFormat(mediaFormat: MediaFormat) {
+      // Diagnostics-only, generation-fenced codec format/canvas evidence.
+      // MultiRtmpStream (classic/shared) inherits this owner, so its format
+      // callback must be bound to the authoritative prepareVideo generation.
+      val mime = try { mediaFormat.getString(MediaFormat.KEY_MIME) } catch (_: Exception) { null }
+      synchronized(codecEvidenceLock) {
+        val generation = diagnosticCodecGeneration
+        if (generation > 0L) {
+          activeDiagnosticVideoFormat = mediaFormat
+          com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe
+            .recordVideoFormat(generation, mime, -1, -1, null)
+        }
+      }
       if (!differentRecordResolution) {
         recordController.setVideoFormat(mediaFormat)
       }
