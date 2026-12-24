@@ -43,7 +43,7 @@ import org.junit.runner.RunWith
  *
  * Instrumentation only (Android runtime); not a physical-device video claim.
  */
-private class FakeCodecState(
+private class RecoveryFakeCodecState(
     val timeline: MutableList<String>,
     val name: String,
     val onCheckBuffer: () -> Unit = {}
@@ -60,17 +60,17 @@ private class FakeCodecState(
     var inputFailure: IllegalStateException? = null
 }
 
-private val fakeStates = Collections.synchronizedMap(IdentityHashMap<MediaCodec, FakeCodecState>())
-private val MediaCodec.fakeState: FakeCodecState get() = fakeStates[this]!!
+private val recoveryFakeStates = Collections.synchronizedMap(IdentityHashMap<MediaCodec, RecoveryFakeCodecState>())
+private val MediaCodec.recoveryFake: RecoveryFakeCodecState get() = recoveryFakeStates[this]!!
 
-private fun FakeCodec(
+private fun RecoveryFakeCodec(
     timeline: MutableList<String>,
     name: String,
     onCheckBuffer: () -> Unit = {}
 ): MediaCodec {
-    val state = FakeCodecState(timeline, name, onCheckBuffer)
+    val state = RecoveryFakeCodecState(timeline, name, onCheckBuffer)
     val codec = Mockito.mock(MediaCodec::class.java)
-    fakeStates[codec] = state
+    recoveryFakeStates[codec] = state
     Mockito.doAnswer { inv ->
         state.callback.set(inv.getArgument(0)); state.handler.set(inv.getArgument(1)); null
     }.`when`(codec).setCallback(any(), any())
@@ -104,7 +104,7 @@ private fun FakeCodec(
     return codec
 }
 
-private fun codecException(message: String, recoverable: Boolean = false,
+private fun recoveryCodecException(message: String, recoverable: Boolean = false,
     transient: Boolean = false): MediaCodec.CodecException =
     Mockito.mock(MediaCodec.CodecException::class.java).also {
         Mockito.`when`(it.isRecoverable).thenReturn(recoverable)
@@ -123,7 +123,7 @@ class BaseEncoderRecoveryLifecycleTest {
         val audioMode: Boolean = false,
         val onCheckBuffer: () -> Unit = {}
     ) : BaseEncoder() {
-        val initial = FakeCodec(timeline, "initial", onCheckBuffer)
+        val initial = RecoveryFakeCodec(timeline, "initial", onCheckBuffer)
         val replacements = Collections.synchronizedList(mutableListOf<MediaCodec>())
         val partialCodecs = Collections.synchronizedList(mutableListOf<MediaCodec>())
         val resetCalls = AtomicInteger()
@@ -148,7 +148,7 @@ class BaseEncoderRecoveryLifecycleTest {
             setCallback()
             initial.start()
             running = true
-            return initial.fakeState.callback.get()!!
+            return initial.recoveryFake.callback.get()!!
         }
         fun stopNow() = stop(false)
         fun releaseNow() = release()
@@ -159,14 +159,14 @@ class BaseEncoderRecoveryLifecycleTest {
             timeline.add("resetStart")
             stopForReset()
             if (failPreparation) {
-                val partial = FakeCodec(timeline, "partial", onCheckBuffer)
+                val partial = RecoveryFakeCodec(timeline, "partial", onCheckBuffer)
                 partialCodecs.add(partial)
                 codec = partial
                 prepared = false
                 timeline.add("resetFailed")
                 return false
             }
-            val replacement = FakeCodec(timeline, "replacement-${resetCalls.get()}", onCheckBuffer)
+            val replacement = RecoveryFakeCodec(timeline, "replacement-${resetCalls.get()}", onCheckBuffer)
             replacements.add(replacement)
             codec = replacement
             // Registers the new generation BEFORE codec.setCallback/configure/start.
@@ -232,7 +232,7 @@ class BaseEncoderRecoveryLifecycleTest {
         codec: MediaCodec, error: IllegalStateException, generation: Long) {
         assertTrue("failure must be bound to current codec/generation",
             encoder.ownership().owns(codec, generation))
-        codec.fakeState.outputFailure = error
+        codec.recoveryFake.outputFailure = error
         cb.onOutputBufferAvailable(codec, 0, bufferInfo())
     }
 
@@ -250,17 +250,17 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         await(recoveryDone, "replacement startup")
         assertEquals("RECOVERED", encoder.lastRecoveryResult)
         assertEquals(1, encoder.resetCalls.get())
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         assertEquals(1, encoder.replacements.size)
         val replacement = encoder.replacements[0]
         assertSame(replacement, encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
-        assertTrue(replacement.fakeState.started.get())
+        assertTrue(replacement.recoveryFake.started.get())
         assertTrue(tl.indexOf("initial:release") < tl.indexOf("replacement-${encoder.resetCalls.get()}:start"))
         encoder.releaseNow()
     }
@@ -292,7 +292,7 @@ class BaseEncoderRecoveryLifecycleTest {
         assertEquals(1, errorCallbackCalls.get())
         assertEquals("RECOVERED", encoder.lastRecoveryResult)
         assertEquals(1, encoder.resetCalls.get())
-        assertTrue(encoder.initial.fakeState.released.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
         assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
         encoder.releaseNow()
@@ -347,7 +347,7 @@ class BaseEncoderRecoveryLifecycleTest {
         waitUntil("deferred cleanup waiting for admitted lease") {
             encoder.lastTeardownResult == "TIMED_OUT"
         }
-        assertFalse("codec must not be released under active lease", encoder.initial.fakeState.released.get())
+        assertFalse("codec must not be released under active lease", encoder.initial.recoveryFake.released.get())
         val leasesBefore = encoder.ownership().activeExecutionCount()
         assertEquals(1, leasesBefore)
         // Retirement invalidated admission for this exact codec/generation,
@@ -368,8 +368,8 @@ class BaseEncoderRecoveryLifecycleTest {
         waitUntil("deferred teardown completion") {
             encoder.lastTeardownResult == "DEFERRED_QUIESCENT"
         }
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         assertEquals(0, encoder.ownership().activeExecutionCount())
         assertNull(encoder.ownership().currentInstance())
         } finally { releaseCheck.countDown() }
@@ -389,20 +389,20 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         await(recoveryDone, "replacement startup")
         val replacement = encoder.replacements[0]
         val newGen = encoder.ownership().currentGeneration()
-        val replacementCb = replacement.fakeState.callback.get()!!
+        val replacementCb = replacement.recoveryFake.callback.get()!!
         // Old callback/failure replay against the retired generation.
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
-        cb.onOutputFormatChanged(encoder.initial, encoder.initial.fakeState.format)
+        cb.onOutputFormatChanged(encoder.initial, encoder.initial.recoveryFake.format)
         assertEquals("stale recovery reset replacement", 1, encoder.resetCalls.get())
         assertEquals("RECOVERED", encoder.lastRecoveryResult)
         assertSame(replacement, encoder.ownership().currentInstance())
         assertEquals(newGen, encoder.ownership().currentGeneration())
         // Replacement itself works normally.
-        replacementCb.onOutputFormatChanged(replacement, replacement.fakeState.format)
+        replacementCb.onOutputFormatChanged(replacement, replacement.recoveryFake.format)
         assertEquals(1, encoder.forwardedFormats.get())
         encoder.releaseNow()
     }
@@ -421,7 +421,7 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        encoder.initial.fakeState.outputFailure = IllegalStateException("first")
+        encoder.initial.recoveryFake.outputFailure = IllegalStateException("first")
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
         await(recoveryDone, "single replacement startup")
@@ -451,7 +451,7 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        encoder.initial.fakeState.outputFailure = codecException("recoverable test error", recoverable = true, transient = false)
+        encoder.initial.recoveryFake.outputFailure = recoveryCodecException("recoverable test error", recoverable = true, transient = false)
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
         await(stage2, "recovery Stage 2 entry")
         val stopper = Thread { encoder.stopNow() }
@@ -466,11 +466,11 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         // Safe outcome: either recovery won and stop tore down its replacement,
         // or stop won and recovery aborted with no replacement.
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         for (replacement in encoder.replacements) {
-            assertTrue("every created codec must be released", replacement.fakeState.released.get())
-            assertEquals(1, replacement.fakeState.releaseCount.get())
+            assertTrue("every created codec must be released", replacement.recoveryFake.released.get())
+            assertEquals(1, replacement.recoveryFake.releaseCount.get())
         }
         assertNull("no live codec generation after stop", encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
@@ -496,7 +496,7 @@ class BaseEncoderRecoveryLifecycleTest {
             }
         }
         val cb = encoder.prepareAsync()
-        encoder.initial.fakeState.outputFailure = codecException("recoverable test error", recoverable = true, transient = false)
+        encoder.initial.recoveryFake.outputFailure = recoveryCodecException("recoverable test error", recoverable = true, transient = false)
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
         await(stage2, "recovery Stage 2 entry")
         val releaser = Thread { encoder.releaseNow() }
@@ -508,11 +508,11 @@ class BaseEncoderRecoveryLifecycleTest {
             encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED" ||
                 encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE"
         }
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         for (replacement in encoder.replacements) {
-            assertTrue("replacement must be released after release race", replacement.fakeState.released.get())
-            assertEquals(1, replacement.fakeState.releaseCount.get())
+            assertTrue("replacement must be released after release race", replacement.recoveryFake.released.get())
+            assertEquals(1, replacement.recoveryFake.releaseCount.get())
         }
         assertNull(encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
@@ -533,7 +533,7 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         await(failureDone, "replacement preparation failure")
         waitUntil("recovery failure cleanup") {
             encoder.lastRecoveryResult == "RESET_FAILED_CLEANED"
@@ -541,10 +541,10 @@ class BaseEncoderRecoveryLifecycleTest {
         assertNull("no active codec instance", encoder.ownership().currentInstance())
         assertFalse("not prepared after failed recovery", encoder.prepared)
         assertFalse(encoder.isRunning)
-        assertTrue(encoder.initial.fakeState.released.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
         assertEquals(1, encoder.partialCodecs.size)
-        assertTrue("partial replacement codec must be released", encoder.partialCodecs[0].fakeState.released.get())
-        assertEquals(1, encoder.partialCodecs[0].fakeState.releaseCount.get())
+        assertTrue("partial replacement codec must be released", encoder.partialCodecs[0].recoveryFake.released.get())
+        assertEquals(1, encoder.partialCodecs[0].recoveryFake.releaseCount.get())
         assertFalse("old codec ownership must not be resurrected", encoder.ownership().owns(encoder.initial, oldGen))
     }
 
@@ -562,12 +562,12 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         await(recoveryDone, "replacement startup")
         assertEquals(0, encoder.sentFrames.get())
         assertEquals(0, encoder.forwardedFormats.get())
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
-        cb.onOutputFormatChanged(encoder.initial, encoder.initial.fakeState.format)
+        cb.onOutputFormatChanged(encoder.initial, encoder.initial.recoveryFake.format)
         cb.onInputBufferAvailable(encoder.initial, 0)
         assertEquals(0, encoder.sentFrames.get())
         assertEquals(0, encoder.forwardedFormats.get())
@@ -582,10 +582,10 @@ class BaseEncoderRecoveryLifecycleTest {
         val encoder = RecoveryEncoder(tl)
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("transient test error", recoverable = false, transient = true), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("transient test error", recoverable = false, transient = true), oldGen)
         waitUntil("transient policy recorded") { encoder.lastRecoveryResult == "TRANSIENT_IGNORED" }
         assertEquals(0, encoder.resetCalls.get())
-        assertFalse(encoder.initial.fakeState.released.get())
+        assertFalse(encoder.initial.recoveryFake.released.get())
         assertSame(encoder.initial, encoder.ownership().currentInstance())
         assertEquals(oldGen, encoder.ownership().currentGeneration())
         encoder.releaseNow()
@@ -601,7 +601,7 @@ class BaseEncoderRecoveryLifecycleTest {
         repeat(3) {
             Thread {
                 repeat(5) { cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo()) }
-                encoder.initial.fakeState.outputFailure = codecException("recoverable test error", recoverable = true, transient = false)
+                encoder.initial.recoveryFake.outputFailure = recoveryCodecException("recoverable test error", recoverable = true, transient = false)
                 cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
                 done.countDown()
             }.start()
@@ -611,11 +611,11 @@ class BaseEncoderRecoveryLifecycleTest {
         waitUntil("recovery settles") {
             encoder.lastRecoveryResult != "NOT_STARTED"
         }
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         for (replacement in encoder.replacements) {
-            assertTrue(replacement.fakeState.released.get())
-            assertEquals(1, replacement.fakeState.releaseCount.get())
+            assertTrue(replacement.recoveryFake.released.get())
+            assertEquals(1, replacement.recoveryFake.releaseCount.get())
         }
         assertNull(encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
@@ -638,7 +638,7 @@ class BaseEncoderRecoveryLifecycleTest {
         inFlight.start()
         try {
             await(entered, "admitted callback entry")
-            encoder.initial.fakeState.outputFailure = codecException("recoverable test error", recoverable = true, transient = false)
+            encoder.initial.recoveryFake.outputFailure = recoveryCodecException("recoverable test error", recoverable = true, transient = false)
             cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
             waitUntil("recovery quiescence timed out") { encoder.lastTeardownResult == "TIMED_OUT" }
             val stopper = Thread { encoder.stopNow(); stopReturned.countDown() }
@@ -652,11 +652,11 @@ class BaseEncoderRecoveryLifecycleTest {
                 encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE" ||
                     encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED"
             }
-            assertTrue(encoder.initial.fakeState.released.get())
-            assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+            assertTrue(encoder.initial.recoveryFake.released.get())
+            assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
             for (replacement in encoder.replacements) {
-                assertTrue(replacement.fakeState.released.get())
-                assertEquals(1, replacement.fakeState.releaseCount.get())
+                assertTrue(replacement.recoveryFake.released.get())
+                assertEquals(1, replacement.recoveryFake.releaseCount.get())
             }
             assertNull(encoder.ownership().currentInstance())
         } finally { releaseCheck.countDown() }
@@ -668,14 +668,14 @@ class BaseEncoderRecoveryLifecycleTest {
         val tl = timeline()
         val encoder = RecoveryEncoder(tl)
         val cb = encoder.prepareAsync()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), encoder.generationOfInitial())
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), encoder.generationOfInitial())
         waitUntil("first recovery") { encoder.lastRecoveryResult == "RECOVERED" }
         assertTrue("idle recovery executor must be shut down", encoder.isRecoveryExecutorShutdown)
         assertEquals(0, encoder.activeRecoveryTaskCount)
         val firstReplacement = encoder.replacements[0]
         val secondGen = encoder.ownership().currentGeneration()
-        val replacementCb = firstReplacement.fakeState.callback.get()!!
-        triggerFailure(encoder, replacementCb, firstReplacement, codecException("recoverable test error", recoverable = true, transient = false), secondGen)
+        val replacementCb = firstReplacement.recoveryFake.callback.get()!!
+        triggerFailure(encoder, replacementCb, firstReplacement, recoveryCodecException("recoverable test error", recoverable = true, transient = false), secondGen)
         waitUntil("second recovery") {
             encoder.resetCalls.get() == 2 && encoder.lastRecoveryResult == "RECOVERED"
         }
@@ -683,8 +683,8 @@ class BaseEncoderRecoveryLifecycleTest {
         assertEquals(0, encoder.activeRecoveryTaskCount)
         assertEquals(2, encoder.replacements.size)
         assertSame(encoder.replacements[1], encoder.ownership().currentInstance())
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertTrue(firstReplacement.fakeState.released.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertTrue(firstReplacement.recoveryFake.released.get())
         encoder.releaseNow()
     }
 
@@ -703,21 +703,21 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val firstGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), firstGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), firstGen)
         waitUntil("rejection recorded") { encoder.lastRecoveryResult == "RECOVERY_EXECUTOR_REJECTED" }
         assertEquals(0, encoder.resetCalls.get())
         assertEquals(0, encoder.activeRecoveryTaskCount)
         assertTrue(encoder.isRecoveryExecutorShutdown)
         assertSame(encoder.initial, encoder.ownership().currentInstance())
         assertEquals(firstGen, encoder.ownership().currentGeneration())
-        assertFalse(encoder.initial.fakeState.released.get())
+        assertFalse(encoder.initial.recoveryFake.released.get())
         // Explicit fresh preparation advances generation; a subsequent failure
         // safely recreates the single recovery executor.
         assertTrue(encoder.reset())
         val replacement = encoder.replacements[0]
         val secondGen = encoder.ownership().currentGeneration()
-        triggerFailure(encoder, replacement.fakeState.callback.get()!!, replacement,
-            codecException("recoverable test error", recoverable = true, transient = false), secondGen)
+        triggerFailure(encoder, replacement.recoveryFake.callback.get()!!, replacement,
+            recoveryCodecException("recoverable test error", recoverable = true, transient = false), secondGen)
         waitUntil("recovery recreated executor") { encoder.lastRecoveryResult == "RECOVERED" }
         assertEquals(2, encoder.replacements.size)
         assertTrue(encoder.isRecoveryExecutorShutdown)
@@ -733,19 +733,19 @@ class BaseEncoderRecoveryLifecycleTest {
             onRetirement = { retiredOld.countDown() }) {}
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         await(retiredOld, "audio old codec retirement")
         waitUntil("audio recovery") { encoder.lastRecoveryResult == "RECOVERED" }
         assertEquals(1, encoder.resetCalls.get())
         assertEquals(1, encoder.stopImpCalls.get())
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         assertFalse(encoder.ownership().owns(encoder.initial, oldGen))
         assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
         assertTrue(encoder.isRecoveryExecutorShutdown)
         encoder.stopNow()
-        assertTrue(encoder.replacements[0].fakeState.released.get())
+        assertTrue(encoder.replacements[0].recoveryFake.released.get())
         assertNull(encoder.ownership().currentInstance())
     }
 
@@ -762,7 +762,7 @@ class BaseEncoderRecoveryLifecycleTest {
             entered.countDown()
             await(releaseCheck, "checkBuffer release")
             encoder.stopNow()
-            assertFalse("codec must not be released under callback's own lease", encoder.initial.fakeState.released.get())
+            assertFalse("codec must not be released under callback's own lease", encoder.initial.recoveryFake.released.get())
             try {
                 encoder.reset()
             } catch (expected: IllegalStateException) {
@@ -785,8 +785,8 @@ class BaseEncoderRecoveryLifecycleTest {
             waitUntil("deferred cleanup completion") {
                 encoder.lastTeardownResult == "DEFERRED_QUIESCENT"
             }
-            assertTrue(encoder.initial.fakeState.released.get())
-            assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+            assertTrue(encoder.initial.recoveryFake.released.get())
+            assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
             assertEquals(0, encoder.ownership().activeExecutionCount())
         } finally { releaseCheck.countDown() }
     }
@@ -817,14 +817,14 @@ class BaseEncoderRecoveryLifecycleTest {
             joinThread(stopper, "interrupted stop")
             assertEquals("INTERRUPTED", encoder.lastTeardownResult)
             assertTrue("interrupt status must be preserved", interruptedFlag.get())
-            assertFalse("codec must not be released under active lease", encoder.initial.fakeState.released.get())
+            assertFalse("codec must not be released under active lease", encoder.initial.recoveryFake.released.get())
             releaseCheck.countDown()
             joinThread(inFlight, "callback")
             waitUntil("deferred cleanup completion") {
                 encoder.lastTeardownResult == "DEFERRED_QUIESCENT"
             }
-            assertTrue(encoder.initial.fakeState.released.get())
-            assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+            assertTrue(encoder.initial.recoveryFake.released.get())
+            assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         } finally { releaseCheck.countDown() }
     }
 
@@ -835,7 +835,7 @@ class BaseEncoderRecoveryLifecycleTest {
         val encoder = RecoveryEncoder(tl)
         val oldCb = encoder.prepareAsync()
         val gen1 = encoder.generationOfInitial()
-        triggerFailure(encoder, oldCb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), gen1)
+        triggerFailure(encoder, oldCb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), gen1)
         waitUntil("first generation recovered") {
             encoder.lastRecoveryResult == "RECOVERED" && encoder.replacements.size == 1
         }
@@ -843,9 +843,9 @@ class BaseEncoderRecoveryLifecycleTest {
         val gen2 = encoder.ownership().currentGeneration()
         // Stale old-generation callbacks plus a genuine failure of gen2.
         oldCb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
-        oldCb.onOutputFormatChanged(encoder.initial, encoder.initial.fakeState.format)
-        triggerFailure(encoder, firstReplacement.fakeState.callback.get()!!, firstReplacement,
-            codecException("recoverable test error", recoverable = true, transient = false), gen2)
+        oldCb.onOutputFormatChanged(encoder.initial, encoder.initial.recoveryFake.format)
+        triggerFailure(encoder, firstReplacement.recoveryFake.callback.get()!!, firstReplacement,
+            recoveryCodecException("recoverable test error", recoverable = true, transient = false), gen2)
         waitUntil("second generation recovered") {
             encoder.resetCalls.get() == 2 && encoder.lastRecoveryResult == "RECOVERED"
         }
@@ -866,7 +866,7 @@ class BaseEncoderRecoveryLifecycleTest {
         val encoder = object : RecoveryEncoder(tl,
             onRecoveryStage2 = { stage2.countDown(); await(go, "release gate") }) {}
         val cb = encoder.prepareAsync()
-        encoder.initial.fakeState.outputFailure = codecException("recoverable test error", recoverable = true, transient = false)
+        encoder.initial.recoveryFake.outputFailure = recoveryCodecException("recoverable test error", recoverable = true, transient = false)
         cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
         try {
             await(stage2, "recovery Stage 2 entry")
@@ -878,11 +878,11 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         assertTrue(encoder.isRecoveryExecutorShutdown)
         assertEquals(0, encoder.activeRecoveryTaskCount)
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         for (replacement in encoder.replacements) {
-            assertTrue(replacement.fakeState.released.get())
-            assertEquals(1, replacement.fakeState.releaseCount.get())
+            assertTrue(replacement.recoveryFake.released.get())
+            assertEquals(1, replacement.recoveryFake.releaseCount.get())
         }
         assertNull(encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
@@ -903,7 +903,7 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         val cb = encoder.prepareAsync()
         val oldGen = encoder.generationOfInitial()
-        triggerFailure(encoder, cb, encoder.initial, codecException("recoverable test error", recoverable = true, transient = false), oldGen)
+        triggerFailure(encoder, cb, encoder.initial, recoveryCodecException("recoverable test error", recoverable = true, transient = false), oldGen)
         // At baseline 22483bf, stopForReset() returned early because
         // runRecovery() had already set teardownInProgress=true, so this
         // retirement never occurred and the old codec was overwritten.
@@ -912,8 +912,8 @@ class BaseEncoderRecoveryLifecycleTest {
         assertEquals("QUIESCENT", encoder.lastTeardownResult)
         assertEquals("RECOVERED", encoder.lastRecoveryResult)
         assertEquals(1, encoder.stopImpCalls.get())
-        assertTrue(encoder.initial.fakeState.released.get())
-        assertEquals(1, encoder.initial.fakeState.releaseCount.get())
+        assertTrue(encoder.initial.recoveryFake.released.get())
+        assertEquals(1, encoder.initial.recoveryFake.releaseCount.get())
         assertFalse(encoder.ownership().owns(encoder.initial, oldGen))
         assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
         assertTrue(encoder.ownership().currentGeneration() > oldGen)
@@ -922,8 +922,8 @@ class BaseEncoderRecoveryLifecycleTest {
             tl.indexOf("initial:release") < tl.indexOf("replacement-1:start"))
         // teardown flags must not be stranded by recovery.
         encoder.stopNow()
-        assertTrue(encoder.replacements[0].fakeState.released.get())
-        assertEquals(1, encoder.replacements[0].fakeState.releaseCount.get())
+        assertTrue(encoder.replacements[0].recoveryFake.released.get())
+        assertEquals(1, encoder.replacements[0].recoveryFake.releaseCount.get())
         assertNull(encoder.ownership().currentInstance())
     }
 }
