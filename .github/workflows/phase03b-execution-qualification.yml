@@ -226,6 +226,13 @@ jobs:
           rm -rf app/build/outputs/androidTest-results
           RC=0
           timeout 600 gradle :app:connectedDebugAndroidTest --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
+          python3 - <<'PY'
+          from pathlib import Path
+          for marker in ("Starting ", "Finished ", "Failed to install", "API level=", "DELETE_FAILED_INTERNAL_ERROR", "No tests found", "FAILED"):
+              hits = [l.strip()[:240] for l in Path("qualification-instrumentation.log").read_text(errors="replace").splitlines() if marker in l][:8]
+              if hits:
+                  print("::error::[Phase03B full-run marker " + marker + "] " + " || ".join(hits).replace("%","%25").replace("\n"," "))
+          PY
           timeout 30 adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
           { echo "adb_devices=$(adb devices 2>&1 | tr '\n' ';')"; free -m; ps aux | grep -i -E 'qemu|emulator' | grep -v grep || true; } > qualification-emulator-health.txt 2>&1 || true
           python3 - <<'PY'
