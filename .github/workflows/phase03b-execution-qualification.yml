@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/precache_robolectric_sdks.py
+          timeout 240 python3 scripts/precache_robolectric_sdks.py
           # scene-engine pins Robolectric 4.14.1, whose SDK 35 artifact differs
           # from the 4.17 artifact cached by the repository script.
           VERSION="15-robolectric-12650502-i7"
@@ -69,7 +69,7 @@ jobs:
           DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$VERSION"
           mkdir -p "$DEST"
           for ext in jar pom; do
-            curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 --retry-delay 2 \
+            curl -fsSL --connect-timeout 10 --max-time 90 --retry 2 --retry-delay 2 \
               "$BASE/android-all-instrumented-$VERSION.$ext" \
               -o "$DEST/android-all-instrumented-$VERSION.$ext"
           done
