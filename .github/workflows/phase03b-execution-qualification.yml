@@ -290,9 +290,8 @@ jobs:
           _xmls = [str(x) for x in _P("app/build/outputs").rglob("TEST-*.xml")]
           print("::notice title=Phase03B instrumentation XMLs::" + _esc(" ; ".join(_xmls[:20])))
           import xml.etree.ElementTree as _ET
+          _xmls = [str(x) for x in _P("targeted-xml").glob("TEST-*.xml")] + _xmls
           _fails = []
-          for _xml in (_xmls[:2] + [str(x) for x in _P("targeted-xml").glob("TEST-*.xml")][:2]):
-              _fails.append(_P(_xml).read_text(errors="replace")[:2000])
           for _xml in _xmls:
               try:
                   _root = _ET.parse(_xml).getroot()
@@ -300,10 +299,11 @@ jobs:
                       for _tag in ("failure", "error"):
                           _node = _case.find(_tag)
                           if _node is not None:
-                              _fails.append(f"{_case.get('classname')}.{_case.get('name')}: {(_node.get('message') or '')[:400]} :: {( _node.text or '')[:600]}")
+                              _fails.append(f"{_case.get('classname')}.{_case.get('name')}: {(_node.get('message') or '')[:300]} :: {(_node.text or '').strip()[:450]}")
               except Exception:
                   pass
-          print("::error::[Phase03B instrumentation JUnit] " + _esc(" || ".join(_fails)[:4500]))
+          for _i in range(0, min(len(_fails), 20), 5):
+              print("::error::[Phase03B instrumentation failures] " + _esc(" || ".join(_fails[_i:_i+5])[:3500]))
           _hc = _P("qualification-emulator-health.txt")
           if _hc.exists():
               print("::error::[Phase03B emulator health] " + _esc(_hc.read_text(errors="replace")[:1500]))
