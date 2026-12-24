@@ -248,10 +248,10 @@ class BaseEncoderCallbackRetirementTest {
         assertEquals(1, encoder.sentFrames.get())
         assertEquals(1, encoder.formatDispatches.get())
         assertEquals(0, encoder.stopImpCalls.get())
-        assertFalse(encoder.encoder.fake.retirementFake.released.get())
+        assertFalse(encoder.fake.retirementFake.released.get())
         encoder.stopNow()
         assertEquals("QUIESCENT", encoder.lastTeardownResult)
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -273,7 +273,7 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec must not be released while callback active", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("codec must not be released while callback active", encoder.fake.retirementFake.released.get())
         val before = encoder.inputDispatches.get()
         cb.onInputBufferAvailable(encoder.fake, 0)
         assertEquals("late input callback was admitted", before, encoder.inputDispatches.get())
@@ -281,7 +281,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(inFlight, "input callback")
         joinThread(stopper, "stop")
         assertEquals("QUIESCENT", encoder.lastTeardownResult)
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     @Test fun raceA2_outputCallbackArrivingAfterRetirementStartIsRejected() {
@@ -299,14 +299,14 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse(encoder.encoder.fake.retirementFake.released.get())
+        assertFalse(encoder.fake.retirementFake.released.get())
         val framesBefore = encoder.sentFrames.get()
         cb.onOutputBufferAvailable(encoder.fake, 0, bufferInfo())
         assertEquals("late output callback forwarded a frame", framesBefore, encoder.sentFrames.get())
         release.countDown()
         joinThread(inFlight, "output callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     @Test fun raceA3_formatCallbackArrivingAfterRetirementStartIsRejected() {
@@ -329,7 +329,7 @@ class BaseEncoderCallbackRetirementTest {
         release.countDown()
         joinThread(inFlight, "in-flight callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     @Test fun raceA4_errorCallbackArrivingAfterRetirementStartIsRejected() {
@@ -359,7 +359,7 @@ class BaseEncoderCallbackRetirementTest {
         release.countDown()
         joinThread(inFlight, "in-flight callback")
         joinThread(stopper, "stop")
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -382,7 +382,7 @@ class BaseEncoderCallbackRetirementTest {
         stopper.start()
         await(retired, "retirement start")
         assertFalse("stopImp ran under an admitted callback", tl.contains("stopImp"))
-        assertFalse("codec released under an admitted callback", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("codec released under an admitted callback", encoder.fake.retirementFake.released.get())
         release.countDown()
         joinThread(inFlight, "admitted callback")
         joinThread(stopper, "stop")
@@ -419,7 +419,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(inFlight, "admitted callback")
         joinThread(stopper, "stop")
         assertEquals(0, encoder.sentFrames.get())
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     @Test fun raceB3_admittedCallbackFailureCannotTriggerRecoveryAgainstReplacement() {
@@ -454,7 +454,7 @@ class BaseEncoderCallbackRetirementTest {
         assertEquals("old callback triggered recovery", 0, errorCalls.get())
         assertEquals(0, encoder.stopImpCalls.get())
         assertFalse("replacement codec must not be released by old teardown", replacement.retirementFake.released.get())
-        assertTrue("retired codec must be released", encoder.encoder.fake.retirementFake.released.get())
+        assertTrue("retired codec must be released", encoder.fake.retirementFake.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -476,7 +476,7 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec released during in-flight dequeueInputBuffer", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("codec released during in-flight dequeueInputBuffer", encoder.fake.retirementFake.released.get())
         assertFalse("flush ran during in-flight dequeueInputBuffer", tl.contains("flush"))
         assertFalse("stopImp ran during in-flight dequeueInputBuffer", tl.contains("stopImp"))
         release.countDown()
@@ -503,7 +503,7 @@ class BaseEncoderCallbackRetirementTest {
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
         await(retired, "retirement start")
-        assertFalse("codec released during in-flight dequeueOutputBuffer", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("codec released during in-flight dequeueOutputBuffer", encoder.fake.retirementFake.released.get())
         assertFalse("flush ran during in-flight dequeueOutputBuffer", tl.contains("flush"))
         release.countDown()
         joinThread(drain, "synchronous drain")
@@ -535,7 +535,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(drain, "synchronous drain")
         joinThread(stopper, "stop")
         assertEquals("stale media forwarded by synchronous drain", 0, encoder.sentFrames.get())
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -568,7 +568,7 @@ class BaseEncoderCallbackRetirementTest {
         assertTrue("stopImp must follow admitted callback exit",
             tl.indexOf("stopImp") > tl.indexOf("callbackExit"))
         assertTrue(tl.indexOf("release") > tl.indexOf("stopImp"))
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     @Test fun quiescenceTimeoutFailsClosedAndDefersTeardown() {
@@ -588,13 +588,13 @@ class BaseEncoderCallbackRetirementTest {
         await(retired, "retirement start")
         joinThread(stopper, "stop")
         assertEquals("TIMED_OUT", encoder.lastTeardownResult)
-        assertFalse("must not release codec on quiescence timeout", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("must not release codec on quiescence timeout", encoder.fake.retirementFake.released.get())
         assertEquals(0, encoder.stopImpCalls.get())
         assertFalse(tl.contains("flush"))
         release.countDown()
         joinThread(inFlight, "admitted callback")
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -621,12 +621,12 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(stopper, "stop")
         assertEquals("INTERRUPTED", encoder.lastTeardownResult)
         assertTrue("interrupt flag must be preserved", interruptedFlag.get())
-        assertFalse("must not release codec on interruption", encoder.encoder.fake.retirementFake.released.get())
+        assertFalse("must not release codec on interruption", encoder.fake.retirementFake.released.get())
         assertFalse(tl.contains("flush"))
         release.countDown()
         joinThread(inFlight, "admitted callback")
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
     }
 
     // ------------------------------------------------------------------
@@ -658,7 +658,7 @@ class BaseEncoderCallbackRetirementTest {
         joinThread(inFlight, "re-entrant callback")
         assertFalse("codec was released underneath re-entrant callback", releasedInsideCallback.get())
         assertEquals("DEFERRED_QUIESCENT", waitForTeardown(encoder))
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
         assertEquals(1, encoder.stopImpCalls.get())
     }
 
@@ -678,7 +678,7 @@ class BaseEncoderCallbackRetirementTest {
             Thread { encoder.stopNow(); done.countDown() }.start()
         }
         assertTrue("Concurrent stop/callback deadlock", done.await(8, TimeUnit.SECONDS))
-        assertTrue(encoder.encoder.fake.retirementFake.released.get())
+        assertTrue(encoder.fake.retirementFake.released.get())
         assertEquals("teardown must run exactly once", 1, encoder.stopImpCalls.get())
     }
 
