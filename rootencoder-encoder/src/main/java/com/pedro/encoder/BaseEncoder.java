@@ -540,7 +540,6 @@ public abstract class BaseEncoder implements EncoderCallback {
       boolean bumpRecoveryInvalidation, boolean allowWhenClosed) {
     final MediaCodec target;
     final long expectedEpoch;
-    final long expectedPostGeneration;
     synchronized (teardownLock) {
       if (bumpRecoveryInvalidation) recoveryEpoch += 1L;
       if (preferRecoveryClaim && teardownClaimedByRecovery) {
