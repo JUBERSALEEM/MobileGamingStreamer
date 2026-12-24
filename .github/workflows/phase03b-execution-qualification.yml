@@ -75,6 +75,19 @@ jobs:
             :app:lintRelease \
             --no-daemon --console=plain 2>&1 | tee qualification-compile.log
 
+      - name: Annotate compile or lint failures
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("qualification-compile.log").read_text(errors="replace").splitlines() if Path("qualification-compile.log").exists() else []
+          keys = ("e: file:", "w: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Could not GET", "Caused by:", "error:", "FAILURE:", "> Task :")
+          selected = [x for x in lines if any(k in x for k in keys)]
+          for line in (selected[-30:] or lines[-30:]):
+              print("::error::" + line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+
       - name: Execute configured broad JVM test harness
         shell: bash
         run: bash tools/jvm-harness/run.sh
@@ -188,6 +201,27 @@ jobs:
           REPORT_RC=$?
           if [ "$REPORT_RC" -ne 0 ]; then exit "$REPORT_RC"; fi
           exit "$RC"
+
+      - name: Expose qualification results and failures as annotations
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ("qualification-jvm-summary.txt", "qualification-instrumentation-summary.txt", "qualification-emulator.txt"):
+              p = Path(name)
+              if p.exists():
+                  text = p.read_text(errors="replace").strip()
+                  for line in text.splitlines()[:20]:
+                      print("::notice title=Phase03B " + name + "::" + line.replace("%", "%25").replace("\r", "%0D"))
+          keys = ("e: file:", "What went wrong:", "Execution failed", "Could not resolve", "Could not find", "Caused by:", "FAILURE:", "FAILED", "Error:", "Exception", "AssertionError")
+          emitted = 0
+          for p in sorted(Path(".").glob("*.log")) + sorted(Path("tools/jvm-harness/out/broad-gradle").glob("*.log")):
+              for line in p.read_text(errors="replace").splitlines():
+                  if any(k in line for k in keys) and emitted < 45:
+                      print("::error::" + f"[{p.name}] " + line.replace("%", "%25").replace("\r", "%0D"))
+                      emitted += 1
+          PY
 
       - name: Upload qualification evidence
         if: always()
