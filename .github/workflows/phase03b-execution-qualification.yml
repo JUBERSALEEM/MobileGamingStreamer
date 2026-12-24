@@ -202,8 +202,8 @@ jobs:
             echo "adb_devices=$(adb devices | tail -n +2 | tr '\n' ';')"
           } | tee qualification-emulator.txt
           RC=0
-          timeout 900 gradle :app:connectedDebugAndroidTest --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
-          adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
+          timeout 600 gradle :app:connectedDebugAndroidTest --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
+          timeout 30 adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
