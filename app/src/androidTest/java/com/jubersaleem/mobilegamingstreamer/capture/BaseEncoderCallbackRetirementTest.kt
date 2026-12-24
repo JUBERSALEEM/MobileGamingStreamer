@@ -147,11 +147,11 @@ class BaseEncoderCallbackRetirementTest {
         }
 
         fun invokeSetCallback() = setCallback()
-        var isRunning: Boolean get() = running; set(value) { running = value }
+        fun markRunning() { running = true }
         fun prepareAsync(): MediaCodec.Callback {
             invokeSetCallback()
             fake.start()
-            isRunning = true
+            markRunning()
             return fake.retirementFake.callback.get()!!
         }
 
@@ -172,7 +172,7 @@ class BaseEncoderCallbackRetirementTest {
         private fun prepareAsyncFor(target: MediaCodec): MediaCodec.Callback {
             invokeSetCallback()
             target.start()
-            isRunning = true
+            markRunning()
             return target.retirementFake.callback.get()!!
         }
 
@@ -469,7 +469,7 @@ class BaseEncoderCallbackRetirementTest {
             onDequeueInput = { entered.countDown(); await(release, "dequeueInputBuffer") })
         encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.isRunning = true
+        encoder.markRunning()
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()
         await(entered, "dequeueInputBuffer entry")
@@ -496,7 +496,7 @@ class BaseEncoderCallbackRetirementTest {
             onDequeueOutput = { entered.countDown(); await(release, "dequeueOutputBuffer") })
         encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.isRunning = true
+        encoder.markRunning()
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()
         await(entered, "dequeueOutputBuffer entry")
@@ -522,7 +522,7 @@ class BaseEncoderCallbackRetirementTest {
             onCheckBuffer = { entered.countDown(); await(release, "checkBuffer") })
         encoder.invokeSetCallback()
         encoder.fake.start()
-        encoder.isRunning = true
+        encoder.markRunning()
         encoder.fake.retirementFake.dequeueOutputIndex = 0
         val drain = Thread { encoder.drainSynchronously() }
         drain.start()

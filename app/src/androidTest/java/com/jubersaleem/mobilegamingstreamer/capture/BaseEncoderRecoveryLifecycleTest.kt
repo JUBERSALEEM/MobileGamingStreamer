@@ -146,10 +146,10 @@ class BaseEncoderRecoveryLifecycleTest {
         }
 
         fun ownership(): CodecCallbackOwnership<MediaCodec> = getCallbackOwnership()
-        var isRunning: Boolean get() = running; set(value) { running = value }
         fun isRecoveryExecutorStopped(): Boolean = isRecoveryExecutorShutdown()
         fun activeRecoveryTasks(): Int = activeRecoveryTaskCount()
         fun isPrepared(): Boolean = prepared
+        fun markRunning() { running = true }
         fun prepareAsync(): MediaCodec.Callback {
             setCallback()
             initial.start()
