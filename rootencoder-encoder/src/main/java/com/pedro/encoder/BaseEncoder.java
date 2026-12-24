@@ -22,6 +22,7 @@ import android.media.MediaFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -38,6 +39,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -47,8 +49,9 @@ public abstract class BaseEncoder implements EncoderCallback {
 
   private static final int MAX_RESET_ATTEMPTS = 3;
   private static final long RESET_ATTEMPTS_WINDOW_MS = 30_000;
-  /** Safety bound for draining admitted callbacks; correctness does NOT rely on join(500). */
+  /** Bounded quiescence wait on lifecycle threads; deferred daemon cleanup handles non-quiescent cases. */
   private static final long CALLBACK_QUIESCENCE_MS = CodecCallbackOwnership.DEFAULT_QUIESCENCE_MS;
+  private static final long DEFERRED_SETTLE_TIMEOUT_MS = 2_000L;
 
   protected String TAG = "BaseEncoder";
   protected final G711Codec g711Codec = new G711Codec();
@@ -57,8 +60,15 @@ public abstract class BaseEncoder implements EncoderCallback {
   private volatile ExecutorService executorService;
   protected BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(80);
   protected volatile MediaCodec codec;
-  /** Immutable per-codec ownership fence for async callbacks and synchronous drain. */
+  /** Per-codec callback/drain execution and retirement fence. */
   private final CodecCallbackOwnership<MediaCodec> callbackOwnership = new CodecCallbackOwnership<>();
+  /** Serializes exactly-once teardown, deferred cleanup and replacement registration. */
+  private final Object teardownLock = new Object();
+  private boolean teardownInProgress = false;
+  private boolean teardownCompleted = false;
+  private Future<?> deferredTeardown;
+  private ExecutorService cleanupExecutor;
+  private volatile String lastTeardownResult = "NOT_STARTED";
   protected volatile long presentTimeUs;
   protected volatile boolean running = false;
   protected boolean isBufferMode = true;
@@ -84,6 +94,38 @@ public abstract class BaseEncoder implements EncoderCallback {
     this.timestampMode = timestampMode;
   }
 
+  /** Honest cleanup status for diagnostics: QUIESCENT, DEFERRED_*, STOP_IMP_FAILED_*, NOT_STARTED. */
+  public String getLastTeardownResult() {
+    return lastTeardownResult;
+  }
+
+  /** Exposes the exact production fence for deterministic lifecycle tests. */
+  protected CodecCallbackOwnership<MediaCodec> getCallbackOwnership() {
+    return callbackOwnership;
+  }
+
+  /** Deterministic retirement-start observation seam for lifecycle race tests. */
+  protected void onRetirementStarted(long retiredGeneration) { }
+
+  /** Bounded quiescence timeout seam for deterministic fail-closed tests. */
+  protected long callbackQuiescenceMs() {
+    return CALLBACK_QUIESCENCE_MS;
+  }
+
+  /** Atomically clear old teardown flags and register the replacement codec. */
+  private long registerCodec(MediaCodec replacementCodec) {
+    synchronized (teardownLock) {
+      if (replacementCodec != null && callbackOwnership.currentInstance() == replacementCodec) {
+        return callbackOwnership.currentGeneration();
+      }
+      teardownInProgress = false;
+      teardownCompleted = false;
+      lastTeardownResult = "NOT_STARTED";
+      return replacementCodec != null && type != AudioCodec.G711
+          ? callbackOwnership.register(replacementCodec) : 0L;
+    }
+  }
+
   public void restart() {
     start(false);
     initCodec();
@@ -103,9 +145,30 @@ public abstract class BaseEncoder implements EncoderCallback {
     start(TimeUtils.getCurrentTimeMicro());
   }
 
+  private void ensureRetirementSettled() {
+    final Future<?> pending;
+    synchronized (teardownLock) {
+      pending = deferredTeardown;
+    }
+    if (pending == null) return;
+    try {
+      pending.get(DEFERRED_SETTLE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(TAG + " previous codec retirement interrupted", e);
+    } catch (Exception e) {
+      throw new IllegalStateException(TAG + " previous codec retirement incomplete", e);
+    } finally {
+      synchronized (teardownLock) {
+        if (pending.isDone()) deferredTeardown = null;
+      }
+    }
+  }
+
   protected void setCallback() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && type != AudioCodec.G711 && codec != null) {
-      final long tokenGeneration = callbackOwnership.register(codec);
+      ensureRetirementSettled();
+      final long tokenGeneration = registerCodec(codec);
       handlerThread = new HandlerThread(TAG);
       handlerThread.start();
       handler = new Handler(handlerThread.getLooper());
@@ -115,13 +178,11 @@ public abstract class BaseEncoder implements EncoderCallback {
   }
 
   private void initCodec() {
+    ensureRetirementSettled();
     final MediaCodec ownedCodec = codec;
-    final long tokenGeneration = ownedCodec != null && type != AudioCodec.G711
-        ? (callbackOwnership.currentInstance() == ownedCodec
-            ? callbackOwnership.currentGeneration() : callbackOwnership.register(ownedCodec))
-        : 0L;
+    final long tokenGeneration = registerCodec(ownedCodec);
     running = true;
-    if (type != AudioCodec.G711) codec.start();
+    if (type != AudioCodec.G711 && ownedCodec != null) ownedCodec.start();
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || type == AudioCodec.G711) {
       executorService = Executors.newSingleThreadExecutor();
       executorService.submit(() -> {
@@ -130,7 +191,7 @@ public abstract class BaseEncoder implements EncoderCallback {
             getDataFromEncoder(ownedCodec, tokenGeneration);
           } catch (IllegalStateException e) {
             Log.i(TAG, "Encoding error", e);
-            new Thread(() -> reloadCodec(e), TAG + " recovery").start();
+            new Thread(() -> reloadCodec(e, ownedCodec, tokenGeneration), TAG + " recovery").start();
             return;
           }
         }
@@ -150,27 +211,39 @@ public abstract class BaseEncoder implements EncoderCallback {
     return valid;
   }
 
-  private void reloadCodec(IllegalStateException e) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      if (e instanceof MediaCodec.CodecException) {
-        if (((MediaCodec.CodecException) e).isTransient()) {
-          return;
-        }
-        if (((MediaCodec.CodecException) e).isRecoverable()) {
-          reset();
-          return;
+  /**
+   * Recovery must be bound to the exact failing codec generation: a callback
+   * that fails after retirement must never reset or stop a replacement codec.
+   */
+  private void reloadCodec(IllegalStateException e, MediaCodec ownedCodec, long tokenGeneration) {
+    long lease = callbackOwnership.beginExecution(ownedCodec, tokenGeneration);
+    if (lease == 0L) return;
+    try {
+      if (!callbackOwnership.isActive(lease, ownedCodec, tokenGeneration)) return;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        if (e instanceof MediaCodec.CodecException) {
+          if (((MediaCodec.CodecException) e).isTransient()) {
+            return;
+          }
+          if (((MediaCodec.CodecException) e).isRecoverable()) {
+            reset();
+            return;
+          }
         }
       }
-    }
-    //Sometimes encoder crash, we will try recover it. Reset encoder a time if crash
-    CodecErrorCallback callback = encoderErrorCallback;
-    if (callback != null) shouldReset = callback.onEncodeError(typeError, e);
-    if (shouldReset && canReset()) {
-      Log.e(TAG, typeError.name() + ". Encoder crashed, trying to recover it", e);
-      reset();
-    } else {
-      Log.e(TAG, typeError.name() + ". Encoder crashed, stopping it", e);
-      stop();
+      //Sometimes encoder crash, we will try recover it. Reset encoder a time if crash
+      CodecErrorCallback callback = encoderErrorCallback;
+      if (callback != null) shouldReset = callback.onEncodeError(typeError, e);
+      if (!callbackOwnership.isActive(lease, ownedCodec, tokenGeneration)) return;
+      if (shouldReset && canReset()) {
+        Log.e(TAG, typeError.name() + ". Encoder crashed, trying to recover it", e);
+        reset();
+      } else {
+        Log.e(TAG, typeError.name() + ". Encoder crashed, stopping it", e);
+        stop();
+      }
+    } finally {
+      callbackOwnership.endExecution(lease);
     }
   }
 
@@ -187,57 +260,153 @@ public abstract class BaseEncoder implements EncoderCallback {
   }
 
   public void stop(boolean resetTs) {
+    // Exactly-once teardown for concurrent stop/reset/restart calls.
+    final MediaCodec target;
+    synchronized (teardownLock) {
+      if (teardownCompleted || teardownInProgress) return;
+      target = codec;
+      teardownInProgress = true;
+    }
     if (resetTs) {
       presentTimeUs = 0;
     }
-    // Phase 1: close callback admission at the very start of stopping, before
-    // stopImp(), unblocking or any codec operation. No callback entering from
-    // here on can pass the ownership check (Race A).
-    final long retiredGeneration = callbackOwnership.beginRetirement(codec);
+    // Phase 1: close admission at the very start of stopping, before stopImp()
+    // or any codec resource teardown. No callback entering now can pass owns().
+    final long retiredGeneration = callbackOwnership.beginRetirement(target);
+    if (retiredGeneration > 0L) onRetirementStarted(retiredGeneration);
     running = false;
-    stopImp();
-    // Phase 2: unblock already-admitted callbacks so they can exit their
-    // downstream processing before we wait for quiescence (no lock held here).
+    // Phase 2: unblock admitted operations WITHOUT destroying their resources.
+    // Interrupting handler/executor threads unblocks queue.take(); quitting the
+    // looper stops queued work; clearing the queue drops pending frames.
     final HandlerThread thread = handlerThread;
     if (thread != null) {
-      if (thread.getLooper() != null) {
-        thread.getLooper().getThread().interrupt();
-        thread.getLooper().quit();
+      final Looper looper = thread.getLooper();
+      if (looper != null) {
+        looper.getThread().interrupt();
+        looper.quit();
       }
+      thread.interrupt();
       thread.quit();
     }
     final ExecutorService executor = executorService;
     if (executor != null) executor.shutdownNow();
     queue.clear();
     queue = new ArrayBlockingQueue<>(80);
-    if (retiredGeneration > 0L) callbackOwnership.awaitQuiescence(CALLBACK_QUIESCENCE_MS);
-    // Phase 3: legacy bounded joins are cleanup aids, never correctness proof.
-    if (thread != null) {
-      if (codec != null) {
+
+    if (retiredGeneration > 0L) {
+      // A re-entrant stop from an admitted callback/drain must NEVER release
+      // the codec underneath its own active lease.
+      if (callbackOwnership.hasActiveExecution(Thread.currentThread())) {
+        deferTeardown("REENTRANT_STOP_DEFERRED", target);
+        return;
+      }
+      CodecCallbackOwnership.QuiescenceResult result =
+          callbackOwnership.awaitQuiescence(callbackQuiescenceMs());
+      if (result != CodecCallbackOwnership.QuiescenceResult.QUIESCENT) {
+        // Fail closed: timeout or interruption is never treated as quiescence.
+        deferTeardown(result.name(), target);
+        return;
+      }
+    }
+    completeTeardown(target, "QUIESCENT");
+  }
+
+  /** Single daemon cleanup owner for non-quiescent or re-entrant teardown. */
+  private void deferTeardown(String reason, final MediaCodec target) {
+    Log.e(TAG, "Callback quiescence did not complete (" + reason + "); codec release deferred");
+    lastTeardownResult = reason;
+    synchronized (teardownLock) {
+      if (deferredTeardown != null && !deferredTeardown.isDone()) return;
+      if (cleanupExecutor == null) {
+        cleanupExecutor = Executors.newSingleThreadExecutor(r -> {
+          Thread t = new Thread(r, TAG + "-deferred-teardown");
+          t.setDaemon(true);
+          return t;
+        });
+      }
+      deferredTeardown = cleanupExecutor.submit(() -> {
+        // Unbounded wait is confined to this daemon thread, never to Android
+        // lifecycle or callback threads.
+        callbackOwnership.awaitQuiescenceIndefinitely();
+        completeTeardown(target, "DEFERRED_QUIESCENT");
+        synchronized (teardownLock) {
+          cleanupExecutor.shutdown();
+          cleanupExecutor = null;
+        }
+      });
+    }
+  }
+
+  /**
+   * Destructive teardown; runs ONLY after all admitted operations have exited.
+   * Holding teardownLock here serializes against replacement registration so a
+   * deferred cleanup can never destroy a replacement codec's resources.
+   */
+  private void completeTeardown(final MediaCodec target, String result) {
+    synchronized (teardownLock) {
+      if (teardownCompleted) return;
+      boolean replacementInstalled = callbackOwnership.currentInstance() != null;
+      if (replacementInstalled) {
+        // A replacement already owns the encoder state: release ONLY the
+        // retired MediaCodec instance. Never call stopImp(), join the new
+        // handler thread or clear the new queue.
         try {
-          codec.flush();
-        } catch (IllegalStateException ignored) { }
+          if (target != null) {
+            target.flush();
+            target.stop();
+            target.release();
+          }
+        } catch (IllegalStateException | NullPointerException ignored) { }
+        Log.i(TAG, "Deferred cleanup released retired codec only; replacement already installed");
+        return;
       }
+      String outcome = result;
+      running = false;
       try {
-        thread.getLooper().getThread().join(500);
-      } catch (Exception ignored) { }
-    }
-    if (executor != null) {
-      try {
-        executor.awaitTermination(500, TimeUnit.MILLISECONDS);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
+        stopImp();
+      } catch (RuntimeException error) {
+        Log.e(TAG, "stopImp failed", error);
+        outcome = "STOP_IMP_FAILED_" + error.getClass().getSimpleName();
       }
+      final HandlerThread thread = handlerThread;
+      if (thread != null) {
+        if (target != null) {
+          try {
+            target.flush();
+          } catch (IllegalStateException ignored) { }
+        }
+        final Looper looper = thread.getLooper();
+        if (looper != null) {
+          try {
+            looper.getThread().join(500);
+          } catch (Exception ignored) { }
+        }
+      }
+      final ExecutorService executor = executorService;
+      if (executor != null) {
+        try {
+          executor.awaitTermination(500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      queue.clear();
+      queue = new ArrayBlockingQueue<>(80);
+      try {
+        if (target != null) {
+          target.stop();
+          target.release();
+        }
+      } catch (IllegalStateException | NullPointerException ignored) { }
+      if (codec == target) {
+        codec = null;
+        prepared = false;
+        oldTimeStamp = 0L;
+      }
+      lastTeardownResult = outcome;
+      teardownCompleted = true;
+      teardownInProgress = false;
     }
-    try {
-      codec.stop();
-      codec.release();
-      codec = null;
-    } catch (IllegalStateException | NullPointerException e) {
-      codec = null;
-    }
-    prepared = false;
-    oldTimeStamp = 0L;
   }
 
   protected abstract MediaCodecInfo chooseEncoder(String mime);
@@ -246,31 +415,29 @@ public abstract class BaseEncoder implements EncoderCallback {
     getDataFromEncoder(codec, callbackOwnership.currentGeneration());
   }
 
+  /**
+   * Synchronous drain. A single execution lease covers the ENTIRE codec access,
+   * including both dequeues, so retirement always accounts for an in-progress
+   * dequeue and can never release the codec underneath it.
+   */
   protected void getDataFromEncoder(MediaCodec owned, long tokenGeneration) throws IllegalStateException {
     if (type == AudioCodec.G711) {
       processG711();
       return;
     }
     if (owned == null || !callbackOwnership.owns(owned, tokenGeneration)) return;
-    if (isBufferMode) {
-      int inBufferIndex = owned.dequeueInputBuffer(0);
-      if (inBufferIndex >= 0) {
-        long lease = callbackOwnership.beginExecution(owned, tokenGeneration);
-        if (lease != 0L) {
-          try {
-            dispatchInput(owned, inBufferIndex, tokenGeneration, lease);
-          } finally {
-            callbackOwnership.endExecution(lease);
-          }
+    long lease = callbackOwnership.beginExecution(owned, tokenGeneration);
+    if (lease == 0L) return;
+    try {
+      if (isBufferMode) {
+        int inBufferIndex = owned.dequeueInputBuffer(0);
+        if (inBufferIndex >= 0 && callbackOwnership.isActive(lease, owned, tokenGeneration)) {
+          dispatchInput(owned, inBufferIndex, tokenGeneration, lease);
         }
       }
-    }
-    while (running && callbackOwnership.owns(owned, tokenGeneration)) {
-      int outBufferIndex = owned.dequeueOutputBuffer(bufferInfo, 0);
-      if (!callbackOwnership.owns(owned, tokenGeneration)) break;
-      long lease = callbackOwnership.beginExecution(owned, tokenGeneration);
-      if (lease == 0L) break;
-      try {
+      while (running && callbackOwnership.isActive(lease, owned, tokenGeneration)) {
+        int outBufferIndex = owned.dequeueOutputBuffer(bufferInfo, 0);
+        if (!callbackOwnership.isActive(lease, owned, tokenGeneration)) break;
         if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
           MediaFormat mediaFormat = owned.getOutputFormat();
           dispatchFormat(owned, mediaFormat, tokenGeneration, lease);
@@ -279,9 +446,9 @@ public abstract class BaseEncoder implements EncoderCallback {
         } else {
           break;
         }
-      } finally {
-        callbackOwnership.endExecution(lease);
       }
+    } finally {
+      callbackOwnership.endExecution(lease);
     }
   }
 
@@ -411,9 +578,9 @@ public abstract class BaseEncoder implements EncoderCallback {
         } finally {
           callbackOwnership.endExecution(lease);
         }
-        if (failure != null && callbackOwnership.owns(mediaCodec, tokenGeneration)) {
+        if (failure != null) {
           Log.i(TAG, "Encoding error", failure);
-          reloadCodec(failure);
+          reloadCodec(failure, mediaCodec, tokenGeneration);
         }
       }
 
@@ -430,9 +597,9 @@ public abstract class BaseEncoder implements EncoderCallback {
         } finally {
           callbackOwnership.endExecution(lease);
         }
-        if (failure != null && callbackOwnership.owns(mediaCodec, tokenGeneration)) {
+        if (failure != null) {
           Log.i(TAG, "Encoding error", failure);
-          reloadCodec(failure);
+          reloadCodec(failure, mediaCodec, tokenGeneration);
         }
       }
 

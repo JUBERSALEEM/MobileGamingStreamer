@@ -2,12 +2,12 @@
   "repository": "https://github.com/pedroSG94/RootEncoder",
   "tag": "2.8.1",
   "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
-  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets. Final callback retirement race correction: two-phase executor lease fence (beginRetirement before stopImp, awaitQuiescence after unblocking admitted callbacks, downstream isActive re-checks) prevents Race A dispatch during stop and Race B processing after retirement.",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries. Phase 03B follow-up: expose VideoEncoder.isBt709Forced() so DisplayBase keeps recording csd-0 colour metadata aligned with patched RTMP streaming SPS VUI. Phase 03B final closure: immutable per-codec callback ownership token fences retired MediaCodec callbacks and synchronous drain (CodecCallbackOwnership, BaseEncoder, VideoEncoder replacement-generation hook); StreamBase/DisplayBase clear/begin owner-scoped codec generations on every prepare/reset/stop/release failure path and gate stale parameter sets. Final callback retirement race correction: two-phase executor lease fence (beginRetirement before stopImp, awaitQuiescence after unblocking admitted callbacks, downstream isActive re-checks) prevents Race A dispatch during stop and Race B processing after retirement. Full lifecycle/fail-closed correction: explicit QUIESCENT/TIMED_OUT/INTERRUPTED quiescence result with deferred daemon teardown, synchronous dequeue/codec access covered by a single lease, re-entrant stop deferred teardown, stopImp/flush/stop/release strictly after quiescence, and generation-bound recovery.",
   "files": [
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
       "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
-      "localSha256": "dcfca3b23bc2f48e31b819fcb91faa9611913a95e83bde3def94cd95bd68871d"
+      "localSha256": "4540b1e71c0362eaec61688d8d1b83509e4bee17da6e952ebacf7f127bfb1c47"
     },
     {
       "path": "com/pedro/encoder/CodecErrorCallback.kt",
@@ -742,7 +742,7 @@
     {
       "path": "com/pedro/encoder/video/VideoEncoder.java",
       "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
-      "localSha256": "ec917d8a3a967c7ae4accdc3700a22088fbe016f3f988c5a09cc7c6b3bb0ddc3"
+      "localSha256": "c1964ec53a41f8d847e9e396999d31da7d8d967f88537b81319653b256402465"
     },
     {
       "path": "com/pedro/encoder/video/VideoEncoderHelper.java",
@@ -752,7 +752,7 @@
     {
       "path": "com/pedro/encoder/CodecCallbackOwnership.java",
       "upstreamSha256": "",
-      "localSha256": "c6bb16d20ded497fa3b4e454ec3eef048fb70cd4188b8f814988f07a77790501"
+      "localSha256": "f26732d0af65020ff1834984d84c5fea8fe223467041b5171925930b87c11167"
     }
   ]
 }

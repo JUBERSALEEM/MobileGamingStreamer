@@ -1,29 +1,36 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
 import com.pedro.encoder.CodecCallbackOwnership
+import com.pedro.encoder.CodecCallbackOwnership.QuiescenceResult
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Deterministic JVM tests for the exact production per-codec callback
- * execution/retirement fence used by BaseEncoder. The BaseEncoder async
- * callbacks and synchronous drain all call beginExecution/isActive/endExecution
- * on this class; these tests exercise that dispatch contract directly.
+ * Deterministic JVM tests for the exact production per-codec callback and
+ * synchronous-drain execution fence used by BaseEncoder. These exercise the
+ * real CodecCallbackOwnership class (no Python simulation, no static pin).
  */
 class CodecCallbackOwnershipTest {
     private class FakeCodec(val name: String)
+
+    private fun await(latch: CountDownLatch, label: String) {
+        assertTrue("Timed out waiting for $label", latch.await(5, TimeUnit.SECONDS))
+    }
 
     @Test fun retiredCodecCallbacksAreRejectedBeforeReplacementExists() {
         val fence = CodecCallbackOwnership<FakeCodec>()
         val old = FakeCodec("old")
         val token = fence.register(old)
         assertTrue(fence.owns(old, token))
-        assertEquals(0L, fence.beginRetirement(old).let { if (it > token) 1L else 0L })
+        assertEquals(token, fence.beginRetirement(old))
+        assertTrue(fence.currentGeneration() > token)
         assertFalse(fence.owns(old, token))
         assertEquals(0L, fence.beginExecution(old, token))
+        assertNull(fence.currentInstance())
     }
 
     @Test fun replacementCodecNeverInheritsRetiredCallbackToken() {
@@ -37,7 +44,7 @@ class CodecCallbackOwnershipTest {
         assertFalse(fence.owns(old, oldToken))
         assertFalse(fence.owns(old, newToken))
         assertFalse(fence.owns(replacement, oldToken))
-        fence.retire(old)
+        assertEquals(0L, fence.retire(old).let { if (fence.owns(replacement, newToken)) 0L else 1L })
         assertTrue(fence.owns(replacement, newToken))
         assertFalse(fence.owns(old, oldToken))
     }
@@ -46,7 +53,7 @@ class CodecCallbackOwnershipTest {
         val fence = CodecCallbackOwnership<FakeCodec>()
         val codec = FakeCodec("only")
         val token = fence.register(codec)
-        fence.retire(codec)
+        assertEquals(QuiescenceResult.QUIESCENT, fence.retire(codec))
         assertFalse(fence.owns(codec, token))
         assertNull(fence.currentInstance())
         assertTrue(fence.currentGeneration() > token)
@@ -60,7 +67,7 @@ class CodecCallbackOwnershipTest {
         assertFalse(fence.owns(codec, 0L))
         assertFalse(fence.owns(codec, -1L))
         assertFalse(fence.owns(codec, token + 1L))
-        fence.retire(null)
+        assertEquals(0L, fence.beginRetirement(null))
         assertTrue(fence.owns(codec, token))
     }
 
@@ -73,9 +80,11 @@ class CodecCallbackOwnershipTest {
         assertTrue(fence.beginRetirement(codec) > 0L)
         // Race A: callback dispatched after retirement begins is rejected.
         assertEquals(0L, fence.beginExecution(codec, token))
-        assertTrue(fence.isActive(pre, codec, token) == false || fence.activeExecutionCount() == 1)
+        assertFalse(fence.isActive(pre, codec, token))
+        assertEquals(1, fence.activeExecutionCount())
         fence.endExecution(pre)
         assertEquals(0, fence.activeExecutionCount())
+        assertEquals(QuiescenceResult.QUIESCENT, fence.awaitQuiescence(100L))
     }
 
     @Test fun admittedCallbackLosesDownstreamActivityOnRetirement() {
@@ -100,40 +109,92 @@ class CodecCallbackOwnershipTest {
         val worker = Thread {
             val lease = fence.beginExecution(codec, token)
             entered.countDown()
-            release.await(5, TimeUnit.SECONDS)
+            await(release, "callback release")
             fence.endExecution(lease)
         }
         worker.start()
-        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        await(entered, "callback entry")
         fence.beginRetirement(codec)
         assertEquals(0L, fence.beginExecution(codec, token))
-        val awaitDone = AtomicBoolean(false)
-        val waiter = Thread {
-            fence.awaitQuiescence(2_000L)
-            awaitDone.set(true)
-        }
+        val awaitResult = AtomicReference<QuiescenceResult>()
+        val waiter = Thread { awaitResult.set(fence.awaitQuiescence(2_000L)) }
         waiter.start()
-        assertFalse("quiescence must not complete while foreign callback is in flight",
-            awaitDone.get() && worker.isAlive)
+        Thread.sleep(50L)
+        assertNull("quiescence must not complete while foreign callback is in flight", awaitResult.get())
         release.countDown()
-        worker.join(2_000L)
-        waiter.join(2_000L)
-        assertTrue(awaitDone.get())
+        worker.join(3_000L)
+        waiter.join(3_000L)
+        assertEquals(QuiescenceResult.QUIESCENT, awaitResult.get())
         assertEquals(0, fence.activeExecutionCount())
     }
 
-    @Test fun reentrantStopDoesNotSelfDeadlockOnQuiescence() {
+    @Test fun quiescenceTimeoutIsExplicitFailureAndNeverSuccess() {
+        val fence = CodecCallbackOwnership<FakeCodec>()
+        val codec = FakeCodec("c")
+        val token = fence.register(codec)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val worker = Thread {
+            val lease = fence.beginExecution(codec, token)
+            entered.countDown()
+            await(release, "callback release")
+            fence.endExecution(lease)
+        }
+        worker.start()
+        await(entered, "callback entry")
+        fence.beginRetirement(codec)
+        assertEquals(QuiescenceResult.TIMED_OUT, fence.awaitQuiescence(50L))
+        assertEquals(1, fence.activeExecutionCount())
+        release.countDown()
+        worker.join(3_000L)
+        assertEquals(QuiescenceResult.QUIESCENT, fence.awaitQuiescence(100L))
+    }
+
+    @Test fun quiescenceInterruptionIsExplicitFailureAndPreservesInterruptFlag() {
+        val fence = CodecCallbackOwnership<FakeCodec>()
+        val codec = FakeCodec("c")
+        val token = fence.register(codec)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val worker = Thread {
+            val lease = fence.beginExecution(codec, token)
+            entered.countDown()
+            await(release, "callback release")
+            fence.endExecution(lease)
+        }
+        worker.start()
+        await(entered, "callback entry")
+        fence.beginRetirement(codec)
+        val result = AtomicReference<QuiescenceResult>()
+        val flagPreserved = AtomicBoolean(false)
+        val waiter = Thread {
+            result.set(fence.awaitQuiescence(5_000L))
+            flagPreserved.set(Thread.currentThread().isInterrupted)
+        }
+        waiter.start()
+        Thread.sleep(50L)
+        waiter.interrupt()
+        waiter.join(3_000L)
+        assertEquals(QuiescenceResult.INTERRUPTED, result.get())
+        assertTrue("interrupt flag must be preserved", flagPreserved.get())
+        assertEquals(1, fence.activeExecutionCount())
+        release.countDown()
+        worker.join(3_000L)
+    }
+
+    @Test fun reentrantThreadOwnedLeaseIsDetectedWithoutDeadlock() {
         val fence = CodecCallbackOwnership<FakeCodec>()
         val codec = FakeCodec("c")
         val token = fence.register(codec)
         val lease = fence.beginExecution(codec, token)
-        assertTrue(lease > 0L)
-        // The same thread that owns an admitted execution calls stop():
-        // awaitQuiescence excludes the caller's own thread.
+        assertTrue(fence.hasActiveExecution(Thread.currentThread()))
         fence.beginRetirement(codec)
-        fence.awaitQuiescence(500L)
+        assertTrue("caller owns an active lease, so stop must defer teardown",
+            fence.hasActiveExecution(Thread.currentThread()))
+        assertFalse(fence.isActive(lease, codec, token))
         fence.endExecution(lease)
-        assertEquals(0, fence.activeExecutionCount())
+        assertFalse(fence.hasActiveExecution(Thread.currentThread()))
+        assertEquals(QuiescenceResult.QUIESCENT, fence.awaitQuiescence(100L))
     }
 
     @Test fun replacementCallbackWorksWhileRetiredLeaseIsRejected() {
@@ -151,5 +212,22 @@ class CodecCallbackOwnershipTest {
         assertEquals(0L, fence.beginExecution(old, oldToken))
         fence.endExecution(oldLease)
         fence.endExecution(newLease)
+    }
+
+    @Test fun nestedLeasesOnOneOperationAreTrackedAndReleasedExactlyOnce() {
+        val fence = CodecCallbackOwnership<FakeCodec>()
+        val codec = FakeCodec("c")
+        val token = fence.register(codec)
+        val outer = fence.beginExecution(codec, token)
+        val inner = fence.beginExecution(codec, token)
+        assertTrue(outer > 0L && inner > 0L && outer != inner)
+        assertEquals(2, fence.activeExecutionCount())
+        fence.beginRetirement(codec)
+        assertEquals(QuiescenceResult.TIMED_OUT, fence.awaitQuiescence(30L))
+        assertTrue(fence.endExecution(outer))
+        assertFalse("lease must be released exactly once", fence.endExecution(outer))
+        assertEquals(1, fence.activeExecutionCount())
+        assertTrue(fence.endExecution(inner))
+        assertEquals(QuiescenceResult.QUIESCENT, fence.awaitQuiescence(100L))
     }
 }

@@ -295,35 +295,53 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
 
   @RequiresApi(api = Build.VERSION_CODES.KITKAT)
   public void setVideoBitrateOnFly(int bitrate) {
-    if (isRunning()) {
-      this.bitRate = bitrate;
-      Bundle bundle = new Bundle();
-      bundle.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate);
-      try {
-        codec.setParameters(bundle);
-      } catch (IllegalStateException e) {
-        Log.e(TAG, "encoder need be running", e);
+    MediaCodec owned = codec;
+    long gen = getCallbackOwnership().currentGeneration();
+    long lease = getCallbackOwnership().beginExecution(owned, gen);
+    if (lease == 0L) return;
+    try {
+      if (isRunning() && getCallbackOwnership().isActive(lease, owned, gen)) {
+        this.bitRate = bitrate;
+        Bundle bundle = new Bundle();
+        bundle.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate);
+        try {
+          owned.setParameters(bundle);
+        } catch (IllegalStateException e) {
+          Log.e(TAG, "encoder need be running", e);
+        }
       }
+    } finally {
+      getCallbackOwnership().endExecution(lease);
     }
   }
 
   @RequiresApi(api = Build.VERSION_CODES.KITKAT)
   public void requestKeyframe() {
-    if (isRunning()) {
-      if (spsPpsSetted && oldSps != null) {
-        Bundle bundle = new Bundle();
-        bundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-        try {
-          codec.setParameters(bundle);
-          getVideoData.onVideoInfo(oldSps, oldPps, oldVps);
-        } catch (IllegalStateException e) {
-          Log.e(TAG, "encoder need be running", e);
+    MediaCodec owned = codec;
+    long gen = getCallbackOwnership().currentGeneration();
+    long lease = getCallbackOwnership().beginExecution(owned, gen);
+    if (lease == 0L) return;
+    try {
+      if (isRunning() && getCallbackOwnership().isActive(lease, owned, gen)) {
+        if (spsPpsSetted && oldSps != null) {
+          Bundle bundle = new Bundle();
+          bundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+          try {
+            owned.setParameters(bundle);
+            if (getCallbackOwnership().isActive(lease, owned, gen)) {
+              getVideoData.onVideoInfo(oldSps, oldPps, oldVps);
+            }
+          } catch (IllegalStateException e) {
+            Log.e(TAG, "encoder need be running", e);
+          }
+        } else {
+          //You need wait until encoder generate first frame.
+          spsPpsSetted = false;
+          forceKey = true;
         }
-      } else {
-        //You need wait until encoder generate first frame.
-        spsPpsSetted = false;
-        forceKey = true;
       }
+    } finally {
+      getCallbackOwnership().endExecution(lease);
     }
   }
 
