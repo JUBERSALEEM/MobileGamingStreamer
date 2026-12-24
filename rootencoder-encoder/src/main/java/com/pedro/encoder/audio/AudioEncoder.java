@@ -107,6 +107,7 @@ public class AudioEncoder extends BaseEncoder implements GetMicrophoneData {
       return true;
     } catch (Exception e) {
       Log.e(TAG, "Create AudioEncoder failed.", e);
+      releaseUnpreparedCodec(codec);
       stopForReset();
       return false;
     }

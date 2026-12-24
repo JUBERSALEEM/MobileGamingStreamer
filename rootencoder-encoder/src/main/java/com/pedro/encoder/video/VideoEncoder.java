@@ -202,6 +202,7 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
       return true;
     } catch (Exception e) {
       Log.e(TAG, "Create VideoEncoder failed.", e);
+      releaseUnpreparedCodec(codec);
       stopForReset();
       return false;
     }

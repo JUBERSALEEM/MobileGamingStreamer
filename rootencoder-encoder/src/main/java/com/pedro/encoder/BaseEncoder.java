@@ -37,6 +37,7 @@ import com.pedro.encoder.utils.CodecUtil;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -62,19 +63,28 @@ public abstract class BaseEncoder implements EncoderCallback {
   protected volatile MediaCodec codec;
   /** Per-codec callback/drain execution and retirement fence. */
   private final CodecCallbackOwnership<MediaCodec> callbackOwnership = new CodecCallbackOwnership<>();
-  /** Serializes exactly-once teardown, deferred cleanup and replacement registration. */
+  /**
+   * Teardown/replacement serialization. NEVER held while waiting for callback
+   * leases, quiescence, executor termination or another thread: reservations
+   * and final state mutations are short critical sections only.
+   */
   private final Object teardownLock = new Object();
   /** Guards recovery reservation; NEVER held while waiting for callback leases. */
   private final Object recoveryLock = new Object();
   private boolean teardownInProgress = false;
   private boolean teardownCompleted = false;
+  private boolean teardownFinalizing = false;
+  private CountDownLatch teardownFinalizationLatch = new CountDownLatch(0);
   private boolean teardownClaimedByRecovery = false;
   private boolean closed = false;
+  /** Bumped when teardown ownership is reserved; used for finalization revalidation. */
   private long stopEpoch = 0L;
+  /** Bumped on every external stop/release, including those returning early; invalidates recovery work. */
+  private long recoveryEpoch = 0L;
   /** Highest codec generation ever reserved for recovery (monotonic: at most one recovery per generation). */
   private long recoveryReservedGeneration = 0L;
   private long activeRecoveryGeneration = 0L;
-  private int pendingRecoveryTasks = 0;
+  private int activeRecoveryTasks = 0;
   private ExecutorService recoveryExecutor;
   private Future<?> deferredTeardown;
   private ExecutorService cleanupExecutor;
@@ -133,6 +143,25 @@ public abstract class BaseEncoder implements EncoderCallback {
     return CALLBACK_QUIESCENCE_MS;
   }
 
+  /** Seam for deterministic executor-rejection/recreation tests; one owner per encoder by default. */
+  protected ExecutorService createRecoveryExecutor() {
+    return Executors.newSingleThreadExecutor(r -> {
+      Thread thread = new Thread(r, TAG + "-recovery");
+      thread.setDaemon(true);
+      return thread;
+    });
+  }
+
+  /** Observation seam for recovery executor lifecycle tests. */
+  protected synchronized boolean isRecoveryExecutorShutdown() {
+    return recoveryExecutor == null || recoveryExecutor.isShutdown();
+  }
+
+  /** Observation seam for recovery executor lifecycle tests. */
+  protected synchronized int activeRecoveryTaskCount() {
+    return activeRecoveryTasks;
+  }
+
   /** Atomically clear old teardown flags and register the replacement codec. */
   private long registerCodec(MediaCodec replacementCodec) {
     synchronized (teardownLock) {
@@ -176,8 +205,20 @@ public abstract class BaseEncoder implements EncoderCallback {
       throw new IllegalStateException(TAG + " cannot prepare replacement while current callback holds an execution lease");
     }
     final Future<?> pending;
+    final CountDownLatch finalization;
     synchronized (teardownLock) {
       pending = deferredTeardown;
+      finalization = teardownFinalizationLatch;
+    }
+    if (finalization.getCount() > 0L) {
+      try {
+        if (!finalization.await(DEFERRED_SETTLE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+          throw new IllegalStateException(TAG + " teardown finalization incomplete");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(TAG + " teardown finalization interrupted", e);
+      }
     }
     if (pending == null) return;
     try {
@@ -250,7 +291,7 @@ public abstract class BaseEncoder implements EncoderCallback {
    * ownership for the exact failing generation (at most once per generation).
    *
    * Stage 2 (after the lease is released, on ONE bounded serialized daemon
-   * lifecycle owner): revalidate codec/generation/stopEpoch and transfer
+   * lifecycle owner): revalidate codec/generation/recoveryEpoch and transfer
    * teardown ownership before calling reset()/stop(). No stage holds a lease
    * while waiting for quiescence or deferred cleanup.
    */
@@ -321,15 +362,20 @@ public abstract class BaseEncoder implements EncoderCallback {
         lastRecoveryResult = "IGNORED_CLOSED";
         return;
       }
-      observedEpoch = stopEpoch;
+      if (activeRecoveryTasks > 0) {
+        // One recovery owner at a time: never queue unbounded tasks.
+        lastRecoveryResult = "RECOVERY_ALREADY_ACTIVE";
+        return;
+      }
+      observedEpoch = recoveryEpoch;
       ExecutorService executor = ensureRecoveryExecutorLocked();
-      pendingRecoveryTasks += 1;
+      activeRecoveryTasks = 1;
       try {
         executor.execute(() -> runRecovery(failing, generation, action, observedEpoch));
       } catch (RuntimeException e) {
-        pendingRecoveryTasks -= 1;
-        lastRecoveryResult = "RECOVERY_DISPATCH_FAILED";
-        releaseRecoveryExecutorIfIdleLocked();
+        activeRecoveryTasks = 0;
+        lastRecoveryResult = "RECOVERY_EXECUTOR_REJECTED";
+        shutdownRecoveryExecutorLocked();
         Log.e(TAG, "Unable to dispatch recovery", e);
       }
     }
@@ -337,18 +383,14 @@ public abstract class BaseEncoder implements EncoderCallback {
 
   private ExecutorService ensureRecoveryExecutorLocked() {
     if (recoveryExecutor == null || recoveryExecutor.isShutdown()) {
-      recoveryExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, TAG + "-recovery");
-        thread.setDaemon(true);
-        return thread;
-      });
+      recoveryExecutor = createRecoveryExecutor();
     }
     return recoveryExecutor;
   }
 
-  private void releaseRecoveryExecutorIfIdleLocked() {
-    if (pendingRecoveryTasks == 0 && activeRecoveryGeneration == 0L
-        && (teardownCompleted || closed) && recoveryExecutor != null) {
+  /** Explicit recovery executor lifecycle: idle executors never outlive their task. */
+  private void shutdownRecoveryExecutorLocked() {
+    if (activeRecoveryTasks == 0 && recoveryExecutor != null) {
       recoveryExecutor.shutdown();
       recoveryExecutor = null;
     }
@@ -358,9 +400,10 @@ public abstract class BaseEncoder implements EncoderCallback {
       final RecoveryAction action, final long observedEpoch) {
     try {
       synchronized (teardownLock) {
-        if (closed || stopEpoch != observedEpoch || codec != failing
+        if (closed || recoveryEpoch != observedEpoch || codec != failing
             || !callbackOwnership.owns(failing, generation)
-            || teardownInProgress || teardownCompleted || activeRecoveryGeneration != 0L) {
+            || teardownInProgress || teardownCompleted || teardownFinalizing
+            || activeRecoveryGeneration != 0L) {
           lastRecoveryResult = "ABORTED_LIFECYCLE_CHANGED";
           return;
         }
@@ -368,7 +411,8 @@ public abstract class BaseEncoder implements EncoderCallback {
         if (action == RecoveryAction.RESET) {
           // Transfer teardown ownership to this serialized recovery task so an
           // application stop/release cannot interleave while reset prepares a
-          // replacement. No execution lease is held by this thread.
+          // replacement. No execution lease is held by this thread and no lock
+          // is held across the quiescence wait inside reset().
           teardownInProgress = true;
           teardownClaimedByRecovery = true;
         }
@@ -393,7 +437,7 @@ public abstract class BaseEncoder implements EncoderCallback {
       }
       boolean abortedByStop;
       synchronized (teardownLock) {
-        abortedByStop = closed || stopEpoch != observedEpoch;
+        abortedByStop = closed || recoveryEpoch != observedEpoch;
       }
       if (abortedByStop) {
         // Application stop/release arrived during recovery preparation: tear
@@ -407,8 +451,8 @@ public abstract class BaseEncoder implements EncoderCallback {
       synchronized (teardownLock) {
         activeRecoveryGeneration = 0L;
         teardownClaimedByRecovery = false;
-        pendingRecoveryTasks -= 1;
-        releaseRecoveryExecutorIfIdleLocked();
+        activeRecoveryTasks = 0;
+        shutdownRecoveryExecutorLocked();
       }
     }
   }
@@ -454,31 +498,42 @@ public abstract class BaseEncoder implements EncoderCallback {
     synchronized (teardownLock) {
       closed = true;
       stopEpoch += 1L;
+      recoveryEpoch += 1L;
+      shutdownRecoveryExecutorLocked();
     }
     stopInternal(true, false, false, true);
   }
 
-  /** Used by subclass reset() so a recovery reset does not invalidate its own stopEpoch. */
+  /** Used by subclass reset() so a recovery reset does not invalidate its own recoveryEpoch. */
   protected void stopForReset() {
-    synchronized (teardownLock) {
-      boolean claimed = teardownClaimedByRecovery;
-      teardownClaimedByRecovery = false;
-      stopInternal(false, claimed, false, false);
-    }
+    // No teardownLock is held across beginRetirement/quiescence here.
+    stopInternal(false, true, false, false);
   }
 
-  private void stopInternal(boolean resetTs, boolean claimedByRecovery,
-      boolean bumpEpoch, boolean allowWhenClosed) {
+  /**
+   * Reserve teardown under teardownLock, then perform admission close, thread
+   * unblocking and bounded quiescence wait WITHOUT holding teardownLock, then
+   * reacquire the lock only to finalize state.
+   */
+  private void stopInternal(boolean resetTs, boolean preferRecoveryClaim,
+      boolean bumpRecoveryInvalidation, boolean allowWhenClosed) {
     final MediaCodec target;
+    final long expectedEpoch;
+    final long expectedPostGeneration;
     synchronized (teardownLock) {
-      if (bumpEpoch) stopEpoch += 1L;
-      if (!claimedByRecovery) {
-        if (teardownCompleted || teardownInProgress || (closed && !allowWhenClosed)) return;
-      } else {
+      if (bumpRecoveryInvalidation) recoveryEpoch += 1L;
+      if (preferRecoveryClaim && teardownClaimedByRecovery) {
+        if (closed || teardownCompleted || teardownInProgress || teardownFinalizing) return;
         teardownClaimedByRecovery = false;
+      } else {
+        if (teardownCompleted || teardownInProgress || teardownFinalizing
+            || (closed && !allowWhenClosed)) return;
       }
       target = codec;
+      stopEpoch += 1L;
+      expectedEpoch = stopEpoch;
       teardownInProgress = true;
+      if (closed) shutdownRecoveryExecutorLocked();
     }
     if (resetTs) {
       presentTimeUs = 0;
@@ -486,6 +541,7 @@ public abstract class BaseEncoder implements EncoderCallback {
     // Phase 1: close admission at the very start of stopping, before stopImp()
     // or any codec resource teardown. No callback entering now can pass owns().
     final long retiredGeneration = callbackOwnership.beginRetirement(target);
+    final long expectedPostGeneration = callbackOwnership.currentGeneration();
     if (retiredGeneration > 0L) onRetirementStarted(retiredGeneration);
     running = false;
     // Phase 2: unblock admitted operations WITHOUT destroying their resources.
@@ -510,22 +566,23 @@ public abstract class BaseEncoder implements EncoderCallback {
       // A re-entrant stop from an admitted callback/drain must NEVER release
       // the codec underneath its own active lease.
       if (callbackOwnership.hasActiveExecution(Thread.currentThread())) {
-        deferTeardown("REENTRANT_STOP_DEFERRED", target);
+        deferTeardown("REENTRANT_STOP_DEFERRED", target, expectedEpoch, expectedPostGeneration);
         return;
       }
       CodecCallbackOwnership.QuiescenceResult result =
           callbackOwnership.awaitQuiescence(callbackQuiescenceMs());
       if (result != CodecCallbackOwnership.QuiescenceResult.QUIESCENT) {
         // Fail closed: timeout or interruption is never treated as quiescence.
-        deferTeardown(result.name(), target);
+        deferTeardown(result.name(), target, expectedEpoch, expectedPostGeneration);
         return;
       }
     }
-    completeTeardown(target, "QUIESCENT");
+    completeTeardown(target, expectedEpoch, expectedPostGeneration, "QUIESCENT");
   }
 
   /** Single daemon cleanup owner for non-quiescent or re-entrant teardown. */
-  private void deferTeardown(String reason, final MediaCodec target) {
+  private void deferTeardown(String reason, final MediaCodec target,
+      final long expectedEpoch, final long expectedPostGeneration) {
     Log.e(TAG, "Callback quiescence did not complete (" + reason + "); codec release deferred");
     lastTeardownResult = reason;
     synchronized (teardownLock) {
@@ -539,9 +596,9 @@ public abstract class BaseEncoder implements EncoderCallback {
       }
       deferredTeardown = cleanupExecutor.submit(() -> {
         // Unbounded wait is confined to this daemon thread, never to Android
-        // lifecycle or callback threads.
+        // lifecycle or callback threads. No lock is held while waiting.
         callbackOwnership.awaitQuiescenceIndefinitely();
-        completeTeardown(target, "DEFERRED_QUIESCENT");
+        completeTeardown(target, expectedEpoch, expectedPostGeneration, "DEFERRED_QUIESCENT");
         synchronized (teardownLock) {
           cleanupExecutor.shutdown();
           cleanupExecutor = null;
@@ -552,74 +609,99 @@ public abstract class BaseEncoder implements EncoderCallback {
 
   /**
    * Destructive teardown; runs ONLY after all admitted operations have exited.
-   * Holding teardownLock here serializes against replacement registration so a
-   * deferred cleanup can never destroy a replacement codec's resources.
+   * Destructive work (stopImp, flush, thread joins, executor termination,
+   * codec release) executes OUTSIDE teardownLock; only the finalization state
+   * mutation reacquires teardownLock after revalidating identity/generation/
+   * stopEpoch/ownership.
    */
-  private void completeTeardown(final MediaCodec target, String result) {
+  private void completeTeardown(final MediaCodec target, final long expectedEpoch,
+      final long expectedPostGeneration, String result) {
     synchronized (teardownLock) {
-      if (teardownCompleted) return;
-      boolean replacementInstalled = callbackOwnership.currentInstance() != null;
-      if (replacementInstalled) {
-        // A replacement already owns the encoder state: release ONLY the
-        // retired MediaCodec instance. Never call stopImp(), join the new
-        // handler thread or clear the new queue.
-        try {
-          if (target != null) {
-            target.flush();
-            target.stop();
-            target.release();
-          }
-        } catch (IllegalStateException | NullPointerException ignored) { }
-        Log.i(TAG, "Deferred cleanup released retired codec only; replacement already installed");
-        return;
-      }
-      String outcome = result;
-      running = false;
-      try {
-        stopImp();
-      } catch (RuntimeException error) {
-        Log.e(TAG, "stopImp failed", error);
-        outcome = "STOP_IMP_FAILED_" + error.getClass().getSimpleName();
-      }
-      final HandlerThread thread = handlerThread;
-      if (thread != null) {
-        if (target != null) {
-          try {
-            target.flush();
-          } catch (IllegalStateException ignored) { }
-        }
-        final Looper looper = thread.getLooper();
-        if (looper != null) {
-          try {
-            looper.getThread().join(500);
-          } catch (Exception ignored) { }
-        }
-      }
-      final ExecutorService executor = executorService;
-      if (executor != null) {
-        try {
-          executor.awaitTermination(500, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-        }
-      }
-      queue.clear();
-      queue = new ArrayBlockingQueue<>(80);
-      try {
-        if (target != null) {
-          target.stop();
-          target.release();
-        }
-      } catch (IllegalStateException | NullPointerException ignored) { }
-      if (codec == target) {
-        codec = null;
-        prepared = false;
-        oldTimeStamp = 0L;
-      }
-      lastTeardownResult = outcome;
-      teardownCompleted = true;
-      teardownInProgress = false;
+      if (teardownCompleted || teardownFinalizing) return;
+      teardownFinalizing = true;
+      teardownFinalizationLatch = new CountDownLatch(1);
     }
+    String outcome = result;
+    boolean destroyed = false;
+    try {
+      if (callbackOwnership.currentInstance() == null) {
+        running = false;
+        try {
+          stopImp();
+        } catch (RuntimeException error) {
+          Log.e(TAG, "stopImp failed", error);
+          outcome = "STOP_IMP_FAILED_" + error.getClass().getSimpleName();
+        }
+        final HandlerThread thread = handlerThread;
+        if (thread != null) {
+          if (target != null) {
+            try {
+              target.flush();
+            } catch (IllegalStateException ignored) { }
+          }
+          final Looper looper = thread.getLooper();
+          if (looper != null) {
+            try {
+              looper.getThread().join(500);
+            } catch (Exception ignored) { }
+          }
+        }
+        final ExecutorService executor = executorService;
+        if (executor != null) {
+          try {
+            executor.awaitTermination(500, TimeUnit.MILLISECONDS);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        }
+        queue.clear();
+        queue = new ArrayBlockingQueue<>(80);
+        releaseQuietly(target);
+        destroyed = true;
+      } else {
+        // A replacement already owns encoder state: release ONLY the retired
+        // MediaCodec instance, never stopImp or the new handler/queue.
+        releaseQuietly(target);
+        destroyed = true;
+        Log.i(TAG, "Teardown released retired codec only; replacement already installed");
+      }
+    } finally {
+      synchronized (teardownLock) {
+        boolean validFinalization = codec == target
+            && stopEpoch == expectedEpoch
+            && callbackOwnership.currentInstance() == null
+            && callbackOwnership.currentGeneration() == expectedPostGeneration;
+        if (validFinalization && destroyed) {
+          codec = null;
+          prepared = false;
+          oldTimeStamp = 0L;
+          lastTeardownResult = outcome;
+          teardownCompleted = true;
+          teardownInProgress = false;
+        } else if (destroyed) {
+          Log.i(TAG, "Teardown finalization observed newer lifecycle state; replacement preserved");
+        }
+        teardownFinalizing = false;
+        teardownFinalizationLatch.countDown();
+      }
+    }
+  }
+
+  /** Release a partially prepared, unregistered codec without touching teardown state. */
+  protected void releaseUnpreparedCodec(MediaCodec partial) {
+    if (partial != null && callbackOwnership.currentInstance() != partial) {
+      releaseQuietly(partial);
+      if (codec == partial) codec = null;
+    }
+  }
+
+  private static void releaseQuietly(MediaCodec target) {
+    try {
+      if (target != null) {
+        target.stop();
+        target.release();
+      }
+    } catch (IllegalStateException | NullPointerException ignored) { }
   }
 
   protected abstract MediaCodecInfo chooseEncoder(String mime);

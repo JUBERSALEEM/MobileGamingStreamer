@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pedro.common.AudioCodec
 import com.pedro.common.VideoCodec
 import com.pedro.encoder.BaseEncoder
 import com.pedro.encoder.CodecCallbackOwnership
@@ -15,8 +16,12 @@ import com.pedro.encoder.utils.CodecUtil
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -90,12 +95,13 @@ class BaseEncoderRecoveryLifecycleTest {
         override fun isTransient(): Boolean = true
     }
 
-    private class RecoveryEncoder(
+    private open class RecoveryEncoder(
         val timeline: MutableList<String>,
         val onRecoveryStage2: (() -> Unit)? = null,
         val onRetirement: ((Long) -> Unit)? = null,
         val quiescenceMs: Long? = null,
         val failPreparation: Boolean = false,
+        val audioMode: Boolean = false,
         val onCheckBuffer: () -> Unit = {}
     ) : BaseEncoder() {
         val initial = FakeCodec(timeline, "initial", onCheckBuffer)
@@ -107,7 +113,13 @@ class BaseEncoderRecoveryLifecycleTest {
         val forwardedFormats = AtomicInteger()
 
         init {
-            type = VideoCodec.H264
+            if (audioMode) {
+                type = AudioCodec.AAC
+                typeError = CodecUtil.CodecTypeError.AUDIO_CODEC
+            } else {
+                type = VideoCodec.H264
+                typeError = CodecUtil.CodecTypeError.VIDEO_CODEC
+            }
             codec = initial
             isBufferMode = true
         }
@@ -139,7 +151,12 @@ class BaseEncoderRecoveryLifecycleTest {
             replacements.add(replacement)
             codec = replacement
             // Registers the new generation BEFORE codec.setCallback/configure/start.
-            setCallback()
+            try {
+                setCallback()
+            } catch (error: IllegalStateException) {
+                releaseUnpreparedCodec(replacement)
+                throw error
+            }
             restart()
             timeline.add("resetComplete")
             return true
@@ -303,6 +320,7 @@ class BaseEncoderRecoveryLifecycleTest {
         // Admitted callback owns a lease and will fail after retirement starts.
         val inFlight = Thread { cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo()) }
         inFlight.start()
+        try {
         await(entered, "admitted callback entry")
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
@@ -313,8 +331,14 @@ class BaseEncoderRecoveryLifecycleTest {
         assertFalse("codec must not be released under active lease", encoder.initial.released.get())
         val leasesBefore = encoder.ownership().activeExecutionCount()
         assertEquals(1, leasesBefore)
-        // Check this callback's exact codec/generation before it fails.
-        assertTrue(encoder.ownership().owns(encoder.initial, oldGen))
+        // Retirement invalidated admission for this exact codec/generation,
+        // while the already-admitted lease remains active and protected.
+        assertTrue("original generation must be positive", oldGen > 0L)
+        assertFalse("retirement must invalidate admission", encoder.ownership().owns(encoder.initial, oldGen))
+        assertEquals("retired generation must reject new leases", 0L,
+            encoder.ownership().beginExecution(encoder.initial, oldGen))
+        assertEquals("admitted lease must remain active until the callback exits", 1,
+            encoder.ownership().activeExecutionCount())
         releaseCheck.countDown()
         joinThread(inFlight, "failing admitted callback")
         joinThread(stopper, "stop")
@@ -329,6 +353,7 @@ class BaseEncoderRecoveryLifecycleTest {
         assertEquals(1, encoder.initial.releaseCount.get())
         assertEquals(0, encoder.ownership().activeExecutionCount())
         assertNull(encoder.ownership().currentInstance())
+        } finally { releaseCheck.countDown() }
     }
 
     // 5. Stale recovery request cannot reset a replacement codec
@@ -412,6 +437,7 @@ class BaseEncoderRecoveryLifecycleTest {
         await(stage2, "recovery Stage 2 entry")
         val stopper = Thread { encoder.stopNow() }
         stopper.start()
+        try {
         go.countDown()
         joinThread(stopper, "application stop")
         waitUntil("recovery settles") {
@@ -434,6 +460,7 @@ class BaseEncoderRecoveryLifecycleTest {
                 encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED" ||
                 encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE")
         assertTrue(oldGen > 0L)
+        } finally { go.countDown() }
     }
 
     // 8. Release racing recovery cannot leak or double-release a codec
@@ -455,6 +482,7 @@ class BaseEncoderRecoveryLifecycleTest {
         await(stage2, "recovery Stage 2 entry")
         val releaser = Thread { encoder.releaseNow() }
         releaser.start()
+        try {
         go.countDown()
         joinThread(releaser, "release")
         waitUntil("recovery settles after release") {
@@ -469,6 +497,7 @@ class BaseEncoderRecoveryLifecycleTest {
         }
         assertNull(encoder.ownership().currentInstance())
         assertFalse(encoder.isRunning)
+        } finally { go.countDown() }
     }
 
     // 9. Replacement preparation failure leaves no falsely active codec generation
@@ -563,6 +592,265 @@ class BaseEncoderRecoveryLifecycleTest {
         waitUntil("recovery settles") {
             encoder.lastRecoveryResult != "NOT_STARTED"
         }
+        assertTrue(encoder.initial.released.get())
+        assertEquals(1, encoder.initial.releaseCount.get())
+        for (replacement in encoder.replacements) {
+            assertTrue(replacement.released.get())
+            assertEquals(1, replacement.releaseCount.get())
+        }
+        assertNull(encoder.ownership().currentInstance())
+        assertFalse(encoder.isRunning)
+    }
+
+    // 13. stopForReset must not hold teardownLock across quiescence waits
+    @Test fun stopForResetDoesNotHoldTeardownLockAcrossQuiescence() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val entered = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val stopReturned = CountDownLatch(1)
+        val encoder = object : RecoveryEncoder(tl, quiescenceMs = 100L, onCheckBuffer = {
+            entered.countDown()
+            await(releaseCheck, "checkBuffer release")
+            throw IllegalStateException("failure from admitted callback")
+        }) {}
+        val cb = encoder.prepareAsync()
+        val inFlight = Thread { cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo()) }
+        inFlight.start()
+        try {
+            await(entered, "admitted callback entry")
+            encoder.initial.outputFailure = RecoverableCodecException()
+            cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
+            waitUntil("recovery quiescence timed out") { encoder.lastTeardownResult == "TIMED_OUT" }
+            val stopper = Thread { encoder.stopNow(); stopReturned.countDown() }
+            stopper.start()
+            assertTrue("application stop must advance while recovery waits for a callback lease",
+                stopReturned.await(3, TimeUnit.SECONDS))
+            joinThread(stopper, "application stop")
+            releaseCheck.countDown()
+            joinThread(inFlight, "admitted callback")
+            waitUntil("recovery settles") {
+                encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE" ||
+                    encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED"
+            }
+            assertTrue(encoder.initial.released.get())
+            assertEquals(1, encoder.initial.releaseCount.get())
+            for (replacement in encoder.replacements) {
+                assertTrue(replacement.released.get())
+                assertEquals(1, replacement.releaseCount.get())
+            }
+            assertNull(encoder.ownership().currentInstance())
+        } finally { releaseCheck.countDown() }
+    }
+
+    // 14. Idle recovery executor is shut down after success and recreated on a later failure
+    @Test fun successfulRecoveryShutsDownIdleExecutorAndLaterFailureRecreatesIt() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val encoder = RecoveryEncoder(tl)
+        val cb = encoder.prepareAsync()
+        triggerFailure(encoder, cb, encoder.initial, RecoverableCodecException(), encoder.generationOfInitial())
+        waitUntil("first recovery") { encoder.lastRecoveryResult == "RECOVERED" }
+        assertTrue("idle recovery executor must be shut down", encoder.isRecoveryExecutorShutdown)
+        assertEquals(0, encoder.activeRecoveryTaskCount)
+        val firstReplacement = encoder.replacements[0]
+        val secondGen = encoder.ownership().currentGeneration()
+        val replacementCb = firstReplacement.callback.get()!!
+        triggerFailure(encoder, replacementCb, firstReplacement, RecoverableCodecException(), secondGen)
+        waitUntil("second recovery") {
+            encoder.resetCalls.get() == 2 && encoder.lastRecoveryResult == "RECOVERED"
+        }
+        assertTrue("recreated executor must be shut down after success", encoder.isRecoveryExecutorShutdown)
+        assertEquals(0, encoder.activeRecoveryTaskCount)
+        assertEquals(2, encoder.replacements.size)
+        assertSame(encoder.replacements[1], encoder.ownership().currentInstance())
+        assertTrue(encoder.initial.released.get())
+        assertTrue(firstReplacement.released.get())
+        encoder.releaseNow()
+    }
+
+    // 15. Executor rejection is deterministic, safe, and recoverable via recreation
+    @Test fun executorRejectionLeavesDeterministicSafeStateAndCanRecreate() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val rejectFirst = AtomicBoolean(true)
+        val encoder = object : RecoveryEncoder(tl) {
+            override fun createRecoveryExecutor(): ExecutorService {
+                if (rejectFirst.compareAndSet(true, false)) {
+                    return Executors.newSingleThreadExecutor().also { it.shutdownNow() }
+                }
+                return super.createRecoveryExecutor()
+            }
+        }
+        val cb = encoder.prepareAsync()
+        val firstGen = encoder.generationOfInitial()
+        triggerFailure(encoder, cb, encoder.initial, RecoverableCodecException(), firstGen)
+        waitUntil("rejection recorded") { encoder.lastRecoveryResult == "RECOVERY_EXECUTOR_REJECTED" }
+        assertEquals(0, encoder.resetCalls.get())
+        assertEquals(0, encoder.activeRecoveryTaskCount)
+        assertTrue(encoder.isRecoveryExecutorShutdown)
+        assertSame(encoder.initial, encoder.ownership().currentInstance())
+        assertEquals(firstGen, encoder.ownership().currentGeneration())
+        assertFalse(encoder.initial.released.get())
+        // Explicit fresh preparation advances generation; a subsequent failure
+        // safely recreates the single recovery executor.
+        assertTrue(encoder.reset())
+        val replacement = encoder.replacements[0]
+        val secondGen = encoder.ownership().currentGeneration()
+        triggerFailure(encoder, replacement.callback.get()!!, replacement,
+            RecoverableCodecException(), secondGen)
+        waitUntil("recovery recreated executor") { encoder.lastRecoveryResult == "RECOVERED" }
+        assertEquals(2, encoder.replacements.size)
+        assertTrue(encoder.isRecoveryExecutorShutdown)
+        encoder.releaseNow()
+    }
+
+    // 16. Audio encoder shares the same recovery ownership and generation fence
+    @Test fun audioEncoderRecoveryUsesSameLifecycleAndGenerationFence() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val encoder = RecoveryEncoder(tl, audioMode = true)
+        val cb = encoder.prepareAsync()
+        val oldGen = encoder.generationOfInitial()
+        triggerFailure(encoder, cb, encoder.initial, RecoverableCodecException(), oldGen)
+        waitUntil("audio recovery") { encoder.lastRecoveryResult == "RECOVERED" }
+        assertEquals(1, encoder.resetCalls.get())
+        assertTrue(encoder.initial.released.get())
+        assertSame(encoder.replacements[0], encoder.ownership().currentInstance())
+        assertTrue(encoder.ownership().currentGeneration() > oldGen)
+        assertTrue(encoder.isRecoveryExecutorShutdown)
+        encoder.releaseNow()
+    }
+
+    // 17. Callback-thread stop/reset cannot deadlock on its own lease
+    @Test fun callbackThreadStopAndResetDoNotDeadlockOnOwnLease() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val entered = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val callbackDone = CountDownLatch(1)
+        val failClosedOnReset = AtomicBoolean(false)
+        lateinit var encoder: RecoveryEncoder
+        encoder = object : RecoveryEncoder(tl, onCheckBuffer = {
+            entered.countDown()
+            await(releaseCheck, "checkBuffer release")
+            encoder.stopNow()
+            assertFalse("codec must not be released under callback's own lease", encoder.initial.released.get())
+            try {
+                encoder.reset()
+            } catch (expected: IllegalStateException) {
+                // ensureRetirementSettled fails closed instead of waiting on own lease.
+                failClosedOnReset.set(true)
+            }
+        }) {}
+        val cb = encoder.prepareAsync()
+        val failing = Thread {
+            try {
+                cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
+            } finally { callbackDone.countDown() }
+        }
+        failing.start()
+        try {
+            await(entered, "callback entry")
+            releaseCheck.countDown()
+            assertTrue("callback must finish without deadlock", callbackDone.await(5, TimeUnit.SECONDS))
+            assertTrue("re-entrant prepare must fail closed", failClosedOnReset.get())
+            waitUntil("deferred cleanup completion") {
+                encoder.lastTeardownResult == "DEFERRED_QUIESCENT"
+            }
+            assertTrue(encoder.initial.released.get())
+            assertEquals(1, encoder.initial.releaseCount.get())
+            assertEquals(0, encoder.ownership().activeExecutionCount())
+        } finally { releaseCheck.countDown() }
+    }
+
+    // 18. Quiescence interruption fails closed and preserves interrupt status
+    @Test fun quiescenceInterruptionDoesNotReleaseWhileCallbackOwnsLease() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val entered = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val interruptedFlag = AtomicBoolean(false)
+        val encoder = object : RecoveryEncoder(tl, quiescenceMs = 5_000L, onCheckBuffer = {
+            entered.countDown()
+            await(releaseCheck, "checkBuffer release")
+        }) {}
+        val cb = encoder.prepareAsync()
+        val inFlight = Thread { cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo()) }
+        inFlight.start()
+        try {
+            await(entered, "callback entry")
+            val stopper = Thread {
+                encoder.stopNow()
+                interruptedFlag.set(Thread.currentThread().isInterrupted)
+            }
+            stopper.start()
+            waitUntil("quiescence started") { encoder.ownership().activeExecutionCount() == 1 }
+            stopper.interrupt()
+            joinThread(stopper, "interrupted stop")
+            assertEquals("INTERRUPTED", encoder.lastTeardownResult)
+            assertTrue("interrupt status must be preserved", interruptedFlag.get())
+            assertFalse("codec must not be released under active lease", encoder.initial.released.get())
+            releaseCheck.countDown()
+            joinThread(inFlight, "callback")
+            waitUntil("deferred cleanup completion") {
+                encoder.lastTeardownResult == "DEFERRED_QUIESCENT"
+            }
+            assertTrue(encoder.initial.released.get())
+            assertEquals(1, encoder.initial.releaseCount.get())
+        } finally { releaseCheck.countDown() }
+    }
+
+    // 19. Concurrent failures from different generations are fenced
+    @Test fun concurrentFailuresFromDifferentGenerationsAreFenced() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val encoder = RecoveryEncoder(tl)
+        val oldCb = encoder.prepareAsync()
+        val gen1 = encoder.generationOfInitial()
+        triggerFailure(encoder, oldCb, encoder.initial, RecoverableCodecException(), gen1)
+        waitUntil("first generation recovered") {
+            encoder.lastRecoveryResult == "RECOVERED" && encoder.replacements.size == 1
+        }
+        val firstReplacement = encoder.replacements[0]
+        val gen2 = encoder.ownership().currentGeneration()
+        // Stale old-generation callbacks plus a genuine failure of gen2.
+        oldCb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
+        oldCb.onOutputFormatChanged(encoder.initial, encoder.initial.format)
+        triggerFailure(encoder, firstReplacement.callback.get()!!, firstReplacement,
+            RecoverableCodecException(), gen2)
+        waitUntil("second generation recovered") {
+            encoder.resetCalls.get() == 2 && encoder.lastRecoveryResult == "RECOVERED"
+        }
+        assertEquals(2, encoder.replacements.size)
+        assertSame(encoder.replacements[1], encoder.ownership().currentInstance())
+        assertTrue(encoder.ownership().currentGeneration() > gen2)
+        assertEquals(0, encoder.sentFrames.get())
+        assertEquals(0, encoder.forwardedFormats.get())
+        encoder.releaseNow()
+    }
+
+    // 20. Release before recovery submission invalidates recovery and shuts down executor
+    @Test fun releaseBeforeRecoverySubmissionInvalidatesRecovery() {
+        assumeTrue(asyncAvailable())
+        val tl = timeline()
+        val stage2 = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val encoder = object : RecoveryEncoder(tl,
+            onRecoveryStage2 = { stage2.countDown(); await(go, "release gate") }) {}
+        val cb = encoder.prepareAsync()
+        encoder.initial.outputFailure = RecoverableCodecException()
+        cb.onOutputBufferAvailable(encoder.initial, 0, bufferInfo())
+        try {
+            await(stage2, "recovery Stage 2 entry")
+            encoder.releaseNow()
+        } finally { go.countDown() }
+        waitUntil("recovery aborted") {
+            encoder.lastRecoveryResult == "ABORTED_LIFECYCLE_CHANGED" ||
+                encoder.lastRecoveryResult == "ABORTED_STOP_AFTER_PREPARE"
+        }
+        assertTrue(encoder.isRecoveryExecutorShutdown)
+        assertEquals(0, encoder.activeRecoveryTaskCount)
         assertTrue(encoder.initial.released.get())
         assertEquals(1, encoder.initial.releaseCount.get())
         for (replacement in encoder.replacements) {

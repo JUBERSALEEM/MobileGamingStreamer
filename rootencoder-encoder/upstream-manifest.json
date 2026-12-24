@@ -7,7 +7,7 @@
     {
       "path": "com/pedro/encoder/BaseEncoder.java",
       "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
-      "localSha256": "ab811e3e8866efa8a597f4e6002a7d5a9486f8a753d7c9e9df1f69a87cd9bb17"
+      "localSha256": "be9e52622a20773b0ce6260ba75e97917fbb9d54109fddc2c6e812c0afde18e8"
     },
     {
       "path": "com/pedro/encoder/CodecErrorCallback.kt",
@@ -37,7 +37,7 @@
     {
       "path": "com/pedro/encoder/audio/AudioEncoder.java",
       "upstreamSha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab",
-      "localSha256": "3bf108e0668883a36bc55c0e5153e04c1e0fd70a3529b365f13617a9e4df4606"
+      "localSha256": "2a15f82354fd15585f4b118da0d422c4a0f8a057ea66cb811d38e31bd7ac785b"
     },
     {
       "path": "com/pedro/encoder/audio/G711Codec.kt",
@@ -742,7 +742,7 @@
     {
       "path": "com/pedro/encoder/video/VideoEncoder.java",
       "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
-      "localSha256": "58dd9c6a0c23fdf4538aaa2a476c86718f02424925576dfbd1d25da3d396a39c"
+      "localSha256": "cdc736726bdbfa299fc05d4f5ff88edc72d894a79a7d8abbe4134db26f55618c"
     },
     {
       "path": "com/pedro/encoder/video/VideoEncoderHelper.java",
