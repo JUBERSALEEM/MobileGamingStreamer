@@ -206,6 +206,12 @@ jobs:
             echo "emulator_abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
             echo "adb_devices=$(adb devices | tail -n +2 | tr '\n' ';')"
           } | tee qualification-emulator.txt
+          timeout 300 gradle :app:connectedDebugAndroidTest \
+            --tests '*BaseEncoderCallbackRetirementTest' \
+            --tests '*BaseEncoderRecoveryLifecycleTest' \
+            --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation-targeted.log || true
+          mkdir -p targeted-xml
+          find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cp {} targeted-xml/ \; 2>/dev/null || true
           RC=0
           timeout 600 gradle :app:connectedDebugAndroidTest --info --no-daemon --console=plain 2>&1 | tee qualification-instrumentation.log || RC=${PIPESTATUS[0]}
           timeout 30 adb logcat -d -t 400 > qualification-logcat.txt 2>&1 || true
@@ -286,7 +292,7 @@ jobs:
           print("::notice title=Phase03B instrumentation XMLs::" + _esc(" ; ".join(_xmls[:20])))
           import xml.etree.ElementTree as _ET
           _fails = []
-          for _xml in _xmls[:3]:
+          for _xml in (_xmls[:2] + [str(x) for x in _P("targeted-xml").glob("TEST-*.xml")][:2]):
               _fails.append(_P(_xml).read_text(errors="replace")[:2000])
           for _xml in _xmls:
               try:
@@ -329,6 +335,8 @@ jobs:
             qualification-jvm-summary.txt
             qualification-jvm-classes.txt
             qualification-emulator.txt
+            qualification-instrumentation-targeted.log
+            targeted-xml/
             qualification-instrumentation.log
             qualification-logcat.txt
             qualification-logcat-live.txt
