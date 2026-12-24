@@ -53,14 +53,16 @@ class VideoStallDetector(
             verdict = Verdict(false, false, Kind.UNKNOWN)
             return verdict
         }
+        val previousVideoStamp = lastVideoStamp
         val freshVideo = videoStampMs != null && videoStampMs >= 0L &&
-            (lastVideoStamp == null || videoStampMs > lastVideoStamp)
+            (previousVideoStamp == null || videoStampMs > previousVideoStamp)
         if (freshVideo) {
             lastVideoStamp = videoStampMs
             lastVideoProgressMs = nowMs
         }
+        val previousAudioStamp = lastAudioStamp
         val freshAudio = audioStampMs != null && audioStampMs >= 0L &&
-            (lastAudioStamp == null || audioStampMs > lastAudioStamp)
+            (previousAudioStamp == null || audioStampMs > previousAudioStamp)
         if (freshAudio) {
             lastAudioStamp = audioStampMs
             lastAudioProgressMs = nowMs

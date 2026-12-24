@@ -5376,7 +5376,8 @@ class RtmpBroadcastService : Service() {
                 DiagnosticDestination(status, transportSlot + 1, transportSlot)
             }
         } else {
-            listOf(DiagnosticDestination(primary, 1, 0), DiagnosticDestination(secondary, 2, 1)) +
+            listOf(DiagnosticDestination(primaryOutputStatus(), 1, 0),
+                DiagnosticDestination(secondaryOutputStatus(), 2, 1)) +
                 extraOutputStatuses().zip(extraSlots).map { (status, slot) ->
                     DiagnosticDestination(status, slot.index + 3, slot.index + 2)
                 }
@@ -5480,7 +5481,7 @@ class RtmpBroadcastService : Service() {
         val classicMime = classicFormat?.let { format ->
             try { format.getString(android.media.MediaFormat.KEY_MIME) } catch (_: Exception) { null }
         }
-        val sharedAudioActive = display?.isAudioEncoderActive()?.takeIf { activeDualEngine == null }
+        val sharedAudioActive = display?.audioEncoderActive()?.takeIf { activeDualEngine == null }
         val sharedAudioState = display?.sampleAudioProgress(publishNowMs)?.state?.takeIf { activeDualEngine == null }
         val dualAudio = activeDualEngine?.diagnosticAudioLifecycle()
         if (!sessionMatches) diagnosticFailureLedger.reset()

@@ -199,7 +199,7 @@ internal class DirectSceneGlRenderer {
         val cached = plan(id, scene, width, height, aspect)
         val plan = cached.plan
         // Record the screen layer's ACTUAL drawn pixels; not a hypothetical transform.
-        val screenLayer = cached.layers.firstOrNull { it.layer.kind == SceneSourceKind.SCREEN }
+        val screenLayer = cached.layers.firstOrNull { it.layer.layer.kind == SceneSourceKind.SCREEN }
         if (screenLayer != null) {
             synchronized(lastActualGeometry) {
                 lastActualGeometry[id] = ActualOutputGeometry(

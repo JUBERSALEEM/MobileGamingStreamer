@@ -485,9 +485,10 @@ internal object PipelineRecording {
         // an earlier coordinator/session cannot qualify as current evidence.
         val currentAsiSession = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.sessionId
         val sampleSession = last?.optJSONObject("asi")?.optLong("sessionId", -1L)
-        val sessionMatches = status.sessionEpochMs != null && status.sessionEpochMs > 0L &&
+        val sessionEpoch = status.sessionEpochMs
+        val sessionMatches = sessionEpoch != null && sessionEpoch > 0L &&
             last != null && !last.isNull("sessionEpochElapsedMs") &&
-            last.optLong("sessionEpochElapsedMs", -1L) == status.sessionEpochMs &&
+            last.optLong("sessionEpochElapsedMs", -1L) == sessionEpoch &&
             sampleSession == currentAsiSession
         val encodedSamples = last?.optJSONArray("asi")?.let { asi ->
             ((0 until asi.length()).mapNotNull { i -> asi.optJSONObject(i) }
