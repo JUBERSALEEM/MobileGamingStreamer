@@ -71,7 +71,9 @@ class UploadCapacityPreflightWiring(unittest.TestCase):
         self.assertIn("onCapabilitiesChanged", MAIN)
         self.assertIn("uploadEvidenceNetworkGeneration = uploadEvidence?.networkGeneration", MAIN)
         self.assertIn("currentNetworkGeneration = network.generation", MAIN)
-        self.assertIn("field(inputs.currentNetworkGeneration.toString())", (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StartupReviewTransaction.kt").read_text())
+        review = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StartupReviewTransaction.kt").read_text()
+        self.assertIn("Volatile device/network/evidence readings", review)
+        self.assertNotIn("field(inputs.currentNetworkGeneration.toString())", review)
 
     def test_automatic_review_waits_for_preflight_and_unknown_stays_explicit(self):
         self.assertIn('startupUploadProbeState = "CHECKING"', MAIN)

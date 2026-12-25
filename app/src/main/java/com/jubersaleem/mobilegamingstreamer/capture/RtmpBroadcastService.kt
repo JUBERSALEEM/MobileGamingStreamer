@@ -3238,7 +3238,7 @@ class RtmpBroadcastService : Service() {
             }
             val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
                 plannedDestinations,
-                thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
+                thermalEvidence = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermalConstraints(this),
                 capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
                     maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
                 iframeSeconds = startupConfig.iframeSeconds
@@ -3466,7 +3466,7 @@ class RtmpBroadcastService : Service() {
         // user-facing gate that runs before any allocation.
         val preAdmission = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.evaluate(
             independent.map { entry -> entry.destinationId to entry.toProfile() },
-            thermalStatus = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermal(this),
+            thermalEvidence = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readThermalConstraints(this),
             capacity = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.CapacityContext(
                 maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
             iframeSeconds = iframeSeconds
@@ -3999,7 +3999,7 @@ class RtmpBroadcastService : Service() {
             maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS,
             measuredUplinkKbps = measuredSocketThroughputKbps(stream, nowMs),
             safety = com.jubersaleem.mobilegamingstreamer.capture.SessionAdmission.safetyFrom(
-                DeviceVitals.readThermal(this)))
+                DeviceVitals.readThermalConstraints(this)))
         return com.jubersaleem.mobilegamingstreamer.capture.AdmissionDecision.evaluate(
             existing, planned, capacity, nowMs)
     }

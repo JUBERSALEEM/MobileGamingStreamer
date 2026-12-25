@@ -1513,9 +1513,11 @@ internal class DualOutputEngine(
             // projected exactly as the live admission would project it, and never
             // described as verified before any runtime evidence exists.
             val thermal = referenceContext?.let { DeviceVitals.readThermal(it) }
+            val thermalEvidence = referenceContext?.let { DeviceVitals.readThermalConstraints(it) }
             val sessionAdmission = SessionAdmission.evaluate(
                 inputs.map { it.id to it.profile },
                 thermalStatus = thermal,
+                thermalEvidence = thermalEvidence,
                 capacity = SessionAdmission.CapacityContext(
                     maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
                 iframeSecondsByDestination = inputs.associate { it.id to it.iframeSeconds })

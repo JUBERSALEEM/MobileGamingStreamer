@@ -79,7 +79,7 @@ class StartupReviewTransactionTest {
         assertFalse(StartupReviewTransactionPolicy.isCurrent(transaction, current, now - 1L))
     }
 
-    @Test fun selectionInputsMetadataNetworkAndEvidenceChangesInvalidateConsent() {
+    @Test fun selectionInputsAndPublicationMetadataChangesInvalidateConsent() {
         val current = inputs()
         val transaction = StartupReviewTransactionPolicy.create(current, report(), routed(), 10_000L)
         val output = current.outputs.single()
@@ -87,23 +87,62 @@ class StartupReviewTransactionTest {
             current.copy(streamingMode = StreamingMode.CUSTOM.name),
             current.copy(sessionSettings = current.sessionSettings.copy(audioMode = "MIC")),
             current.copy(broadcastMetadata = current.broadcastMetadata.copy(title = "Changed title")),
+            current.copy(directTitle = "Different title"),
             current.copy(directPrivacy = "private"),
             current.copy(outputs = listOf(output.copy(saved = profile.copy(fps = 60)))),
+            current.copy(outputs = listOf(output.copy(requested = profile.copy(quality = "1440p")))),
             current.copy(outputs = listOf(output.copy(sceneFingerprint = "different-scene"))),
-            current.copy(endpointFingerprints = mapOf("output-a" to "different-endpoint-fingerprint")),
-            current.copy(preflightConditions = current.preflightConditions.copy(estimatedUploadBps = null)),
-            current.copy(encoderEvidenceGeneration = current.encoderEvidenceGeneration + 1L),
-            current.copy(uploadEvidenceRateBps = 4_000_000),
-            current.copy(uploadEvidenceNetworkIdentity = 72L),
-            current.copy(uploadEvidenceNetworkGeneration = 10L),
-            current.copy(currentNetworkIdentity = 72L),
-            current.copy(currentNetworkGeneration = 10L),
-            current.copy(currentNetworkState = "INTERNET_UNVALIDATED")
+            current.copy(endpointFingerprints = mapOf("output-a" to "different-endpoint-fingerprint"))
         )
 
         changes.forEach { changed ->
             assertFalse(StartupReviewTransactionPolicy.isCurrent(transaction, changed, 10_001L))
         }
+    }
+
+    @Test fun volatileDeviceNetworkAndEvidenceDriftDoesNotInvalidateConsent() {
+        val current = inputs()
+        val transaction = StartupReviewTransactionPolicy.create(current, report(), routed(), 10_000L)
+        val drift = current.copy(
+            preflightConditions = current.preflightConditions.copy(
+                thermalStatus = 3, batteryTempDeciC = 465, availMemoryBytes = 900_000_000L),
+            encoderEvidenceGeneration = current.encoderEvidenceGeneration + 1L,
+            uploadEvidenceState = "CHECKING:NONE",
+            uploadEvidenceRateBps = 4_000_000,
+            uploadEvidenceNetworkIdentity = 72L,
+            uploadEvidenceNetworkGeneration = 10L,
+            uploadEvidenceMeasuredAtElapsedMs = 19_000L,
+            uploadEvidenceBytesSent = 12,
+            uploadEvidenceSampleCount = 1,
+            currentNetworkIdentity = 72L,
+            currentNetworkGeneration = 10L,
+            currentNetworkState = "INTERNET_UNVALIDATED"
+        )
+        assertTrue(StartupReviewTransactionPolicy.isCurrent(transaction, drift, 20_000L))
+    }
+
+    @Test fun authWaitExtendsReviewAndRebaseRequiresIdenticalConsent() {
+        val createdAt = 10_000L
+        val current = inputs()
+        val transaction = StartupReviewTransactionPolicy.create(current, report(), routed(), createdAt)
+        val afterSignIn = createdAt + StartupReviewTransactionPolicy.MAX_AUTH_WAIT_REVIEW_AGE_MS
+        assertFalse(StartupReviewTransactionPolicy.isCurrent(transaction, current, afterSignIn))
+        assertTrue(StartupReviewTransactionPolicy.isCurrent(
+            transaction, current, afterSignIn,
+            StartupReviewTransactionPolicy.MAX_AUTH_WAIT_REVIEW_AGE_MS))
+        assertFalse(StartupReviewTransactionPolicy.isCurrent(
+            transaction, current, afterSignIn + 1L,
+            StartupReviewTransactionPolicy.MAX_AUTH_WAIT_REVIEW_AGE_MS))
+
+        val evidenceDrift = current.copy(preflightConditions = current.preflightConditions.copy(batteryTempDeciC = 470))
+        val rebased = StartupReviewTransactionPolicy.rebaseAfterAuth(transaction, evidenceDrift, afterSignIn)
+        assertNotNull(rebased)
+        assertEquals(afterSignIn, rebased!!.createdAtElapsedMs)
+        assertTrue(StartupReviewTransactionPolicy.isCurrent(rebased, current, afterSignIn + 25_000L))
+        assertFalse(StartupReviewTransactionPolicy.isCurrent(rebased, current, afterSignIn + 30_001L))
+
+        val changedPlan = current.copy(endpointFingerprints = mapOf("output-a" to "different-endpoint-fingerprint"))
+        assertNull(StartupReviewTransactionPolicy.rebaseAfterAuth(transaction, changedPlan, afterSignIn))
     }
 
     @Test fun endpointAndSceneFingerprintsAreOpaqueAndChangeWhenTheirInputsChange() {

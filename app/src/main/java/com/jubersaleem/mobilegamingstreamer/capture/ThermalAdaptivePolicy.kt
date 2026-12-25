@@ -122,8 +122,8 @@ internal class ThermalAdaptivePolicy(
             Level.CONSTRAINED -> decision(Level.CONSTRAINED, true, true, constrainedPreviewCap, constrainedEncodedCap,
                 if (headroom != null) "constrained thermal pressure (${(headroom * 100).toInt()}% headroom): preview ${constrainedPreviewCap} FPS cap; background/effects stopped"
                 else "constrained thermal pressure: preview ${constrainedPreviewCap} FPS cap; background/effects stopped")
-            Level.WARNING -> decision(Level.WARNING, false, true, constrainedPreviewCap, null,
-                "thermal warning: preview limited; encoded profile unchanged")
+            Level.WARNING -> decision(Level.WARNING, false, true, constrainedPreviewCap, constrainedEncodedCap,
+                "thermal warning: preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $constrainedEncodedCap FPS; optional effects stopped")
             Level.NORMAL -> decision(Level.NORMAL, false, false, defaultPreviewCap, null,
                 "thermal evidence healthy; no adaptation required")
         }

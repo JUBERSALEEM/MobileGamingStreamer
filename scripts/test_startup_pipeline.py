@@ -75,7 +75,8 @@ class StartupPipelineWiring(unittest.TestCase):
         inputs = (P / 'capture/StartupReviewTransaction.kt').read_text()
         self.assertIn('uploadEvidenceNetworkGeneration: Long?', inputs)
         self.assertIn('currentNetworkGeneration: Long', inputs)
-        self.assertIn('field(inputs.currentNetworkGeneration.toString())', inputs)
+        self.assertIn('Volatile device/network/evidence readings', inputs)
+        self.assertNotIn('field(inputs.currentNetworkGeneration.toString())', inputs)
         self.assertIn('currentNetworkGeneration = network.generation', A)
 
     def test_no_overlay_failure_misreported_as_service_dispatch_failure(self):

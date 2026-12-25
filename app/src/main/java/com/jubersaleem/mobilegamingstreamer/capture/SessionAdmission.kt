@@ -74,18 +74,57 @@ internal object SessionAdmission {
         val safetyBlockingIds: List<String> = emptyList()
     )
 
-    /** Map an OS thermal status to an honest safety state. 4..6 is critical. */
-    fun safetyFrom(thermalStatus: Int?): AdmissionDecision.SafetyState = when (thermalStatus) {
-        null -> AdmissionDecision.SafetyState.UNKNOWN
-        in 4..6 -> AdmissionDecision.SafetyState.UNSAFE
-        in 2..3 -> AdmissionDecision.SafetyState.CONSTRAINED
-        else -> AdmissionDecision.SafetyState.SAFE
+    /** Bounded pre-start thermal evidence; null fields stay UNKNOWN, never safe. */
+    data class ThermalEvidence(
+        val thermalStatus: Int? = null,
+        /** PowerManager.getThermalHeadroom(10) forecast; null = unreadable. */
+        val thermalHeadroom: Float? = null,
+        /** Battery temperature in deci-C (proxy, NOT SoC temperature). */
+        val batteryTempDeciC: Int? = null,
+        val powerSaveMode: Boolean? = null,
+        val lowMemory: Boolean? = null
+    ) {
+        val hasReading: Boolean get() = thermalStatus != null || thermalHeadroom != null ||
+            batteryTempDeciC != null || powerSaveMode != null || lowMemory != null
+    }
+
+    /**
+     * Conservative aggregate ceilings applied ONLY when fresh evidence already
+     * reports CONSTRAINED thermal/memory pressure. They are NOT device capability
+     * claims and never auto-lower the user's saved profiles: they refuse an
+     * oversized batch before any EGL or codec allocation happens.
+     * 62,208,000 px/s = one 1920x1080@30 group; 12,000 kbps ≈ one conservative
+     * full-demand upload (video + AAC + overhead + margin).
+     */
+    const val CONSTRAINED_THERMAL_PIXELS_PER_SECOND = 62_208_000L
+    const val CONSTRAINED_THERMAL_UPLOAD_KBPS = 12_000L
+
+    /** Map OS thermal status to an honest safety state. 4..6 is critical. */
+    fun safetyFrom(thermalStatus: Int?): AdmissionDecision.SafetyState = safetyFrom(ThermalEvidence(thermalStatus))
+
+    /** Map all available pre-start device evidence to one safety state. */
+    fun safetyFrom(evidence: ThermalEvidence): AdmissionDecision.SafetyState {
+        val status = evidence.thermalStatus
+        val hotBattery = evidence.batteryTempDeciC
+        val forecast = evidence.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
+        return when {
+            status in 4..6 || hotBattery != null && hotBattery >= 480 ||
+                forecast != null && forecast >= 0.95f -> AdmissionDecision.SafetyState.UNSAFE
+            status in 2..3 || hotBattery != null && hotBattery >= 430 ||
+                forecast != null && forecast >= 0.9f ||
+                evidence.powerSaveMode == true || evidence.lowMemory == true ->
+                AdmissionDecision.SafetyState.CONSTRAINED
+            status in 0..1 -> AdmissionDecision.SafetyState.SAFE
+            else -> AdmissionDecision.SafetyState.UNKNOWN
+        }
     }
 
     /**
      * Pre-start admission of [destinations].
      *
      * [thermalStatus] — OS thermal status (null = unreadable → UNKNOWN).
+     * [thermalEvidence] — fuller device evidence (forecast, battery proxy, low memory);
+     *   when supplied it takes precedence over [thermalStatus].
      * [capacity] — honest capacity evidence; null = nothing known.
      */
     fun evaluate(
@@ -93,7 +132,8 @@ internal object SessionAdmission {
         thermalStatus: Int? = null,
         capacity: CapacityContext? = null,
         iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
-        iframeSecondsByDestination: Map<String, Int> = emptyMap()
+        iframeSecondsByDestination: Map<String, Int> = emptyMap(),
+        thermalEvidence: ThermalEvidence? = null
     ): Outcome {
         val capacity = capacity ?: CapacityContext()
         val invalid = destinations.filter { (_, profile) ->
@@ -102,7 +142,7 @@ internal object SessionAdmission {
         val duplicatedIds = destinations.groupBy({ it.first }, { it })
             .filter { (_, ids) -> ids.size > 1 }.keys.toList()
 
-        val safety = capacity.safety ?: safetyFrom(thermalStatus)
+        val safety = capacity.safety ?: safetyFrom(thermalEvidence ?: ThermalEvidence(thermalStatus))
         if (duplicatedIds.isNotEmpty()) {
             return Outcome(AdmissionDecision.Verdict.UNSUPPORTED,
                 "Destination id(s) ${duplicatedIds.joinToString(",")} are duplicated — a destination must start with a unique id; nothing was started.",
@@ -127,6 +167,17 @@ internal object SessionAdmission {
         val groupCount = groupCountOf(destinations, iframeSeconds, iframeSecondsByDestination)
         val pixels = pixelsOf(destinations, iframeSeconds, iframeSecondsByDestination)
         val upload = uploadOf(destinations)
+        if (safety == AdmissionDecision.SafetyState.CONSTRAINED &&
+            (pixels > CONSTRAINED_THERMAL_PIXELS_PER_SECOND || upload > CONSTRAINED_THERMAL_UPLOAD_KBPS)
+        ) {
+            return Outcome(AdmissionDecision.Verdict.TEMPORARILY_REFUSED,
+                "Device thermal/memory pressure is CONSTRAINED; this batch needs $pixels px/s and " +
+                    "$upload kbps, above the pre-start conservative ceiling of " +
+                    "$CONSTRAINED_THERMAL_PIXELS_PER_SECOND px/s and $CONSTRAINED_THERMAL_UPLOAD_KBPS kbps. " +
+                    "Let the device cool or choose matching lower-resolution 30 FPS profiles; saved profiles are unchanged.",
+                AdmissionDecision.LimitingResource.THERMAL_MEMORY, safety, groupCount, pixels, upload,
+                safetyBlockingIds = destinations.map { it.first })
+        }
         val qualified = capacity.qualifiedConfigKeys
         val unqualified = qualified?.let { keys ->
             destinations.filter { (_, profile) ->

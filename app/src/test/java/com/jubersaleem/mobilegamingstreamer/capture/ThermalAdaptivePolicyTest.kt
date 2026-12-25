@@ -52,6 +52,8 @@ class ThermalAdaptivePolicyTest {
         val d1 = p.update(100_000L, snapshot(100_000L, RuntimePerformanceEvidence.Severity.WARNING))
         assertEquals(ThermalAdaptivePolicy.Level.WARNING, d1.level)
         assertFalse(d1.backgroundOff) // warning never stops background work
+        assertEquals(30, d1.previewCapFps)
+        assertEquals(30, d1.encodedCapFps) // early warning already reduces encoder cadence
         val d2 = p.update(100_001L, snapshot(100_001L, RuntimePerformanceEvidence.Severity.WARNING))
         assertFalse(d2.backgroundOff)
     }

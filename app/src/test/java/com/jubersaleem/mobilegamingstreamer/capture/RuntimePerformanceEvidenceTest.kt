@@ -152,6 +152,27 @@ class RuntimePerformanceEvidenceTest {
         assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, snap.device.thermalSeverity)
     }
 
+    @Test fun hotBatteryEscalatesThermalSeverityEvenWhenOsStatusIsCool() {
+        val base = input(status = 0)
+        val warn = evidence().snapshot(100_000L, base.copy(device = base.device.copy(
+            batteryTempDeciC = 435, batteryAtMs = 100_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.WARNING, warn.device.thermalSeverity)
+        val constrained = evidence().snapshot(100_000L, base.copy(device = base.device.copy(
+            batteryTempDeciC = 460, batteryAtMs = 100_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.CONSTRAINED, constrained.device.thermalSeverity)
+        val critical = evidence().snapshot(100_000L, base.copy(device = base.device.copy(
+            batteryTempDeciC = 490, batteryAtMs = 100_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.CRITICAL, critical.device.thermalSeverity)
+        assertTrue(critical.reasons.any { it.contains("battery temperature") })
+    }
+
+    @Test fun staleBatteryTemperatureIsNeverHotEvidence() {
+        val base = input(status = 0)
+        val snap = evidence().snapshot(100_000L, base.copy(device = base.device.copy(
+            batteryTempDeciC = 510, batteryAtMs = 50_000L)))
+        assertEquals(RuntimePerformanceEvidence.Severity.OK, snap.device.thermalSeverity)
+    }
+
     @Test fun missingMeasuredFpsStaysUnknownNeverHealthy() {
         val snap = evidence().snapshot(100_000L, input(streamingMeasured = null))
         assertEquals(RuntimePerformanceEvidence.Severity.UNKNOWN, snap.streaming.severity)

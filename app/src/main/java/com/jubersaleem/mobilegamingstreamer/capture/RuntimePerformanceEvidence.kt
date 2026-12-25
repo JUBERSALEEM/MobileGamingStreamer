@@ -266,7 +266,14 @@ internal class RuntimePerformanceEvidence(
         if (device.thermalHeadroom != null && headroomFinite == null) reasons += "thermal headroom not finite or negative"
         if (device.thermalHeadroom != null && headroomFinite != null && !headroomFresh) reasons += "thermal headroom evidence stale"
 
-        val thermalSeverity = when {
+        // Battery readings are gated by the same fresh timestamp as power-save mode.
+        val battery = device.batteryPercent?.takeIf { it in 0..100 }
+        val batteryFresh = fresh(nowMs, device.batteryAtMs)
+        val batteryTempDeciC = device.batteryTempDeciC?.takeIf { it in -200..1000 }?.takeIf { batteryFresh }
+        val powerSave = device.powerSaveMode?.takeIf { batteryFresh }
+        if (device.batteryPercent != null && !batteryFresh) reasons += "battery evidence stale"
+
+        val platformThermalSeverity = when {
             statusValue != null && statusValue >= 4 -> Severity.CRITICAL
             statusValue != null && statusValue >= 3 -> Severity.CONSTRAINED
             headroomValue != null && headroomValue >= 0.9f -> Severity.CONSTRAINED
@@ -277,6 +284,21 @@ internal class RuntimePerformanceEvidence(
             headroomValue != null -> Severity.WARNING
             else -> Severity.UNKNOWN
         }
+        // Fresh battery temperature is the only public thermal proxy available on Android
+        // (not SoC temperature). OS thermal status often lags skin/battery heating, so a hot
+        // battery escalates thermal severity without ever claiming a cooler device.
+        val batteryThermalSeverity = when {
+            batteryTempDeciC == null -> Severity.UNKNOWN
+            batteryTempDeciC >= 480 -> Severity.CRITICAL
+            batteryTempDeciC >= 450 -> Severity.CONSTRAINED
+            batteryTempDeciC >= 430 -> Severity.WARNING
+            else -> Severity.OK
+        }
+        if (batteryTempDeciC != null && batteryTempDeciC >= 430) {
+            reasons += "elevated battery temperature (${batteryTempDeciC / 10.0}°C; battery proxy, not SoC)"
+        }
+        val thermalSeverity = if (rank(batteryThermalSeverity) > rank(platformThermalSeverity))
+            batteryThermalSeverity else platformThermalSeverity
 
         val cpuPercent = device.cpuPercent?.takeIf { it.isFinite() && it >= 0.0 && it <= 100.0 }
         val cpuFresh = cpuPercent != null && fresh(nowMs, device.cpuAtMs)
@@ -311,8 +333,6 @@ internal class RuntimePerformanceEvidence(
             avail != null && total != null -> Severity.OK
             else -> Severity.UNKNOWN
         }
-        val battery = device.batteryPercent?.takeIf { it in 0..100 }
-        val batteryFresh = fresh(nowMs, device.batteryAtMs)
         val batterySeverity = battery?.takeIf { batteryFresh }?.let {
             when {
                 it < 15 -> Severity.WARNING
@@ -320,9 +340,6 @@ internal class RuntimePerformanceEvidence(
             }
         }
         val batteryPercent = battery?.takeIf { batteryFresh }
-        val batteryTempDeciC = device.batteryTempDeciC?.takeIf { it in -200..1000 }?.takeIf { batteryFresh }
-        val powerSave = device.powerSaveMode?.takeIf { batteryFresh }
-        if (device.batteryPercent != null && !batteryFresh) reasons += "battery evidence stale"
 
         // ---- Streaming ----
         val streamingInput = input.streaming

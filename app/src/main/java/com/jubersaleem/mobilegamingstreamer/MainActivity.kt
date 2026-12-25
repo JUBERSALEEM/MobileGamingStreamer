@@ -647,8 +647,11 @@ class MainActivity : ComponentActivity() {
         val transaction = acceptedStartupReviewTransaction
         val current = if (transaction == null) null else
             runCatching { currentStartupReviewInputs() }.getOrNull()
+        val maxAgeMs = if (awaitingYouTubeGrant)
+            StartupReviewTransactionPolicy.MAX_AUTH_WAIT_REVIEW_AGE_MS
+        else StartupReviewTransactionPolicy.MAX_REVIEW_AGE_MS
         if (transaction != null && current != null && StartupReviewTransactionPolicy.isCurrent(
-                transaction, current, android.os.SystemClock.elapsedRealtime())) return true
+                transaction, current, android.os.SystemClock.elapsedRealtime(), maxAgeMs)) return true
 
         clearStartupReviewTransactions()
         consentedRequestedProfiles = null
@@ -660,10 +663,12 @@ class MainActivity : ComponentActivity() {
         broadcastStarting = false
         provisioned = null
         startupGate.cancel()
-        status = if (transaction == null) {
-            "The confirmed review is no longer available. Review the plan again before starting."
-        } else {
-            "Stream setup changed or the review expired before startup completed. Review the plan again before starting."
+        status = when {
+            transaction == null ->
+                "The confirmed review is no longer available. Review the plan again before starting."
+            awaitingYouTubeGrant ->
+                "Google sign-in took too long. Your setup was unchanged — tap RETRY SETUP and sign in again."
+            else -> "Stream setup changed or the review expired before startup completed. Review the plan again before starting."
         }
         showStartupStage("ERROR", status)
         applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
@@ -2822,6 +2827,16 @@ class MainActivity : ComponentActivity() {
                     when (result) {
                         is ChatDeviceAuth.State.Authorized -> {
                             CrashCapture.crumb(this, "go-live resumed after sign-in")
+                            // Re-anchor the reviewed plan's clock now that the external
+                            // sign-in finished. Only device/network evidence may have
+                            // drifted during OAuth; rebaseAfterAuth fails closed if any
+                            // consent-meaning input changed while the user was away.
+                            acceptedStartupReviewTransaction?.let { reviewed ->
+                                runCatching { currentStartupReviewInputs() }.getOrNull()?.let { current ->
+                                    StartupReviewTransactionPolicy.rebaseAfterAuth(
+                                        reviewed, current, android.os.SystemClock.elapsedRealtime())
+                                }?.let { acceptedStartupReviewTransaction = it }
+                            }
                             status = "YouTube connected — continuing GO LIVE"
                             startBroadcastFlow()
                         }

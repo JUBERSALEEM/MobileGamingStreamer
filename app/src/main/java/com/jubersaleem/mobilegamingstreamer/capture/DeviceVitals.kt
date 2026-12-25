@@ -128,6 +128,31 @@ object DeviceVitals {
         }
     }
 
+    /**
+     * One bounded pre-start thermal safety snapshot (no device or destination identity).
+     * Adds the 10-second thermal forecast, fresh battery temperature (proxy, not SoC),
+     * power-save mode and low-memory flag to [readThermal] so admission can refuse a
+     * heavy multi-stream batch before the OS reports a severe status.
+     */
+    fun readThermalConstraints(context: Context): SessionAdmission.ThermalEvidence {
+        val conditions = readStartupConditions(context)
+        val headroom = try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                power?.getThermalHeadroom(10)?.takeIf { it.isFinite() && it >= 0f }
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+        return SessionAdmission.ThermalEvidence(
+            thermalStatus = conditions.thermalStatus,
+            thermalHeadroom = headroom,
+            batteryTempDeciC = conditions.batteryTempDeciC,
+            powerSaveMode = conditions.powerSaveMode,
+            lowMemory = conditions.lowMemory
+        )
+    }
+
     /** Capture a CPU baseline (null when /proc is unreadable). */
     fun cpuBaseline(): CpuBaseline? {
         return try {

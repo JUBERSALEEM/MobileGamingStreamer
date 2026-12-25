@@ -61,6 +61,13 @@ internal data class StartupReviewTransaction(
  */
 internal object StartupReviewTransactionPolicy {
     const val MAX_REVIEW_AGE_MS = 30_000L
+    /**
+     * Interactive Google sign-in is outside the app's control (account picker,
+     * password and 2FA can take minutes). While an auth handoff is genuinely in
+     * flight the monotonic review bound is extended, then rebased to the moment
+     * the grant lands — without ever accepting a changed publication plan.
+     */
+    const val MAX_AUTH_WAIT_REVIEW_AGE_MS = 600_000L
 
     private val fingerprintKey: ByteArray by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -127,10 +134,28 @@ internal object StartupReviewTransactionPolicy {
     fun isCurrent(
         transaction: StartupReviewTransaction,
         current: StartupReviewInputs,
-        nowElapsedMs: Long
+        nowElapsedMs: Long,
+        maxAgeMs: Long = MAX_REVIEW_AGE_MS
     ): Boolean {
         val age = nowElapsedMs - transaction.createdAtElapsedMs
-        return age in 0..MAX_REVIEW_AGE_MS && transaction.inputFingerprint == fingerprint(current)
+        return age in 0..maxAgeMs && transaction.inputFingerprint == fingerprint(current)
+    }
+
+    /**
+     * Re-anchor the review clock once an interactive Google sign-in completes.
+     * Fails closed (returns null) if ANY consent-meaning input changed while the
+     * user was in the external sign-in UI; only the clock is refreshed, never the
+     * reviewed plan. Evidence/safety is evaluated separately by admission and
+     * the runtime policies, not by the consent snapshot.
+     */
+    fun rebaseAfterAuth(
+        transaction: StartupReviewTransaction,
+        current: StartupReviewInputs,
+        nowElapsedMs: Long
+    ): StartupReviewTransaction? {
+        if (nowElapsedMs < transaction.createdAtElapsedMs) return null
+        if (transaction.inputFingerprint != fingerprint(current)) return null
+        return transaction.copy(createdAtElapsedMs = nowElapsedMs)
     }
 
     /** Used transiently to compare an endpoint without retaining or displaying it. */
@@ -142,6 +167,19 @@ internal object StartupReviewTransactionPolicy {
     /** Full scene state is fed directly into the keyed digest and is never stored. */
     fun sceneFingerprint(sceneSnapshot: String): String = opaqueFingerprint(sceneSnapshot)
 
+    /**
+     * Identity of what the user actually consented to publish: destinations,
+     * profiles, scenes, endpoints, mode, session settings and publication metadata.
+     *
+     * Volatile device/network/evidence readings (thermal status, battery, memory,
+     * upload probe samples, encoder probe generation, instantaneous network state)
+     * are deliberately NOT part of consent identity. They are re-read live by
+     * startup conditions, pre-start admission and the runtime thermal policies;
+     * fingerprinting them invalidated an unchanged review every five seconds on a
+     * warming phone or during Google sign-in, producing a false "stream setup
+     * changed" failure with no actual setup change. Safety is checked from fresh
+     * evidence, never inferred from a stale consent snapshot.
+     */
     private fun fingerprint(inputs: StartupReviewInputs): String = opaqueFingerprint(buildString {
         field(inputs.streamingMode)
         field(inputs.sessionSettings.audioMode)
@@ -158,18 +196,6 @@ internal object StartupReviewTransactionPolicy {
         field(inputs.broadcastMetadata.privacy)
         field(inputs.directTitle)
         field(inputs.directPrivacy)
-        field(inputs.preflightConditions.toString())
-        field(inputs.encoderEvidenceGeneration.toString())
-        field(inputs.uploadEvidenceState)
-        field(inputs.uploadEvidenceRateBps?.toString().orEmpty())
-        field(inputs.uploadEvidenceNetworkIdentity?.toString().orEmpty())
-        field(inputs.uploadEvidenceNetworkGeneration?.toString().orEmpty())
-        field(inputs.uploadEvidenceMeasuredAtElapsedMs?.toString().orEmpty())
-        field(inputs.uploadEvidenceBytesSent.toString())
-        field(inputs.uploadEvidenceSampleCount.toString())
-        field(inputs.currentNetworkIdentity?.toString().orEmpty())
-        field(inputs.currentNetworkGeneration.toString())
-        field(inputs.currentNetworkState)
         inputs.outputs.forEach { output ->
             field(output.id)
             field(output.label)

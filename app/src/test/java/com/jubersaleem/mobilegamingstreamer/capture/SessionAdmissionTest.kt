@@ -102,4 +102,31 @@ class SessionAdmissionTest {
         assertEquals(AdmissionDecision.SafetyState.UNSAFE, SessionAdmission.safetyFrom(6))
         assertEquals(AdmissionDecision.SafetyState.UNKNOWN, SessionAdmission.safetyFrom(null))
     }
+
+    @Test fun forecastHotBatteryAndLowMemoryRefuseHeavyMultiStreamBeforeAllocation() {
+        val heavy = listOf(
+            "youtube" to DestinationProfile(quality = "1080p", fps = 30),
+            "vertical" to DestinationProfile(quality = "1440p", fps = 30,
+                orientation = com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT)
+        )
+        val evidence = SessionAdmission.ThermalEvidence(
+            thermalStatus = 1, thermalHeadroom = 0.92f, batteryTempDeciC = 455)
+        val decision = SessionAdmission.evaluate(heavy, thermalEvidence = evidence)
+        assertEquals(AdmissionDecision.Verdict.TEMPORARILY_REFUSED, decision.verdict)
+        assertEquals(AdmissionDecision.LimitingResource.THERMAL_MEMORY, decision.limitingResource)
+        assertEquals(AdmissionDecision.SafetyState.CONSTRAINED, decision.deviceSafety)
+        assertEquals(listOf("youtube", "vertical"), decision.safetyBlockingIds)
+        assertTrue(decision.reason.contains("CONSTRAINED"))
+    }
+
+    @Test fun constrainedThermalAcceptsOneConservativeStreamAndUnsafeHotBatteryRefusesEverything() {
+        val single = listOf("a" to DestinationProfile(quality = "1080p", fps = 30))
+        val warm = SessionAdmission.ThermalEvidence(thermalStatus = 2, batteryTempDeciC = 440)
+        assertEquals(AdmissionDecision.Verdict.ADMITTED_UNVERIFIED,
+            SessionAdmission.evaluate(single, thermalEvidence = warm).verdict)
+        val hot = SessionAdmission.ThermalEvidence(thermalStatus = 0, batteryTempDeciC = 490)
+        assertEquals(AdmissionDecision.SafetyState.UNSAFE, SessionAdmission.safetyFrom(hot))
+        assertEquals(AdmissionDecision.Verdict.TEMPORARILY_REFUSED,
+            SessionAdmission.evaluate(single, thermalEvidence = hot).verdict)
+    }
 }
