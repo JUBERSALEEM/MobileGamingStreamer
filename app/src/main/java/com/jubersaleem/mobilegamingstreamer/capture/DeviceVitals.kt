@@ -134,7 +134,7 @@ object DeviceVitals {
      * power-save mode and low-memory flag to [readThermal] so admission can refuse a
      * heavy multi-stream batch before the OS reports a severe status.
      */
-    fun readThermalConstraints(context: Context): SessionAdmission.ThermalEvidence {
+    internal fun readThermalConstraints(context: Context): SessionAdmission.ThermalEvidence {
         val conditions = readStartupConditions(context)
         val headroom = try {
             if (Build.VERSION.SDK_INT >= 30) {
