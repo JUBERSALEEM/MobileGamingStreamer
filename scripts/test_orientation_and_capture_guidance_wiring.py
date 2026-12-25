@@ -80,7 +80,9 @@ class CaptureInterruptionGuidanceWiring(unittest.TestCase):
 
     def test_reconnect_action_opens_fresh_consent_prompt(self):
         main = read("MainActivity.kt")
-        self.assertIn("const val EXTRA_AUTO_RECONNECT_CAPTURE", main)
+        hud = read("overlay/FloatingControlService.kt")
+        self.assertIn("const val EXTRA_AUTO_RECONNECT_CAPTURE", hud)
+        self.assertIn("FloatingControlService.EXTRA_AUTO_RECONNECT_CAPTURE", main)
         self.assertIn("window.decorView.post { reconnectCapture() }", main)
         self.assertIn("private fun reconnectCapture()", main)
         self.assertIn("pendingReauth = true", main)

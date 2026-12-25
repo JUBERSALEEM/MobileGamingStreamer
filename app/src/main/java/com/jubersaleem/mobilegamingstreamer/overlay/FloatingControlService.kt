@@ -759,7 +759,7 @@ class FloatingControlService : Service() {
                     val launch = Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         .putExtra(EXTRA_OPEN_PAGE, "STREAM")
-                        .putExtra(com.jubersaleem.mobilegamingstreamer.MainActivity.EXTRA_AUTO_RECONNECT_CAPTURE, true)
+                        .putExtra(EXTRA_AUTO_RECONNECT_CAPTURE, true)
                     startActivity(launch)
                 }
             }, LinearLayout.LayoutParams(-1, dp(44)))
@@ -2122,6 +2122,8 @@ class FloatingControlService : Service() {
 
         /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
         const val EXTRA_OPEN_PAGE = "com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE"
+        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
+        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
         const val PAGE_SETTINGS = "SETTINGS"
 
         /**

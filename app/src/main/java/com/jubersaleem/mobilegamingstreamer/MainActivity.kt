@@ -1126,8 +1126,6 @@ class MainActivity : ComponentActivity() {
     private var authGateTicker: Thread? = null
 
     private companion object {
-        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
-        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
         // P0 GO-LIVE diagnostics: the last startup failure, persisted so
         // process recreation keeps the evidence (stage, reason, whether
         // ACTION_START was ever dispatched). No secrets — reason strings
@@ -1253,8 +1251,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         pendingCrashReport = CrashCapture.pendingReport(this)
         accessibilityMicEnabled = MgsMicAccessibilityService.isEnabled(this)
-        if (intent?.getBooleanExtra(EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
-            intent.removeExtra(EXTRA_AUTO_RECONNECT_CAPTURE)
+        if (intent?.getBooleanExtra(FloatingControlService.EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
+            intent.removeExtra(FloatingControlService.EXTRA_AUTO_RECONNECT_CAPTURE)
             window.decorView.post { reconnectCapture() }
         }
         resumeProvisioningIfGrantArrived()
@@ -4313,7 +4311,7 @@ class MainActivity : ComponentActivity() {
             page = requested
             persistNav()
         }
-        if (launchIntent?.getBooleanExtra(EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
+        if (launchIntent?.getBooleanExtra(FloatingControlService.EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
             window.decorView.post { reconnectCapture() }
         }
     }
