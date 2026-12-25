@@ -173,6 +173,11 @@ dependencies {
     implementation("com.google.protobuf:protobuf-javalite:4.31.1")
     implementation(project(":scene-engine"))
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    // 16 KB page-size compliance: the Compose BOM transitively resolves
+    // androidx.graphics:graphics-path:1.0.1, whose libandroidx.graphics.path.so
+    // has non-compliant GNU_RELRO on arm64-v8a and x86_64 (CI packaging attestation
+    // failure). 1.1.0 is API-compatible and satisfies the 16 KB RELRO rule.
+    implementation("androidx.graphics:graphics-path:1.1.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     // Lint gate (InvalidFragmentVersionForActivityResult): pin fragment
     // above the 1.3.0 floor the Activity-Result APIs require. Runtime-inert
