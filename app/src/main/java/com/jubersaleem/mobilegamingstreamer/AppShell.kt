@@ -155,6 +155,8 @@ data class StudioUiState(
      * objects the gate uses.
      */
     val outputPlanLine: String? = null,
+    /** Visible right beside the orientation lanes when a profile save was refused. */
+    val orientationSaveError: String? = null,
     val visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
@@ -668,6 +670,17 @@ fun StudioShell(
                             // would never receive (for example while live or dual-locked).
                             val assignments = seeded()
                             val evaluated = OrientationAssignment.evaluate(assignments)
+                            state.orientationSaveError?.let { refusal ->
+                                ClaySurface(shape = RoundedCornerShape(18.compactCorner)) {
+                                    Text(
+                                        text = "Orientation change not applied: $refusal",
+                                        color = LocalMgsPalette.current.warningDeep,
+                                        fontSize = 12.compactSp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(12.compactSpace)
+                                    )
+                                }
+                            }
                             OrientationLanesCard(
                                 assignments = assignments,
                                 conflict = evaluated.conflict?.describe(),

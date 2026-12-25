@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
     // Next-launch crash report (null = none): shown once with COPY.
     private var pendingCrashReport by mutableStateOf<String?>(null)
     private var status by mutableStateOf("Ready to stream")
+    /** Visible beside the orientation lanes when a per-destination orientation edit is refused. */
+    private var orientationSaveError by mutableStateOf<String?>(null)
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STREAM")
     private var themeMode by mutableStateOf(ThemeMode.DARK)
@@ -1249,6 +1251,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         pendingCrashReport = CrashCapture.pendingReport(this)
         accessibilityMicEnabled = MgsMicAccessibilityService.isEnabled(this)
+        if (intent?.getBooleanExtra(EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
+            intent.removeExtra(EXTRA_AUTO_RECONNECT_CAPTURE)
+            window.decorView.post { reconnectCapture() }
+        }
         resumeProvisioningIfGrantArrived()
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
@@ -1950,6 +1956,7 @@ class MainActivity : ComponentActivity() {
                         // computed from the same plan GO LIVE builds.
                         destinationProfiles = authGateTick.let { editableDestinationProfiles() },
                         outputPlanLine = authGateTick.let { outputPlanPreview() },
+                        orientationSaveError = orientationSaveError,
                         visualMode = visualMode,
                         visualCustom = visualCustom,
                         canGoLive = authGateTick.let { computeGoLiveBlockReason() == null },
@@ -3365,20 +3372,24 @@ class MainActivity : ComponentActivity() {
     private fun saveDestinationProfile(id: String, profile: DestinationProfile) {
         if (broadcastActive || broadcastStarting || provisioning || pendingLive || goLiveTapPending) {
             status = "Stop or cancel the stream before changing output orientation or encoder settings. Running encoders cannot change canvas size live."
+            orientationSaveError = status
             return
         }
         val dualOn = YouTubeDualVerticalSettings.isEnabled(this)
         if ((id == YouTubeDualVerticalSettings.OUTPUT_ID && profile.orientation != OutputOrientation.PORTRAIT) ||
             (id == CustomDestinationPolicy.YOUTUBE_ID && dualOn && profile.orientation != OutputOrientation.LANDSCAPE)) {
             status = "Dual feeds require landscape YouTube and portrait vertical. Other quality settings remain editable."
+            orientationSaveError = status
             return
         }
         val problem = DestinationProfileRules.validate(profile)
         if (problem != null) {
             status = problem
+            orientationSaveError = problem
             CrashCapture.crumb(this, "destination profile refused: " + id)
             return
         }
+        orientationSaveError = null
         val next = DestinationProfileCodec.put(destinationProfiles(), id, profile)
         persistDestinationProfiles(next)
         liveSelectedProfiles = emptyMap()
@@ -4293,12 +4304,20 @@ class MainActivity : ComponentActivity() {
         persistNav()
     }
 
+    companion object {
+        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
+        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
+    }
+
     /** Opens the page the floating card asked for (see FloatingControlService.EXTRA_OPEN_PAGE). */
     private fun applyRequestedPage(launchIntent: Intent?) {
         val requested = launchIntent?.getStringExtra(FloatingControlService.EXTRA_OPEN_PAGE) ?: return
         if (requested in knownStudioPages) {
             page = requested
             persistNav()
+        }
+        if (launchIntent?.getBooleanExtra(EXTRA_AUTO_RECONNECT_CAPTURE, false) == true) {
+            window.decorView.post { reconnectCapture() }
         }
     }
 

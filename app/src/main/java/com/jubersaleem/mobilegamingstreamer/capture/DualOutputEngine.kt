@@ -185,6 +185,11 @@ internal class DualOutputEngine(
     private val encodeGroups = EncoderGroupPlan.groups(inputs.map { EncoderGroupPlan.Member(it.id, it.profile, it.iframeSeconds) })
     private fun groupFor(id: String) = encodeGroups.first { group -> group.any { it.id == id } }
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
+    /** Per-group orientation: a shared-encoder leader's own profile decides its
+     * capability evidence and recovery candidate, not the first input's. */
+    private fun portraitFor(groupId: String): Boolean =
+        inputs.firstOrNull { it.id == groupId }?.profile?.orientation ==
+            com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
     private val retiredDestinations = HashSet<String>()
     private val asi = ThermalWorkloadMonitor.asi
     private var nextThermalSampleMs = 0L
@@ -450,10 +455,11 @@ internal class DualOutputEngine(
     private fun sweepEncoderHealth(nowMs: Long, windows: Map<String, GroupHealthWindow>) {
         if (windows.isEmpty() || released.get() || !running.get()) return
         val cache = producerEvidenceCache()
-        val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
-        val evidence = cache.evidence(portrait)
         for ((leaderId, ctx) in windows) {
             val controller = recoveryControllers[leaderId] ?: continue
+            // Mixed landscape+portrait sessions must read capability evidence
+            // for THIS group's orientation, never the first input's.
+            val evidence = cache.evidence(portraitFor(leaderId))
             if (controller.isPending()) continue
             val counters = recoveryCountersFor(leaderId)
             val taken = counters.take()
@@ -1134,10 +1140,9 @@ internal class DualOutputEngine(
         capabilityCache = null
         qualityStepGate?.cancelInFlight("session restarted", android.os.SystemClock.elapsedRealtime())
         qualityStepGate = QualityStepGate(TransactionalQualityRecovery(asi.sessionId))
-        val portrait = inputs.firstOrNull()?.profile?.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
         for (group in encodeGroups) {
             val leader = group.first().id
-            val controller = EncoderRecoveryController(leader, portrait, 3, 10_000L)
+            val controller = EncoderRecoveryController(leader, portraitFor(leader), 3, 10_000L)
             val input = inputs.firstOrNull { it.id == leader }
             if (input != null) controller.markKnownGood(input.profile)
             recoveryControllers[leader] = controller

@@ -152,6 +152,12 @@ class FloatingControlService : Service() {
     private var outputsLine = ""
     private var outputsCodec: String? = null
     private var outputRows: ArcDestinationListView? = null
+    private var orientationLabel: TextView? = null
+    private var captureInterruptionCard: LinearLayout? = null
+    private var captureInterruptionText: TextView? = null
+    private var capturePhase = "NOT_STARTED"
+    private var captureSource: String? = null
+    private var outputOrientations = ""
     private var requestedBitrate = 0
     private var appliedBitrate = 0
     private var measuredBitrate = 0L
@@ -276,6 +282,12 @@ class FloatingControlService : Service() {
                 outputsCodec,
                 intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
             )
+            capturePhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_STATE) ?: capturePhase
+            captureSource = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_SOURCE)
+            outputOrientations = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUT_ORIENTATIONS)
+                ?: outputOrientations
+            renderCaptureInterruption()
+            renderOrientationLine()
             requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
             appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
             measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
@@ -717,6 +729,44 @@ class FloatingControlService : Service() {
         lastStatusLabelColor = null
         content.addView(status)
 
+        // P0-C honest capture-interruption card: Android's onStop() provides no
+        // reason code, so state the exact boundary, the retained session and
+        // the one-tap reconnect action right on the gaming HUD.
+        val interruptionCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(clayPalette.warningSoft.toArgb())
+                cornerRadius = dp(16).toFloat()
+            }
+            visibility = View.GONE
+            addView(TextView(this@FloatingControlService).apply {
+                text = "⚠ SCREEN CAPTURE ENDED"
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(clayPalette.warningDeep.toArgb())
+            })
+            val explanation = TextView(this@FloatingControlService).apply {
+                textSize = 11f
+                setTextColor(clayPalette.text.toArgb())
+                setPadding(0, dp(4), 0, dp(6))
+            }
+            captureInterruptionText = explanation
+            addView(explanation)
+            addView(clayOverlayButton("RECONNECT CAPTURE", 11f).apply {
+                contentDescription = "Reconnect Android screen capture for this live broadcast"
+                setOnClickListener {
+                    val launch = Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(EXTRA_OPEN_PAGE, "STREAM")
+                        .putExtra(com.jubersaleem.mobilegamingstreamer.MainActivity.EXTRA_AUTO_RECONNECT_CAPTURE, true)
+                    startActivity(launch)
+                }
+            }, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        captureInterruptionCard = interruptionCard
+        content.addView(interruptionCard)
+
         // Separate STREAM / ASI / CHAT / AUDIO / SETUP surfaces,
         // with a persisted merged layout for users who prefer one scroll card.
         mergedPanel = bubblePrefs.getBoolean("floating_merged_panel", false)
@@ -797,6 +847,12 @@ class FloatingControlService : Service() {
         overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
         val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6)) }
         destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
+        orientationLabel = TextView(this).apply {
+            textSize = 10f
+            setTextColor(clayPalette.muted.toArgb())
+            setPadding(dp(2), dp(2), dp(2), dp(4))
+            visibility = View.GONE
+        }.also { destinations.addView(it) }
         destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
         outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsCodec, outputsLine) }
         metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(clayPalette.text.toArgb());maxLines=2}
@@ -1388,7 +1444,7 @@ class FloatingControlService : Service() {
                 streaming = broadcastActive || broadcastStarting,
                 floatingStatus = floatingStatusFor(
                     classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
-                    broadcastActive, broadcastMessage, stopRequested
+                    broadcastActive, broadcastMessage, stopRequested, capturePhase
                 ).gatedByLifecycle(directPhase, directLiveConfirmed)
                     // P0: activity-side Direct phases (prepare/auth/
                     // provision/consent, and failures there) must be
@@ -1551,6 +1607,8 @@ class FloatingControlService : Service() {
         compact?.visibility = View.GONE
         bubble?.visibility = View.GONE
         refreshBroadcastState()
+        renderCaptureInterruption()
+        renderOrientationLine()
         renderSpeakerState()
         renderSession()
         renderFooter()
@@ -1615,6 +1673,8 @@ class FloatingControlService : Service() {
         stopButton = null; asiDetails = null; asiAutoButton = null; displayedAsiSession = null
         speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
+        captureInterruptionCard = null; captureInterruptionText = null; orientationLabel = null
+        captureSource = null; outputOrientations = ""
         liveDashboardView = null
         clearMetricViews()
     }
@@ -1705,9 +1765,32 @@ class FloatingControlService : Service() {
         renderSession()
     }
 
+    /** Show the honest capture-stop explanation and reconnect action only while interrupted. */
+    private fun renderCaptureInterruption() {
+        val phase = runCatching {
+            com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.valueOf(capturePhase)
+        }.getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.NOT_STARTED)
+        val interrupted = broadcastActive &&
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy.isInterrupted(phase)
+        val card = captureInterruptionCard ?: return
+        card.visibility = if (interrupted) View.VISIBLE else View.GONE
+        if (interrupted) {
+            captureInterruptionText?.text =
+                com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+                    .captureInterruptionExplanation(phase, captureSource)
+        }
+    }
+
+    /** Per-output requested/codec-verified orientation, so mixed canvas choices are visible. */
+    private fun renderOrientationLine() {
+        val label = orientationLabel ?: return
+        label.text = outputOrientations
+        label.visibility = if (outputOrientations.isBlank()) View.GONE else View.VISIBLE
+    }
+
     private fun renderBroadcastState() {
         val kind = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting)
-        val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
+        val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested, capturePhase)
             .gatedByLifecycle(directPhase, directLiveConfirmed)
             .withDirectPhase(directPhase)
         val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime(), displayedAttempt)

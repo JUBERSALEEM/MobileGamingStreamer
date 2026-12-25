@@ -93,6 +93,8 @@ class RtmpBroadcastService : Service() {
     // retained source-build inputs for reconstruction and the reauth
     // bound (retreats the phase, never stops the broadcast).
     private var captureState = CaptureSessionState()
+    /** Bounded internal source label for the last capture interruption, never an OS reason code. */
+    private var lastCaptureInterruptionSource: String? = null
     private var activeSessionToken = -1L
     private var activeAudioMode = AUDIO_MODE_BALANCED
     private var lastSceneConfig: String? = null
@@ -935,6 +937,26 @@ class RtmpBroadcastService : Service() {
 
     private var startupAttempt = ""
     private var startupCheckpoint = "IDLE"
+
+    /**
+     * Bounded, key-free per-output orientation summary for the live overlay.
+     * Shows the REQUESTED canvas until the codec has verified its own output
+     * format, so a mixed landscape/portrait session is visible on the HUD.
+     */
+    private fun outputOrientationsLine(): String {
+        val entries = dualPlan?.entries.orEmpty()
+        val profiles = diagnosticSelectedProfiles
+        if (entries.isEmpty() || profiles.isEmpty()) return ""
+        val parts = entries.take(6).mapIndexed { index, entry ->
+            val profile = profiles.getOrNull(index) ?: entry.toProfile()
+            val label = (dualLabels[entry.destinationId] ?: entry.label).take(24)
+            val (rw, rh) = profile.dimensions()
+            val verified = activeDualEngine?.diagnosticVerifiedCanvas(index)
+            val canvas = verified?.let { "${it.first}x${it.second} verified" } ?: "$rw x $rh requested"
+            "$label: ${profile.orientation.name} ($canvas)"
+        }
+        return parts.joinToString(" · ").take(400)
+    }
 
     /** Initial encoder preparation evidence, scoped by the existing startup attempt. No receiver claim. */
     private fun recordPreparedEncoders(summary: String) {
@@ -2133,6 +2155,7 @@ class RtmpBroadcastService : Service() {
         val next = CaptureSessionPolicy.onProjectionStopped(captureState)
         if (next == captureState) return
         captureState = next
+        lastCaptureInterruptionSource = source.take(48).filter { it.isLetterOrDigit() || it in "_-.:" }
         handler.removeCallbacks(reauthTimeout)
         // Retain independent destinations, their encoders, and the audio
         // encoder. Only the projection display is detached on its GL owner.
@@ -3556,6 +3579,7 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("$reason. Nothing was started.")
         }
 
+        reportedPreparedQuality = inputs.firstOrNull()?.profile?.quality.orEmpty()
         recordPreparedEncoders("Picture: STANDARD · independent encoder path (enhancement unsupported)\n" + inputs.joinToString("\n") { input ->
             val (w, h) = input.profile.dimensions()
             "${input.label}: ${input.profile.orientation.name} · ${input.profile.quality} ($w × $h) · ${input.profile.fps} FPS · ${input.profile.effectiveVideoBitrateKbps()} kbps initial target · independent encoder prepared"
@@ -5426,6 +5450,7 @@ class RtmpBroadcastService : Service() {
             outputMediaDegraded || (active && !aggregate.live) -> StreamHealth.UNKNOWN
             else -> healthMonitor.state
         }
+        if (!CaptureSessionPolicy.isInterrupted(captureState.phase)) lastCaptureInterruptionSource = null
         val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase) && aggregate.alive
         val mediaMessage = when {
             captureInterrupted -> CaptureOutputHealth.message(captureState.phase, aggregate.alive, safeMessage)
@@ -5641,6 +5666,8 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_BITRATE, bitrate)
             .putString(KEY_HEALTH, publishedHealth.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
+            .putString(KEY_CAPTURE_SOURCE, lastCaptureInterruptionSource.takeIf { CaptureSessionPolicy.isInterrupted(captureState.phase) })
+            .putString(KEY_OUTPUT_ORIENTATIONS, outputOrientationsLine())
             .putLong(KEY_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
             .putLong(KEY_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
             .putBoolean(KEY_ENCODER_OK, healthMonitor.encoderProgressing)
@@ -5700,6 +5727,8 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_CAPTURE, captureRunning)
             putExtra(EXTRA_STATUS_VIDEO_PAUSED, (activeVideoSource as? SceneSource)?.isVideoPaused == true)
             putExtra(EXTRA_STATUS_CAPTURE_STATE, captureState.phase.name)
+            putExtra(EXTRA_STATUS_CAPTURE_SOURCE, lastCaptureInterruptionSource.takeIf { CaptureSessionPolicy.isInterrupted(captureState.phase) })
+            putExtra(EXTRA_STATUS_OUTPUT_ORIENTATIONS, outputOrientationsLine())
             // M6: measured telemetry (sender drops are network
             // backpressure; the encoder exposes no drop counter).
             putExtra(EXTRA_STATUS_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
@@ -6130,6 +6159,10 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_CAPTURE = "status_capture_running"
         const val EXTRA_STATUS_VIDEO_PAUSED = "status_video_paused"
         const val EXTRA_STATUS_CAPTURE_STATE = "status_capture_state"
+        /** Bounded diagnostic source recorded when Android ended screen capture. Never an OS reason code. */
+        const val EXTRA_STATUS_CAPTURE_SOURCE = "status_capture_source"
+        /** Per-output requested/codec-verified orientation line for the live overlay. */
+        const val EXTRA_STATUS_OUTPUT_ORIENTATIONS = "status_output_orientations"
         const val EXTRA_STATUS_HEALTH = "status_health"
         // M6 telemetry extras (measured values only; drops are sender
         // queue-full counts, i.e. network backpressure evidence).
@@ -6185,6 +6218,8 @@ class RtmpBroadcastService : Service() {
         const val KEY_BITRATE = "bitrate"
         const val KEY_HEALTH = "health"
         const val KEY_CAPTURE_STATE = "capture_state"
+        const val KEY_CAPTURE_SOURCE = "capture_source"
+        const val KEY_OUTPUT_ORIENTATIONS = "output_orientations"
         // M6 persisted telemetry (last-known while the UI recreates).
         const val KEY_DROPPED_VIDEO = "dropped_video"
         const val KEY_DROPPED_AUDIO = "dropped_audio"
