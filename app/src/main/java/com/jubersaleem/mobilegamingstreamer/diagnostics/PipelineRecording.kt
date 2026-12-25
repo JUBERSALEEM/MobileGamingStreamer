@@ -312,7 +312,7 @@ internal object PipelineRecording {
         val forceRender = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.snapshot()
         val monitorNow = SystemClock.elapsedRealtime()
-        val vitals = asi.vitalsSnapshot()
+        val vitals = asi.vitals
         val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
         val captureHealth = JSONObject().put("state", capture.sessionState)
             .put("projectionActive", capture.projectionActive).put("virtualDisplayActive", capture.virtualDisplayActive)
