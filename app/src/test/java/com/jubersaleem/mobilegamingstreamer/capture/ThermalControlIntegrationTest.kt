@@ -145,21 +145,28 @@ class ThermalControlIntegrationTest {
 
     @Test fun sharedEncoderMembersNeverReceiveConflictingCapsUnderDevicePressure() {
         val asi = AsiCoordinator()
-        val clock = OutputFrameClock(60)
+        // DualOutputEngine samples one codec GROUP (the leader pipeline), not each
+        // destination separately; every member sharing that encoder consumes the
+        // leader's single pacing decision.
+        val memberA = OutputFrameClock(60)
+        val memberB = OutputFrameClock(60)
         for (tick in 0..2) {
             val now = tick * 10_000L
             asi.observeMemory(now, false)
             asi.evaluateThermal(now, 3, now, 0.95f, now)
             val evaluation = asi.evaluateWorkload(now, listOf(
-                groupSample("a", shared = true), groupSample("b", shared = true)), true,
+                groupSample("shared-leader", shared = true, pixels = 2L * 1920 * 1080 * 60)), true,
                 AudioEncodedProgress.State.LOCAL_PROGRESS)
             assertEquals(1, evaluation.plan.groups.size) // one shared encoder group
             assertTrue(asi.executeWorkload(evaluation, { now }, apply = { accepted ->
                 val group = accepted.plan.groups.values.single()
-                assertEquals(if (tick == 0) 60 else 30, OutputPacingActuation.apply(clock, group))
+                val expected = if (tick == 0) 60 else 30
+                assertEquals(expected, OutputPacingActuation.apply(memberA, group))
+                assertEquals(expected, OutputPacingActuation.apply(memberB, group))
             }))
         }
-        assertEquals(OutputFramePacing.periodNsFor(30), clock.snapshot().periodNs)
+        assertEquals(OutputFramePacing.periodNsFor(30), memberA.snapshot().periodNs)
+        assertEquals(memberA.snapshot().periodNs, memberB.snapshot().periodNs)
     }
 
     // ---- 3. Critical, missing/stale evidence, forecast recovery, hysteresis ----
