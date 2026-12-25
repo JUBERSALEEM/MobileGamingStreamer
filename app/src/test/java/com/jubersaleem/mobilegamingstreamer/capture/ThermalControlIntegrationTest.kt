@@ -47,8 +47,8 @@ class ThermalControlIntegrationTest {
         if (!evaluation.accepted) return null
         val clock = OutputFrameClock(requestFps)
         var applied: Int? = null
-        val appliedWorkload = asi.executeWorkload(evaluation, { now }, apply = { plan ->
-            val commanded = plan.groups.getValue("shared")
+        val appliedWorkload = asi.executeWorkload(evaluation, { now }, apply = { accepted ->
+            val commanded = accepted.plan.groups.getValue("shared")
             val effective = advisoryEncodedCap(commanded.commandedFps, null)
             applied = OutputPacingActuation.apply(
                 clock, commanded.copy(commandedFps = effective, recommendedFps = minOf(commanded.recommendedFps, effective)))
@@ -105,8 +105,8 @@ class ThermalControlIntegrationTest {
         val evaluation = asi.evaluateWorkload(0, listOf(sharedSample(0)), true,
             AudioEncodedProgress.State.LOCAL_PROGRESS)
         val clock = OutputFrameClock(60)
-        assertTrue(asi.executeWorkload(evaluation, { 0L }, apply = { plan ->
-            val commanded = plan.groups.getValue("shared")
+        assertTrue(asi.executeWorkload(evaluation, { 0L }, apply = { accepted ->
+            val commanded = accepted.plan.groups.getValue("shared")
             assertEquals(60, commanded.commandedFps) // ASI plan alone has not fired sustained pressure
             // Smart Auto advisory WARNING tightens the encoder cap to 30 immediately;
             // applying it to the source clock as well keeps GL cadence == encoder cap.
@@ -130,10 +130,10 @@ class ThermalControlIntegrationTest {
             val evaluation = asi.evaluateWorkload(now, listOf(
                 groupSample("slow", backpressured = true, pixels = 1920L * 1080 * 60),
                 groupSample("healthy")), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
-            assertTrue(asi.executeWorkload(evaluation, { now }, apply = { plan ->
+            assertTrue(asi.executeWorkload(evaluation, { now }, apply = { accepted ->
                 val changes = listOf(
-                    OutputPacingActuation.Change("slow", slowClock, plan.groups.getValue("slow"), slowMailbox),
-                    OutputPacingActuation.Change("healthy", healthyClock, plan.groups.getValue("healthy"), healthyMailbox))
+                    OutputPacingActuation.Change("slow", slowClock, accepted.plan.groups.getValue("slow"), slowMailbox),
+                    OutputPacingActuation.Change("healthy", healthyClock, accepted.plan.groups.getValue("healthy"), healthyMailbox))
                 val applied = OutputPacingActuation.applyBatch(changes)
                 assertEquals(if (tick == 0) 60 else 30, applied.getValue("slow"))
                 assertEquals(60, applied.getValue("healthy"))
@@ -154,8 +154,8 @@ class ThermalControlIntegrationTest {
                 groupSample("a", shared = true), groupSample("b", shared = true)), true,
                 AudioEncodedProgress.State.LOCAL_PROGRESS)
             assertEquals(1, evaluation.plan.groups.size) // one shared encoder group
-            assertTrue(asi.executeWorkload(evaluation, { now }, apply = { plan ->
-                val group = plan.groups.values.single()
+            assertTrue(asi.executeWorkload(evaluation, { now }, apply = { accepted ->
+                val group = accepted.plan.groups.values.single()
                 assertEquals(if (tick == 0) 60 else 30, OutputPacingActuation.apply(clock, group))
             }))
         }
@@ -171,8 +171,8 @@ class ThermalControlIntegrationTest {
         asi.evaluateThermal(1_000L, 5, 1_000L, null, null)
         val evaluation = asi.evaluateWorkload(1_000L, listOf(sharedSample(1_000L)), true,
             AudioEncodedProgress.State.LOCAL_PROGRESS)
-        assertTrue(asi.executeWorkload(evaluation, { 1_000L }, apply = { plan ->
-            assertEquals(15, OutputPacingActuation.apply(clock, plan.groups.getValue("shared")))
+        assertTrue(asi.executeWorkload(evaluation, { 1_000L }, apply = { accepted ->
+            assertEquals(15, OutputPacingActuation.apply(clock, accepted.plan.groups.getValue("shared")))
         }))
     }
 
