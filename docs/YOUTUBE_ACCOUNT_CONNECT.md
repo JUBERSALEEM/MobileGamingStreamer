@@ -36,23 +36,32 @@ phone (Tools → diagnostics) without adb or logcat.
 2. On the project that owns the OAuth consent screen the account will use.
 3. **Create credentials → OAuth client ID → Android** for *each* row:
 
-   | Package name                             | SHA-1 |
-   |------------------------------------------|-------|
-   | `com.jubersaleem.mobilegamingstreamer`       | `FB:37:E9:28:27:B4:00:E5:32:40:DE:76:DE:0B:67:78:8B:3E:CD:49` |
-   | `com.jubersaleem.mobilegamingstreamer.debug` | same SHA-1 |
+   | Package name                             | SHA-1 | SHA-256 |
+   |------------------------------------------|-------|---------|
+   | `com.jubersaleem.mobilegamingstreamer`       | `FB:37:E9:28:27:B4:00:E5:32:40:DE:76:DE:0B:67:78:8B:3E:CD:49` | `9D:38:54:72:FD:3F:F3:9A:EA:1F:79:25:E7:08:80:8E:9C:1A:18:69:B8:49:24:6D:16:F3:4F:B5:79:97:4E:3B` |
+   | `com.jubersaleem.mobilegamingstreamer.debug` | same SHA-1 | same SHA-256 |
 
-   Both rows are needed because the release build and the debug build are
-   *different package names* (`applicationIdSuffix = ".debug"`) but are signed
-   by the **same pinned key** (`debug-signing/debug.keystore`, verified with
-   `keytool`).
+   Both rows are needed because the debug build has `applicationIdSuffix = ".debug"`
+   while the `release` build uses the unsuffixed application ID; both are signed
+   by the **same pinned public development key** (`debug-signing/debug.keystore`,
+   certificate subject `C=US, O=Android, CN=Android Debug`). This release variant
+   is a development-signed build, **not** a Google Play production identity. If
+   an owner-supplied `playRelease` upload/Play App Signing certificate is used,
+   its own SHA-1/SHA-256 must be registered as an additional Android OAuth client
+   for `com.jubersaleem.mobilegamingstreamer` — the development fingerprints will
+   not match it.
 
 4. Enable **YouTube Data API v3** on the same project (otherwise sign-in
    succeeds but every call answers `accessNotConfigured`).
 5. Add the Google account as a **test user** on the OAuth consent screen while
    the app is in "Testing", or the flow may be blocked outright.
 
-OAuth scopes requested (unchanged): `youtube.readonly` for chat reads and
-`youtube.force-ssl` for chat sends and Direct broadcast control.
+OAuth scopes requested in source (`ChatAndroidWiring.kt:170-171`,
+`YouTubeChatApi.kt:37-38`): `https://www.googleapis.com/auth/youtube.readonly`
+for chat reads and the full `https://www.googleapis.com/auth/youtube` scope for
+chat sends and Direct broadcast control (this covers the older
+`youtube.force-ssl` use). OAuth consent screen publishing/testing status,
+authorized test users, and API quota are owner-side Cloud Console settings.
 
 > If the app is ever signed with a **different** key (e.g. a Play App Signing
 > key), that SHA-1 must be registered too. `SigningIdentity.kt` reads the

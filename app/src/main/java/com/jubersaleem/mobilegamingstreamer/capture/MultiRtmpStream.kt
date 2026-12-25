@@ -132,8 +132,8 @@ class MultiRtmpStream(
     // Part E outputs #3+: same shared encoder, one independent RTMP
     // client per extra destination. Copy-on-write: attach runs on the
     // main thread while the encoder threads fan frames out.
-    private data class ExtraOutput(val client: RtmpClient, val streamClient: RtmpStreamClient,
-        val gate: OptionalOutputGate = OptionalOutputGate())
+    private data class ExtraOutput(val client: RtmpClient, val checker: ConnectChecker,
+        val streamClient: RtmpStreamClient, val gate: OptionalOutputGate = OptionalOutputGate())
     private val extraOutputs = CopyOnWriteArrayList<ExtraOutput>()
 
     // Encoder metadata may arrive before outputs #3+ are registered.
@@ -291,7 +291,7 @@ class MultiRtmpStream(
                     config.pps?.let { ByteBuffer.wrap(it) }, config.vps?.let { ByteBuffer.wrap(it) })
             }
         }
-        extraOutputs.add(ExtraOutput(client, RtmpStreamClient(client, keyframeListener)))
+        extraOutputs.add(ExtraOutput(client, checker, RtmpStreamClient(client, keyframeListener)))
         return extraOutputs.size - 1
     }
 
@@ -312,6 +312,13 @@ class MultiRtmpStream(
         val client = output.client
         if (!(endPoint.startsWith("rtmp://", ignoreCase = true) ||
                 endPoint.startsWith("rtmps://", ignoreCase = true))) {
+            // Match the primary/secondary contract: an invalid protocol is a
+            // destination-specific failure, never a silent no-op.
+            onMainThreadHandler {
+                output.checker.onConnectionFailed(
+                    "Unsupported protocol. Only RTMP endpoints are supported."
+                )
+            }
             return
         }
         val resolution = super.getVideoResolution()

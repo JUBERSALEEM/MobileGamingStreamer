@@ -177,6 +177,13 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("extra.setVideoInfo(sps, pps, vps)", shared)
         self.assertIn("extra.setAudioInfo(sampleRate, isStereo)", shared)
 
+    def test_extra_output_invalid_protocol_reports_to_its_own_checker(self):
+        shared = (CAPTURE / "MultiRtmpStream.kt").read_text()
+        start = function(shared, "fun startExtraStream(", "/** Detach one extra output")
+        self.assertIn("output.checker.onConnectionFailed(", start)
+        self.assertIn("Unsupported protocol. Only RTMP endpoints are supported.", start)
+        self.assertLess(start.index("output.checker.onConnectionFailed("), start.index("output.gate.activate()"))
+
     def test_release_is_idempotent_and_never_synchronously_waits(self):
         release = PIPELINE.split("internal fun releaseWith(", 1)[1].split("companion object {", 1)[0]
         self.assertLess(release.index("retirementFuture"), release.index("return future"))

@@ -44,8 +44,8 @@ internal object SessionAdmission {
      * sustained probe — demand above it is treated as excessive.
      * [qualifiedConfigKeys] — config keys (WxH@fps) the device has PROVEN
      * (init-verified / runtime-proven / sustained); null = unknown.
-     * [safety] — explicit safety state; null = derive from [thermalStatus].
-     *            SAFE covers SAFE-or-healthy-with-no-thermal-evidence: null stays UNKNOWN.
+     * [safety] — explicit safety state; null = derive from [thermalEvidence] / [thermalStatus].
+     *            A missing reading stays UNKNOWN, never SAFE.
      */
     data class CapacityContext(
         val encodedPixelsPerSecond: Long? = null,
@@ -95,6 +95,19 @@ internal object SessionAdmission {
      * oversized batch before any EGL or codec allocation happens.
      * 62,208,000 px/s = one 1920x1080@30 group; 12,000 kbps ≈ one conservative
      * full-demand upload (video + AAC + overhead + margin).
+     *
+     * Threshold provenance (never claimed as device calibration):
+     * - Android API readings: PowerManager.THERMAL_STATUS_* (API 29+) and
+     *   getThermalHeadroom(10) (API 30+), isPowerSaveMode(), MemoryInfo.lowMemory,
+     *   ActivityManager.isLowRamDevice(). Missing/stale values stay null/UNKNOWN.
+     * - Conservative engineering assumptions, NOT calibrated on physical devices:
+     *   battery-temperature proxy 430/450/480 deci-C (battery proxy, NOT SoC/CPU),
+     *   forecast 0.9/0.95, constrained ceilings above, and the governor's
+     *   10 s pressure / 120 s cooldown windows.
+     * - Device-calibrated measurements: NONE; require multi-device thermal runs.
+     * UNKNOWN thermal evidence is never reported as SAFE; it admits only with an
+     * explicit ADMITTED_UNVERIFIED verdict so lower-end devices without a thermal
+     * sensor are not refused outright, while runtime governors remain active.
      */
     const val CONSTRAINED_THERMAL_PIXELS_PER_SECOND = 62_208_000L
     const val CONSTRAINED_THERMAL_UPLOAD_KBPS = 12_000L

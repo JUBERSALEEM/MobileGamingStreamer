@@ -364,6 +364,13 @@ internal class DualOutputEngine(
             pacingSnapshot = OutputPacingActuation.snapshot(changes)
             val submitted = OutputPacingActuation.applyBatch(changes)
             workloadTargets.putAll(submitted)
+            // Truthful evidence boundary: [commandedFps] is the applied presentation
+            // pacing cap, NOT a measured encoded FPS or a codec readback. The live
+            // MediaFormat KEY_FRAME_RATE stays at requested profile FPS; actual
+            // encoded output rate is observed separately via OutputPipeline.measuredFps()
+            // (MediaCodec output-buffer count per generation) and exposed as UNKNOWN
+            // until that measurement exists. Never report a requested or paced rate
+            // as measured encoded FPS, and never claim receiver-side playback FPS.
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
             ThermalWorkloadMonitor.publishOutputs(explanations)
             previousBackpressure.keys.retainAll(observedBackpressure.keys)
