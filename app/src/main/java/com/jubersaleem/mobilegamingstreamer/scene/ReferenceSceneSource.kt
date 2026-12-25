@@ -138,17 +138,27 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val matrix = FloatArray(16)
         val renderer = DirectSceneGlRenderer()
         val preview = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreview()
+        val sizeSettler = com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeSettler()
         val callback = object : MediaProjection.Callback() {
             override fun onStop() { fail(CaptureFailure.ANDROID_PROJECTION_STOP) }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (active && width > 0 && height > 0) {
-                    sizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
-                    scheduleTick(0)
+                    val settled = sizeSettler.observe(width, height, android.os.SystemClock.elapsedRealtime())
+                    if (settled != null) {
+                        sizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                        scheduleTick(0)
+                    } else if (sizeSettler.pending() != null) {
+                        // Wake once the newest size has been stable long enough,
+                        // even when Android sends no further callbacks.
+                        scheduleTick(sizeSettler.nextDueDelayMs(android.os.SystemClock.elapsedRealtime())
+                            .coerceAtLeast(20L))
+                    }
                 }
             }
         }
         fun initialize() {
             check(active)
+            sizeSettler.reset(captureWidth, captureHeight, android.os.SystemClock.elapsedRealtime())
             Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, 1); counted = true
             libraryTexture.setDefaultBufferSize(outWidth, outHeight)
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -221,6 +231,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             override fun run() {
                 if (!active) return
                 try {
+                    sizeSettler.flush(android.os.SystemClock.elapsedRealtime())?.let { settled ->
+                        sizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                    }
                     sizes.take()?.let { size ->
                         // An initial/same-size callback is not a resize. In
                         // particular opening a window must not discard the
@@ -243,6 +256,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             vd.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
                             captureWidth = size.width; captureHeight = size.height
                             vd.setSurface(checkNotNull(inputSurface))
+                            sizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
                         }
                     }
                     val fresh = notified

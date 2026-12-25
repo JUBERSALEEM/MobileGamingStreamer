@@ -3514,9 +3514,11 @@ class RtmpBroadcastService : Service() {
         // EGL or codec allocation. Do not pre-empt it with a second boolean
         // codec probe: unreadable capabilities are not proof of unsupported.
         com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgrammes(this, independent.map { it.toProfile() })
-        val composition = com.arcstream.studio.engine.BroadcastSceneHolder.programmeScene()
-        val sourceWidth = composition.aspect.width
-        val sourceHeight = composition.aspect.height
+        // The capture source is the DEVICE display, not the scene's output canvas.
+        // Using the portrait scene's 1080x1920 aspect here forced a destructive
+        // VirtualDisplay detach/resize/reattach on start (and repeated flashes
+        // whenever the captured app's real size differed from the output shape).
+        val (sourceWidth, sourceHeight, _) = screenMetrics()
 
         // The workspace I-frame setting applies to every output. Each output
         // gets its own copy in its own PipelineInput, and each encoder is

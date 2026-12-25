@@ -1192,6 +1192,9 @@ internal class DualOutputEngine(
     // One callback per projection; queued events from an old consent must not
     // resize the replacement projection or change its visibility.
     private var captureResizeCallback: android.media.projection.MediaProjection.Callback? = null
+    // Debounce Android's content-size bursts so a transient portrait/landscape
+    // flip cannot repeatedly detach and reattach the VirtualDisplay surface.
+    private val captureSizeSettler = CaptureSizeSettler()
     private fun registerResizeCallback(projection: android.media.projection.MediaProjection) {
         if (android.os.Build.VERSION.SDK_INT < 34) return
         val callback = object : android.media.projection.MediaProjection.Callback() {
@@ -1202,8 +1205,11 @@ internal class DualOutputEngine(
             }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (released.get() || !running.get() || mediaProjection !== projection || captureSuspended) return
-                captureSizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
-                synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+                val settled = captureSizeSettler.observe(width, height, android.os.SystemClock.elapsedRealtime())
+                if (settled != null) {
+                    captureSizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                    synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+                }
             }
         }
         projection.registerCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -1559,6 +1565,7 @@ internal class DualOutputEngine(
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
+        captureSizeSettler.reset(sourceWidth, sourceHeight, android.os.SystemClock.elapsedRealtime())
         initializeRecoveryState()
 
         // Registered before display creation: Android delivers the initial content
@@ -2569,6 +2576,7 @@ internal class DualOutputEngine(
                 resizeRecovery = CaptureResizeRecovery()
                 frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
                 captureCadence.reset()
+                captureSizeSettler.reset(sourceWidth, sourceHeight, android.os.SystemClock.elapsedRealtime())
                 hasLatchedFrame = false
                 captureProvenanceKnown = false
             }
@@ -2844,6 +2852,11 @@ internal class DualOutputEngine(
 
     /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
     private fun applyPendingCaptureSize(): Boolean {
+        // A lone stable callback settles on a later tick; bursts that return to
+        // the live size are discarded by the settler before any surface detach.
+        captureSizeSettler.flush(android.os.SystemClock.elapsedRealtime())?.let { settled ->
+            captureSizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+        }
         val size = captureSizes.take() ?: return false
         if (!size.differsFrom(sourceWidth, sourceHeight)) return false
         val capture = virtualDisplay ?: return false
@@ -2868,6 +2881,7 @@ internal class DualOutputEngine(
             callbacks.onCaptureInterrupted(mediaProjection, "resize_surface_transition_failed")
             return false
         }
+        captureSizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
         captureEvent("resize_applied")
         synchronized(frameLock) {
             for (pipeline in pipelines) {

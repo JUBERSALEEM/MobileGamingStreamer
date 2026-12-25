@@ -1725,6 +1725,16 @@ class FloatingControlService : Service() {
                 outputsCodec, prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
             )
         } else ""
+        // Periodic refresh must read the persisted capture truth too; otherwise
+        // the interruption card and DEGRADED chip go stale after the status
+        // broadcast that announced the stop.
+        if (ownerCurrent) {
+            capturePhase = prefs.getString(RtmpBroadcastService.KEY_CAPTURE_STATE, capturePhase) ?: capturePhase
+            captureSource = prefs.getString(RtmpBroadcastService.KEY_CAPTURE_SOURCE, null)
+            outputOrientations = prefs.getString(RtmpBroadcastService.KEY_OUTPUT_ORIENTATIONS, "").orEmpty()
+        }
+        renderCaptureInterruption()
+        renderOrientationLine()
         requestedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0) else 0
         appliedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0) else 0
         measuredBitrate = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L) else 0L
