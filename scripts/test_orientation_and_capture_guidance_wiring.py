@@ -18,6 +18,12 @@ def read(rel: str) -> str:
     return (MAIN / rel).read_text(encoding="utf-8")
 
 
+def src_segment(src: str, marker: str) -> str:
+    start = src.index(marker)
+    end = src.find("\n    private fun ", start + len(marker))
+    return src[start:end if end > 0 else None]
+
+
 class OrientationEvidenceWiring(unittest.TestCase):
     def test_recovery_evaluates_per_group_orientation(self):
         src = read("capture/DualOutputEngine.kt")
@@ -31,6 +37,7 @@ class OrientationEvidenceWiring(unittest.TestCase):
         self.assertIn("EXTRA_STATUS_OUTPUT_ORIENTATIONS", svc)
         self.assertIn("private fun outputOrientationsLine()", svc)
         self.assertIn("diagnosticVerifiedCanvas(index)", svc)
+        self.assertNotIn("dualPlan?.entries", src_segment(svc, "private fun outputOrientationsLine()"))
         self.assertIn("putString(KEY_OUTPUT_ORIENTATIONS, outputOrientationsLine())", svc)
         self.assertIn("putExtra(EXTRA_STATUS_OUTPUT_ORIENTATIONS, outputOrientationsLine())", svc)
 

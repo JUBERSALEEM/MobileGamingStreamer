@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp

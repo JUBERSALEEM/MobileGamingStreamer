@@ -944,18 +944,16 @@ class RtmpBroadcastService : Service() {
      * format, so a mixed landscape/portrait session is visible on the HUD.
      */
     private fun outputOrientationsLine(): String {
-        val entries = dualPlan?.entries.orEmpty()
         val profiles = diagnosticSelectedProfiles
-        if (entries.isEmpty() || profiles.isEmpty()) return ""
-        val parts = entries.take(6).mapIndexed { index, entry ->
-            val profile = profiles.getOrNull(index) ?: entry.toProfile()
-            val label = (dualLabels[entry.destinationId] ?: entry.label).take(24)
+        if (profiles.isEmpty()) return ""
+        val labels = dualLabels.values.toList()
+        return profiles.take(6).mapIndexed { index, profile ->
+            val label = (labels.getOrNull(index) ?: profile.label()).take(24)
             val (rw, rh) = profile.dimensions()
             val verified = activeDualEngine?.diagnosticVerifiedCanvas(index)
             val canvas = verified?.let { "${it.first}x${it.second} verified" } ?: "$rw x $rh requested"
             "$label: ${profile.orientation.name} ($canvas)"
-        }
-        return parts.joinToString(" · ").take(400)
+        }.joinToString(" · ").take(400)
     }
 
     /** Initial encoder preparation evidence, scoped by the existing startup attempt. No receiver claim. */

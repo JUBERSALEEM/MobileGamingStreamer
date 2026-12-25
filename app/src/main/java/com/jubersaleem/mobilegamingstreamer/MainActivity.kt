@@ -1126,6 +1126,8 @@ class MainActivity : ComponentActivity() {
     private var authGateTicker: Thread? = null
 
     private companion object {
+        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
+        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
         // P0 GO-LIVE diagnostics: the last startup failure, persisted so
         // process recreation keeps the evidence (stage, reason, whether
         // ACTION_START was ever dispatched). No secrets — reason strings
@@ -4302,11 +4304,6 @@ class MainActivity : ComponentActivity() {
     private fun syncSceneRoute() {
         sceneRoute = studioNav.current
         persistNav()
-    }
-
-    companion object {
-        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
-        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
     }
 
     /** Opens the page the floating card asked for (see FloatingControlService.EXTRA_OPEN_PAGE). */
