@@ -625,9 +625,11 @@ class RtmpBroadcastService : Service() {
                             appliedForceRenderFps, { SystemClock.elapsedRealtime() }) {
                             if (display === activeDisplay && !stopping) {
                                 if (forceRenderRetry.tryStart(publishedCaps.sessionId, admittedCap, SystemClock.elapsedRealtime())) {
-                                    try {
+                                    val appliedCap = try {
                                         // Coherently cap encoder input limiter, GL timestamps and
-                                        // ForceRenderer — not just the GL draw cadence.
+                                        // ForceRenderer — not just the GL draw cadence. The return
+                                        // value is clamped to the prepared encoder rate; report
+                                        // that truthfully instead of assuming the requested cap.
                                         activeDisplay.setRuntimeEncodedFpsCap(admittedCap)
                                     } catch (error: RuntimeException) {
                                         // The coordinator lock is still held here, so a
@@ -639,8 +641,12 @@ class RtmpBroadcastService : Service() {
                                     forceRenderRetry.returned(publishedCaps.sessionId, admittedCap)
                                     coordinator.reportSharedForceRender(publishedCaps.sessionId, admittedCap,
                                         SystemClock.elapsedRealtime(), returned = true)
-                                    appliedForceRenderFps = admittedCap
-                                    ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                                    appliedForceRenderFps = appliedCap
+                                    ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedCap, true)
+                                    if (appliedCap != admittedCap) {
+                                        recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                                            "component=thermal_actuator stage=clamped_to_prepared_encoder requested=$admittedCap applied=$appliedCap")
+                                    }
                                 } else if (forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap)) {
                                     ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, false, exhausted = true)
                                 }

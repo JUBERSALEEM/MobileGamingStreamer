@@ -312,6 +312,7 @@ internal object PipelineRecording {
         val forceRender = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.snapshot()
         val monitorNow = SystemClock.elapsedRealtime()
+        val vitals = asi.vitalsSnapshot()
         val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
         val captureHealth = JSONObject().put("state", capture.sessionState)
             .put("projectionActive", capture.projectionActive).put("virtualDisplayActive", capture.virtualDisplayActive)
@@ -407,6 +408,20 @@ internal object PipelineRecording {
             .put("thermalHeadroomForecastSeconds", 10)
             .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
             .putNullable("thermalMonitorObservationAgeMs", monitor.atMs.takeIf { it > 0L }?.let { (monitorNow - it).coerceAtLeast(0L) })
+            // Bounded thermal/vitals evidence: battery temperature is explicitly a battery
+            // proxy, never SoC/CPU temperature; CPU share is an estimate; missing or stale
+            // readings stay null (never a cool or healthy claim). No identifiers or tokens.
+            .put("batteryTemperatureProxyNote", "battery temperature proxy, not SoC/CPU temperature")
+            .putNullable("batteryTempProxyDeciC", vitals?.batteryTempDeciC)
+            .putNullable("batteryTempProxySampleAgeMs", vitals?.atMs?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .putNullable("cpuPercentEstimate", vitals?.processCpuPercent?.toDouble())
+            .putNullable("powerSaveMode", vitals?.powerSaveMode)
+            .putNullable("systemLowMemory", asi.memoryLow)
+            .putNullable("memorySampleAgeMs", asi.memoryAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .putNullable("thermalPolicyLevel", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.smartAutoDecision?.thermalLevel?.name)
+            .putNullable("thermalPolicyAction", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.smartAutoDecision?.action?.name)
+            .put("encodedCapSessionId", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.encodedCaps.sessionId)
+            .put("encodedCapActuatorState", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState.result)
             .put("localMonitorPolicy", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.message)
             .put("localMonitorBudgetFps", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.previewFps)
             .put("localMonitorThermallyConstrained", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained)

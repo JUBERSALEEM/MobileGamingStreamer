@@ -85,10 +85,18 @@ object ThermalWorkloadMonitor {
     internal data class EncodedCaps(val sessionId: Long, val fps: List<Int>)
     @Volatile internal var encodedCaps = EncodedCaps(0, emptyList()); private set
     val encodedAdmissionCaps: List<Int> get() = encodedCaps.fps
-    internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
+    /**
+     * One session-wide advisory clamp shared by the source submission cadence
+     * and the published encoded caps. Applying it in both places prevents the
+     * classic GL render loop from drawing frames that VideoEncoder.fpsLimiter
+     * will immediately drop, while never raising a limit above the ASI plan.
+     */
+    internal fun effectiveEncodedCap(commandedFps: Int): Int {
         val advisory = smartAutoAdvisoryCapFps
-        val clamped = if (advisory != null) caps.map { minOf(it, advisory) } else caps
-        encodedCaps = EncodedCaps(sessionId, clamped.take(3).map { it.coerceIn(1, 120) })
+        return (if (advisory != null) minOf(commandedFps, advisory) else commandedFps).coerceIn(1, 120)
+    }
+    internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
+        encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(3))
     }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()

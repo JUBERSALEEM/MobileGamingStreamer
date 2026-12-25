@@ -343,11 +343,23 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 false
                             }
                         }) { accepted ->
-                            val plan = accepted.plan
+                            val acceptedPlan = accepted.plan
+                            val commanded = acceptedPlan.groups.getValue("shared")
+                            // Coherence with the classic encoded actuator: the Smart Auto
+                            // advisory cap is also applied to the source submission clock,
+                            // so GL does not render frames that VideoEncoder.fpsLimiter
+                            // will drop after T04 publishes the same effective cap.
+                            val effectiveCap = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor
+                                .effectiveEncodedCap(commanded.commandedFps)
+                            val effectivePlan = commanded.copy(
+                                recommendedFps = minOf(commanded.recommendedFps, effectiveCap),
+                                commandedFps = effectiveCap)
+                            val plan = acceptedPlan.copy(
+                                groups = acceptedPlan.groups + ("shared" to effectivePlan))
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
                                 clock, plan.groups.getValue("shared"))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
-                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(appliedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
                                 "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + (audio?.encoded ?: "UNKNOWN"))))
                             swapPressure = false
