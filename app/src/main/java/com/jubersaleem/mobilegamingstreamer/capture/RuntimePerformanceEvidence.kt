@@ -297,7 +297,10 @@ internal class RuntimePerformanceEvidence(
         if (batteryTempDeciC != null && batteryTempDeciC >= 430) {
             reasons += "elevated battery temperature (${batteryTempDeciC / 10.0}°C; battery proxy, not SoC)"
         }
-        val thermalSeverity = if (rank(batteryThermalSeverity) > rank(platformThermalSeverity))
+        // Missing battery temperature is neutral (never a cool claim): it cannot
+        // degrade a known platform verdict or restore a hot one.
+        val thermalSeverity = if (batteryThermalSeverity != Severity.UNKNOWN &&
+            rank(batteryThermalSeverity) > rank(platformThermalSeverity))
             batteryThermalSeverity else platformThermalSeverity
 
         val cpuPercent = device.cpuPercent?.takeIf { it.isFinite() && it >= 0.0 && it <= 100.0 }

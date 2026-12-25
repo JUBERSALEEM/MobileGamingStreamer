@@ -602,12 +602,13 @@ class RtmpBroadcastService : Service() {
                     update(currentMessage)
                 }
                 val outputSafety = ThermalWorkloadMonitor.outputState.value
-                // T04: align the forced-render cadence with the governor-admitted
-                // encoded cap. setForceRender was set once at start to the requested
-                // profile FPS; without this, a governor-reduced encoded target (T02/T03)
-                // leaves the forced-render path running at the requested rate, so
-                // source-side FPS reduction does not reduce actual downstream GL/encoder
-                // work. Realigning on the admitted cap makes the reduction bite the real
+                // T04: align the runtime encoded-FPS cap with the governor-admitted
+                // encoded cap. setRuntimeEncodedFpsCap was set once at start to the
+                // requested profile FPS; without this, a governor-reduced encoded
+                // target (T02/T03) leaves the encoder input limiter, GL timestamps and
+                // forced-render path at the requested rate, so source-side FPS
+                // reduction does not reduce actual downstream GL/encoder work.
+                // Realigning on the admitted cap makes the reduction bite the real
                 // render/encoder cadence, not just the source clock. The governor's own
                 // floors (critical 15, severe half-request) govern the value; no new
                 // policy or thread is introduced. Isolated slow consumers and the OS
@@ -625,7 +626,9 @@ class RtmpBroadcastService : Service() {
                             if (display === activeDisplay && !stopping) {
                                 if (forceRenderRetry.tryStart(publishedCaps.sessionId, admittedCap, SystemClock.elapsedRealtime())) {
                                     try {
-                                        activeDisplay.getGlInterface().setForceRender(true, admittedCap)
+                                        // Coherently cap encoder input limiter, GL timestamps and
+                                        // ForceRenderer — not just the GL draw cadence.
+                                        activeDisplay.setRuntimeEncodedFpsCap(admittedCap)
                                     } catch (error: RuntimeException) {
                                         // The coordinator lock is still held here, so a
                                         // newer owner command cannot overtake this failure.
@@ -3339,8 +3342,9 @@ class RtmpBroadcastService : Service() {
             // This is a single-source scene for now; custom top/bottom scene layers
             // require the separate scene-compositor milestone.
             stream.getGlInterface().setStreamIsPortrait(portrait)
-            // Keep static-screen fallback frames on the same cadence as the selected stream profile.
-            stream.getGlInterface().setForceRender(true, activeProfile.fps)
+            // Keep encoder limiter, GL timestamps and static-screen fallback frames
+            // coherently on the same cadence as the selected stream profile.
+            stream.setRuntimeEncodedFpsCap(activeProfile.fps)
             appliedForceRenderFps = activeProfile.fps
             ThermalWorkloadMonitor.publishForceRender(activeProfile.fps, appliedForceRenderFps, true)
             display = stream

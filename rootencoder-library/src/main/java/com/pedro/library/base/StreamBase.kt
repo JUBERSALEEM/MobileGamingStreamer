@@ -284,6 +284,26 @@ abstract class StreamBase(
   }
 
   /**
+   * Apply a runtime encoded-FPS cap to ALL cadence actuators coherently:
+   * the encoder input frame limiter (which gates frames offered to MediaCodec),
+   * the GL timestamp/limiter, and the static-screen ForceRenderer. Without the
+   * encoder limiter, lowering only the GL force-render cadence leaves
+   * VideoEncoder.fpsLimiter and GlTimestamp at the prepared FPS.
+   *
+   * [capFps] null or <= 0 restores the prepared FPS. Never raises above it.
+   * Returns the applied cap. Does not change resolution or bitrate.
+   */
+  fun setRuntimeEncodedFpsCap(capFps: Int?): Int {
+    val prepared = videoEncoder.fps
+    val applied = if (capFps == null || capFps <= 0) prepared else minOf(prepared, capFps)
+    videoEncoder.setForceFps(applied)
+    videoEncoderRecord.setForceFps(applied)
+    glInterface.forceFpsLimit(applied)
+    glInterface.setForceRender(true, applied)
+    return applied
+  }
+
+  /**
    * @param codecTypeVideo force type codec used. FIRST_COMPATIBLE_FOUND, SOFTWARE, HARDWARE
    * @param codecTypeAudio force type codec used. FIRST_COMPATIBLE_FOUND, SOFTWARE, HARDWARE
    */
