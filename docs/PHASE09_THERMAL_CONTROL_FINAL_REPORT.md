@@ -1,7 +1,7 @@
 # Phase 9 — Final Thermal Control Integration & Performance Optimization Report
 
 **Branch:** `arena/5d8f3871-mobilegamingstreamer`
-**Final HEAD (clean, local == origin):** `27782b8474495ca0599d82810028437dee3ff179`
+**Verified production/test HEAD:** `27782b8474495ca0599d82810028437dee3ff179` (subsequent commits on top are documentation-only; worktree clean, local == origin)
 **Base commit:** `cf2c496fc3153103b672c89f4ad4847a6fbe18a5`
 **Preserved milestones:** `cb80945` (consent/startup + thermal admission), `43e0551` (`StreamBase.setRuntimeEncodedFpsCap` actuator)
 
