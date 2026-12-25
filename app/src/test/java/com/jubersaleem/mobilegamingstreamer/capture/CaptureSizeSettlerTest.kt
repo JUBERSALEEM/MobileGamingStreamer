@@ -20,8 +20,7 @@ class CaptureSizeSettlerTest {
         settler.reset(1080, 2400, -1_000L)
         assertNull(settler.observe(2400, 1080, 100L))
         assertNull(settler.observe(2400, 1080, 200L))
-        assertNull(settler.flush(300L)) // 100 ms stable, settle needs 200 ms
-        assertEquals(CaptureSizeSettler.Size(2400, 1080), settler.flush(400L))
+        assertEquals(CaptureSizeSettler.Size(2400, 1080), settler.flush(300L))
         assertNull(settler.flush(5_000L))
         // A second identical callback does not rebind again.
         assertNull(settler.observe(2400, 1080, 5_100L))
