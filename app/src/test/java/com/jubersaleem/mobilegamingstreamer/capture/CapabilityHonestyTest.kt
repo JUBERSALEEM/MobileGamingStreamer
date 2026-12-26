@@ -65,7 +65,7 @@ class CapabilityHonestyTest {
 
     @Test
     fun userSelected2k60IsPreserved() {
-        assertEquals(18_000_000, BitratePolicy.defaultBitrate("1440p", 60))
+        assertEquals(22_000_000, BitratePolicy.defaultBitrate("1440p", 60))
         assertEquals(18_000_000, BitratePolicy.clampBitrate("1440p", 60, 18_000_000))
     }
 }

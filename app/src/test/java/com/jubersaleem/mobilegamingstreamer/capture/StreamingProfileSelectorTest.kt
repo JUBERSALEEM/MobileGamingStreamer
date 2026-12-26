@@ -304,6 +304,19 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun autoPreservesReal2KClarityWhen2K60IsUnavailable() {
+        // A device that can encode 2560x1440@30 but not @60 must keep real
+        // 2K pixels instead of silently substituting 1080p60 (which looks
+        // like 1080p on a 2K display).
+        val evidence = device(encoder({ w, h, f -> (f == 30 && w * h <= px2k) || (f == 60 && w * h <= px1080) }))
+        val s = one(profile("1440p", 60), StreamingMode.AUTO, evidence)
+        assertEquals("1440p", s.selected?.quality)
+        assertEquals(30, s.selected?.fps)
+        assertTrue(s.adjusted)
+        assertTrue(s.reason, s.reason.contains("Your saved 2K60 is unchanged."))
+    }
+
+    @Test
     fun autoPrefersVerifiedLowerSettingOverUnverifiedHigherOne() {
         val evidence = device(encoder({ w, h, _ -> if (w * h > px1080) null else true }))
         val s = one(profile("1440p", 60), StreamingMode.AUTO, evidence)

@@ -531,7 +531,13 @@ private fun atMost(rung: Rung, cap: Rung): Boolean = rung.pixels <= cap.pixels &
  */
 private fun candidatesFor(mode: StreamingMode, requested: Rung): List<Rung> = when (mode) {
     StreamingMode.AUTO -> ALL_RUNGS
-        .sortedWith(compareByDescending<Rung> { it.fps }.thenByDescending { it.pixels })
+        .sortedWith(if (requested.quality == "1440p") {
+            // Clarity-first for 2K: if 2K60 is unsupported, keep 2K30 (real
+            // 2560x1440 picture) before dropping to an upscaled-looking 1080p60.
+            compareByDescending<Rung> { it.pixels }.thenByDescending { it.fps }
+        } else {
+            compareByDescending<Rung> { it.fps }.thenByDescending { it.pixels }
+        })
     StreamingMode.HIGH_QUALITY -> ALL_RUNGS
         .filter { atMost(it, requested) }
         .sortedWith(compareByDescending<Rung> { it.pixels }.thenByDescending { it.fps })

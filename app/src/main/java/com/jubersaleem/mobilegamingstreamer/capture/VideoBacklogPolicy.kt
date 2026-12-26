@@ -12,22 +12,28 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * make the other destination's sends bursty, so the policy is per output.
  *
  * Behaviour:
- * - Below the high-water mark every frame is sent.
- * - At or above the high-water mark video stops being sent. Frames are dropped
- *   and the encoder is asked for a keyframe once. Dropping a delta frame breaks
- *   the reference chain, so sending resumes only at a keyframe.
- * - Resumption needs a keyframe AND a queue at or below the low-water mark.
- *   The gap between the two marks prevents flapping.
+ * - Below the soft high-water mark every frame is sent normally.
+ * - At or above the soft mark, one in four video frames is shed to drain a
+ *   developing backlog without a visible freeze and without breaking the
+ *   reference chain (an IDR is NOT forced). Audio is never dropped.
+ * - At the hard mark, video is fully withheld and the encoder is asked for a
+ *   keyframe once. Sending resumes only at a keyframe AND a queue at or below
+ *   the low-water mark; the gap between the marks prevents flapping.
  * - Audio is never handled here. The shared audio stream is never dropped.
  */
 class VideoBacklogPolicy(
     private val highWater: Int,
-    private val lowWater: Int
+    private val lowWater: Int,
+    private val softWater: Int = (highWater * 3) / 4
 ) {
     init {
         require(highWater > 0) { "highWater must be positive" }
         require(lowWater in 0 until highWater) { "lowWater must be below highWater" }
+        require(softWater in lowWater..highWater) { "softWater must be between lowWater and highWater" }
     }
+
+    /** Shed every fourth frame while queues are building, before a hard freeze. */
+    private var cadence: Int = 0
 
     enum class Action {
         /** Send this frame. */
@@ -55,7 +61,13 @@ class VideoBacklogPolicy(
      */
     fun onVideoFrame(queuedItems: Int, isKeyframe: Boolean): Action {
         if (!dropping) {
-            if (queuedItems < highWater) return Action.SEND
+            if (queuedItems < softWater) return Action.SEND
+            if (queuedItems < highWater) {
+                // Gentle shedding keeps motion alive on a briefly congested
+                // socket instead of a 1-2 s hard video freeze.
+                cadence++
+                return if (cadence % 4 == 0) Action.DROP else Action.SEND
+            }
             dropping = true
             droppedFrames++
             return Action.DROP_AND_REQUEST_KEYFRAME

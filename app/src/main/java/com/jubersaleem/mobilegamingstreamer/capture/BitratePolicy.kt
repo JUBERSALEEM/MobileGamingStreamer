@@ -14,8 +14,10 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * Ranges are conservative starting points for H.264 screen content
  * over RTMP (gameplay needs headroom over talking heads; 60 FPS
  * needs headroom over 30). They are guidance, not measured science,
- * and the UI labels them as such. The 18 Mbps global ceiling matches
- * the pre-existing on-the-fly clamp.
+ * and the UI labels them as such. The 25 Mbps global ceiling matches
+ * DestinationProfileRules.MAX_VIDEO_KBPS, so a user-selected 2K bitrate is
+ * never silently clamped down to 18 Mbps on the live setter path; the ABR
+ * governor still protects weaker uplinks from actual socket pressure.
  *
  * Pure Kotlin with no Android dependencies.
  */
@@ -23,19 +25,22 @@ object BitratePolicy {
     data class Range(val minBps: Int, val defaultBps: Int, val maxBps: Int)
 
     /** Mbps presets shared by the workspace selector and the overlay row. */
-    val PRESETS_MBPS = listOf(4, 6, 8, 12, 16, 18)
+    val PRESETS_MBPS = listOf(4, 6, 8, 12, 16, 18, 20, 25)
 
     const val GLOBAL_MIN_BPS = 500_000
-    const val GLOBAL_MAX_BPS = 18_000_000
+    const val GLOBAL_MAX_BPS = 25_000_000
 
     fun rangeFor(quality: String, fps: Int): Range {
         val sixty = fps >= 60
         return when (quality) {
             "720p" -> if (sixty) Range(3_000_000, 6_000_000, 9_000_000)
             else Range(2_000_000, 4_000_000, 6_000_000)
-            "1440p" -> if (sixty) Range(10_000_000, 18_000_000, 18_000_000)
-            else Range(8_000_000, 14_000_000, 16_000_000)
-            else -> if (sixty) Range(6_000_000, 12_000_000, 16_000_000)
+            // 2K (2560x1440) gameplay needs real bitrate headroom to look sharper
+            // than an upscaled 1080p stream; defaults are raised and the ceiling
+            // now reaches the profile's 25 Mbps rail instead of stopping at 18.
+            "1440p" -> if (sixty) Range(12_000_000, 22_000_000, 25_000_000)
+            else Range(10_000_000, 18_000_000, 22_000_000)
+            else -> if (sixty) Range(6_000_000, 14_000_000, 18_000_000)
             else Range(4_000_000, 8_000_000, 12_000_000)
         }
     }

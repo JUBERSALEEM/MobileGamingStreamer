@@ -283,7 +283,7 @@ class DestinationProfileEditorTest {
         assertEquals(60, entry.fps)
         assertEquals("LANDSCAPE", entry.orientation)
         // 1440p60 policy default (see DestinationProfileRules).
-        assertEquals(18_000, entry.videoBitrateKbps)
+        assertEquals(22_000, entry.videoBitrateKbps)
     }
 
     @Test
@@ -335,7 +335,7 @@ class DestinationProfileEditorTest {
         assertEquals(60, DestinationProfileRules.snapFps(profile.fps))
         assertEquals(OutputOrientation.LANDSCAPE, profile.orientation)
         assertEquals(2560 to 1440, profile.dimensions())
-        assertEquals(18_000, profile.effectiveVideoBitrateKbps())
+        assertEquals(22_000, profile.effectiveVideoBitrateKbps())
         // The session-level CdnProfile mapping is untouched by Stage 0.
         assertEquals(2560, profile.dimensions().first)
     }

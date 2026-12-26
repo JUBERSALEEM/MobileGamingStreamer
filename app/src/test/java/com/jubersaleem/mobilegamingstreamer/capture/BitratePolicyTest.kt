@@ -12,9 +12,9 @@ class BitratePolicyTest {
         assertEquals(4_000_000, BitratePolicy.defaultBitrate("720p", 30))
         assertEquals(6_000_000, BitratePolicy.defaultBitrate("720p", 60))
         assertEquals(8_000_000, BitratePolicy.defaultBitrate("1080p", 30))
-        assertEquals(12_000_000, BitratePolicy.defaultBitrate("1080p", 60))
-        assertEquals(14_000_000, BitratePolicy.defaultBitrate("1440p", 30))
-        assertEquals(18_000_000, BitratePolicy.defaultBitrate("1440p", 60))
+        assertEquals(14_000_000, BitratePolicy.defaultBitrate("1080p", 60))
+        assertEquals(18_000_000, BitratePolicy.defaultBitrate("1440p", 30))
+        assertEquals(22_000_000, BitratePolicy.defaultBitrate("1440p", 60))
     }
 
     @Test
@@ -32,7 +32,7 @@ class BitratePolicyTest {
         assertEquals(12_000_000, BitratePolicy.clampBitrate("1080p", 30, 18_000_000))
         assertEquals(4_000_000, BitratePolicy.clampBitrate("1080p", 30, 1_000_000))
         assertEquals(6_000_000, BitratePolicy.clampBitrate("720p", 30, 18_000_000))
-        assertEquals(18_000_000, BitratePolicy.clampBitrate("1440p", 60, 24_000_000))
+        assertEquals(24_000_000, BitratePolicy.clampBitrate("1440p", 60, 24_000_000))
     }
 
     @Test
@@ -48,7 +48,7 @@ class BitratePolicyTest {
         // The profile floor/ceiling bind first (2M > global 500k);
         // the global rails are a backstop that never widens a profile.
         assertEquals(2_000_000, BitratePolicy.clampBitrate("720p", 30, 100))
-        assertEquals(18_000_000, BitratePolicy.clampBitrate("1440p", 60, 99_000_000))
+        assertEquals(25_000_000, BitratePolicy.clampBitrate("1440p", 60, 99_000_000))
         assertTrue(BitratePolicy.rangeFor("720p", 30).minBps >= BitratePolicy.GLOBAL_MIN_BPS)
         assertTrue(BitratePolicy.rangeFor("1440p", 60).maxBps <= BitratePolicy.GLOBAL_MAX_BPS)
     }
@@ -57,7 +57,7 @@ class BitratePolicyTest {
     fun presetsStayWithinRange() {
         assertEquals(listOf(4, 6), BitratePolicy.presetsFor("720p", 30))
         assertEquals(listOf(6, 8, 12, 16), BitratePolicy.presetsFor("1080p", 60))
-        assertEquals(listOf(12, 16, 18), BitratePolicy.presetsFor("1440p", 60))
+        assertEquals(listOf(12, 16, 18, 20, 25), BitratePolicy.presetsFor("1440p", 60))
     }
 
     @Test
