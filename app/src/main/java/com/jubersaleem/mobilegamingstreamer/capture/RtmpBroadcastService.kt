@@ -1225,27 +1225,24 @@ class RtmpBroadcastService : Service() {
         }
         try {
             val gl = active.getGlInterface()
-            if (!VisualQualityPolicy.usesFilter(mode, custom)) {
-                if (visualFilterInstalled) {
-                    try {
-                        gl.removeFilter(0)
-                    } catch (_: Exception) {
-                    }
-                    visualFilterInstalled = false
-                    recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, "Standard (filter removed)")
-                }
-                return
-            }
-            val settings = VisualQualityPolicy.effective(mode, custom)
+            val graded = VisualQualityPolicy.usesFilter(mode, custom)
+            // Pixel crispness is a baseline quality property, not an optional
+            // color grade: even STANDARD installs a single halo-clamped luma
+            // unsharp pass so bilinear capture upscaling never looks blurry.
+            // An ENHANCED/CUSTOM sharpness above the floor is preserved.
+            val settings = if (graded) VisualQualityPolicy.effective(mode, custom)
+            else VisualQualitySettings(sharpness = PixelClarity.UNSHARP_STRENGTH)
+            val applied = settings.copy(sharpness = PixelClarity.sharpnessFloor(settings.sharpness))
             val filter = visualFilter ?: EnhancedSdrFilterRender().also { visualFilter = it }
-            filter.apply(settings)
+            filter.apply(applied)
             if (visualFilterInstalled) {
                 gl.setFilter(0, filter)
             } else {
                 gl.addFilter(filter)
             }
             visualFilterInstalled = true
-            recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, mode.name)
+            recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED,
+                if (graded) mode.name else "Standard + pixel clarity")
         } catch (error: Exception) {
             visualFilterInstalled = false
             try {

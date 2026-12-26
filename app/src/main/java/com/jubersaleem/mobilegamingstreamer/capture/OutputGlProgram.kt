@@ -26,6 +26,8 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
     private var aPosition = 0
     private var aTexCoord = 0
     private var uSTMatrix = 0
+    private var uTexel = 0
+    private var uClarity = 0
 
     private val quad = floatBufferOf(
         -1f, -1f,
@@ -61,8 +63,21 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         #endif
         varying vec2 vTextureCoord;
         uniform samplerExternalOES sTexture;
+        uniform vec2 uTexel;
+        uniform float uClarity;
         void main() {
-            gl_FragColor = texture2D(sTexture, vTextureCoord);
+            vec4 c = texture2D(sTexture, vTextureCoord);
+            if (uClarity > 0.0) {
+                vec3 w = vec3(0.2126, 0.7152, 0.0722);
+                float l0 = dot(c.rgb, w);
+                float l1 = dot(texture2D(sTexture, vTextureCoord + vec2(uTexel.x, 0.0)).rgb, w);
+                float l2 = dot(texture2D(sTexture, vTextureCoord - vec2(uTexel.x, 0.0)).rgb, w);
+                float l3 = dot(texture2D(sTexture, vTextureCoord + vec2(0.0, uTexel.y)).rgb, w);
+                float l4 = dot(texture2D(sTexture, vTextureCoord - vec2(0.0, uTexel.y)).rgb, w);
+                float delta = clamp((l0 - (l1 + l2 + l3 + l4) * 0.25) * uClarity, -0.06, 0.06);
+                c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
+            }
+            gl_FragColor = c;
         }
     """.trimIndent()
 
@@ -89,6 +104,8 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         aPosition = GLES20.glGetAttribLocation(program, "aPosition")
         aTexCoord = GLES20.glGetAttribLocation(program, "aTextureCoord")
         uSTMatrix = GLES20.glGetUniformLocation(program, "uSTMatrix")
+        uTexel = GLES20.glGetUniformLocation(program, "uTexel")
+        uClarity = GLES20.glGetUniformLocation(program, "uClarity")
         return true
     }
 
@@ -126,6 +143,9 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
             cropBottom - cropTop
         )
         GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, stMatrix, 0)
+        GLES20.glUniform2f(uTexel, PixelClarity.texelStep(destWidth), PixelClarity.texelStep(destHeight))
+        GLES20.glUniform1f(uClarity,
+            if (destWidth > 0 && destHeight > 0) PixelClarity.UNSHARP_STRENGTH else 0f)
 
         // Clear the ENTIRE canvas first (full-output viewport), otherwise
         // letterbox bars would keep whatever the previous frame left there.

@@ -94,6 +94,8 @@ internal class DirectSceneGlRenderer {
         val dim = GL.glGetUniformLocation(program, "dimming")
         val wash = GL.glGetUniformLocation(program, "wash")
         val source = GL.glGetUniformLocation(program, "source")
+        val texel = GL.glGetUniformLocation(program, "texel")
+        val clarity = GL.glGetUniformLocation(program, "clarity")
     }
     private val locations = mutableMapOf<Int, Locations>()
     private var oesProgram = 0
@@ -343,6 +345,14 @@ internal class DirectSceneGlRenderer {
         GL.glUniformMatrix4fv(handles.transform, 1, false, matrix, 0)
         GL.glUniform1f(handles.opacity, alpha.coerceIn(0f, 1f))
         GL.glUniform2f(handles.step, blurX, blurY)
+        // Only the screen (OES) draw is sharpened: overlays, imported media,
+        // blurred backgrounds and transitions stay byte-identical. Blurred
+        // screen draws skip crispness so the blur radius is never sharpened.
+        if (oes) {
+            val crisp = if (blurX == 0f && blurY == 0f) PixelClarity.UNSHARP_STRENGTH else 0f
+            GL.glUniform2f(handles.texel, PixelClarity.texelStep(width), PixelClarity.texelStep(height))
+            GL.glUniform1f(handles.clarity, crisp)
+        }
         GL.glUniform1f(handles.dim, dim)
         GL.glUniform4f(handles.wash,
             (tint ushr 16 and 255) / 255f, (tint ushr 8 and 255) / 255f, (tint and 255) / 255f, tintAlpha)
@@ -367,6 +377,19 @@ internal class DirectSceneGlRenderer {
         """.trimIndent())
         val header = if (oes) "#extension GL_OES_EGL_image_external : require\n" else ""
         val sampler = if (oes) "samplerExternalOES" else "sampler2D"
+        val clarityUniforms = if (oes) "uniform vec2 texel; uniform float clarity;" else ""
+        val clarityPass = if (oes) """
+                if (clarity > 0.0) {
+                    vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+                    float l0 = dot(c.rgb, lumaW);
+                    float l1 = dot(texture2D(source, uv + vec2(texel.x, 0.0)).rgb, lumaW);
+                    float l2 = dot(texture2D(source, uv - vec2(texel.x, 0.0)).rgb, lumaW);
+                    float l3 = dot(texture2D(source, uv + vec2(0.0, texel.y)).rgb, lumaW);
+                    float l4 = dot(texture2D(source, uv - vec2(0.0, texel.y)).rgb, lumaW);
+                    float delta = clamp((l0 - (l1 + l2 + l3 + l4) * 0.25) * clarity, -0.06, 0.06);
+                    c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
+                }
+        """.trimIndent() else ""
         val fragment = shader(GL.GL_FRAGMENT_SHADER, header + """
             #ifdef GL_FRAGMENT_PRECISION_HIGH
             precision highp float;
@@ -374,7 +397,7 @@ internal class DirectSceneGlRenderer {
             precision mediump float;
             #endif
             uniform $sampler source; uniform float opacity; uniform vec2 stepUV;
-            uniform float dimming; uniform vec4 wash; varying vec2 uv;
+            uniform float dimming; uniform vec4 wash; $clarityUniforms varying vec2 uv;
             void main() {
                 vec4 c=texture2D(source,uv);
                 if (stepUV.x != 0.0 || stepUV.y != 0.0) {
@@ -384,6 +407,7 @@ internal class DirectSceneGlRenderer {
                 c+=(texture2D(source,uv+stepUV*3.0)+texture2D(source,uv-stepUV*3.0))*0.054054;
                 c+=(texture2D(source,uv+stepUV*4.0)+texture2D(source,uv-stepUV*4.0))*0.016216;
                 }
+                $clarityPass
                 c.rgb=c.rgb*(1.0-dimming); c.rgb=mix(c.rgb,wash.rgb*c.a,wash.a);
                 gl_FragColor=c*opacity;
             }

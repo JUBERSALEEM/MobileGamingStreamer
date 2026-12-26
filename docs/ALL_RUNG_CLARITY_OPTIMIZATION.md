@@ -78,3 +78,34 @@ not resolution:
   perceptual "2K" sharpness and receiver-side stall elimination depend on the
   device's MediaCodec behavior, uplink and destination ingest, which cannot be
   confirmed statically.
+
+## Pixel-crispness pass (follow-up: "looks blurry even after bitrate boost")
+Further audit found the real pixel-path cause of softness, independent of bitrate:
+
+- `OutputGlProgram` (independent dual-output draw) was a single `texture2D`
+  bilinear fetch with **no sharpening**, and `RtmpBroadcastService` blocks the
+  optional visual-quality filter for independent outputs.
+- `DirectSceneGlRenderer` also sampled the capture OES texture with plain
+  `GL_LINEAR`. Because Android's MediaProjection VirtualDisplay mirrors the
+  phone's physical panel (often 1080p-class), drawing that capture into a
+  2560×1440 canvas is a **bilinear upscale** — inherently soft 2K regardless of
+  22 Mbps encoding.
+- Classic single-display mode defaulted to `VisualQualityMode.STANDARD` (no
+  filter), so it had no crispness either.
+
+### Fix (bitrate ceiling unchanged at 25 Mbps)
+- Added pure kernel `PixelClarity` (`UNSHARP_STRENGTH = 0.45`,
+  `RADIUS_OUTPUT_PX = 1.5`, `LUMA_DELTA_CLAMP = 0.06`) with JVM unit tests.
+- `OutputGlProgram.fragmentShader`: halo-clamped BT.709 luma unsharp mask on
+  the **output pixel grid** (`texelStep(destWidth/destHeight)`), applied to
+  every independent 720p/1080p/2K output.
+- `DirectSceneGlRenderer`: same unsharp pass, **OES screen draws only**, skipped
+  for blurred backgrounds; overlays, media and transitions stay unchanged.
+- `RtmpBroadcastService.applyVisualQuality`: installs the single
+  `EnhancedSdrFilterRender` with a `PixelClarity.sharpnessFloor(0.45)` even in
+  STANDARD mode; ENHANCED/CUSTOM grades above the floor are preserved.
+- Static wiring guards: `scripts/test_pixel_clarity_wiring.py` (5 tests).
+
+Perceptual improvement still requires device confirmation (panel resolution,
+game render resolution, destination re-encode), but the app-side bilinear
+softness and filter gap are now closed at every rung.
