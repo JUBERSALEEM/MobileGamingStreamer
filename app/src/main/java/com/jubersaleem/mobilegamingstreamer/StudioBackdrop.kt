@@ -104,7 +104,8 @@ internal fun DrawScope.drawStudioBackdrop(
     // field with pastel pigment pools, so the page root and every card share
     // one coherent pastel family instead of a cold grey canvas.
     if (!p.isDark && p.material == MgsMaterial.CLAY) {
-        drawRect(mixColor(pageBrush, Color(0xFFF7F4FD), .55f), size = extent)
+        drawRect(pageBrush, size = extent)
+        drawRect(Color(0xFFF7F4FD).copy(alpha = .55f), size = extent)
         val pastelPools = listOf(
             Offset(.05f, .10f) to ClayPigment.Lavender,
             Offset(.90f, .18f) to ClayPigment.Blush,

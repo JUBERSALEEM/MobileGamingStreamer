@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
+import com.jubersaleem.mobilegamingstreamer.ClayAccent
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayPageHeader
 import com.jubersaleem.mobilegamingstreamer.ClayPigment

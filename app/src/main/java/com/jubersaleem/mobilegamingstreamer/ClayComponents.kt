@@ -80,7 +80,7 @@ enum class ClayButtonStyle { Filled, Raised, Inset }
  * Warning is amber (degraded or action-needed states that are not errors)
  * and Alert is red, reserved for errors and destructive states.
  */
-enum class ClayTone { Live, Active, Idle, Accent, Warning, Alert }
+enum class ClayTone { Live, Active, Idle, Accent, Info, Warning, Alert }
 
 /** One destination of the clay navigation dock. */
 data class ClayNavItem(

@@ -59,6 +59,7 @@ internal fun ClayTone.accent(): ClayAccent = when (this) {
     ClayTone.Active -> ClayAccent.Success
     ClayTone.Idle -> ClayAccent.Primary
     ClayTone.Accent -> ClayAccent.Primary
+    ClayTone.Info -> ClayAccent.Info
     ClayTone.Warning -> ClayAccent.Warning
     ClayTone.Alert -> ClayAccent.Danger
 }

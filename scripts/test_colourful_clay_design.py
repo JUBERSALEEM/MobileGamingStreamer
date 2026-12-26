@@ -115,6 +115,26 @@ class ColourfulClayDesignTest(unittest.TestCase):
         for rel in pigmented_pages:
             self.assertIn("ClayPigment", (page_dir / rel).read_text(), rel)
 
+    def test_shared_symbols_and_imports_are_resolvable(self):
+        # Regression guard for Kotlin compile errors that static string checks
+        # previously missed: enum values, root-package imports and Brush/Color.
+        components = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayComponents.kt").read_text()
+        tone_enum = components.split("enum class ClayTone {", 1)[1].split("}", 1)[0]
+        for tone in set(re.findall(r"ClayTone\.([A-Z][A-Za-z0-9_]*)", "\n".join(
+                p.read_text() for p in (APP / "java").rglob("*.kt")))):
+            self.assertIn(tone, tone_enum, f"ClayTone.{tone} is not declared")
+        self.assertIn("ClayTone.Info -> ClayAccent.Info",
+                      (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayAccent.kt").read_text())
+        for rel, symbol in [
+            ("ProductPages.kt", "import androidx.compose.foundation.layout.Box"),
+            ("studio/accounts/AccountsPage.kt", "import com.jubersaleem.mobilegamingstreamer.ClayAccent"),
+            ("studio/chat/ChatStatusPanel.kt", "import com.jubersaleem.mobilegamingstreamer.ClayPigment"),
+        ]:
+            self.assertIn(symbol, (APP / "java" / "com/jubersaleem/mobilegamingstreamer" / rel).read_text(), rel)
+        backdrop = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/StudioBackdrop.kt").read_text()
+        self.assertIn("drawRect(pageBrush, size = extent)", backdrop)
+        self.assertIn("drawRect(Color(0xFFF7F4FD).copy(alpha = .55f), size = extent)", backdrop)
+
 
 if __name__ == "__main__":
     unittest.main()
