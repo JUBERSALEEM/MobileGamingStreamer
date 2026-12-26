@@ -70,7 +70,7 @@ class ThermalWorkloadPolicy {
     companion object {
         /** Critical OS or equivalent hot-battery/forecast evidence is not an appropriate
          * time to allocate a new GPU/codec session. Battery temperature is a proxy, not SoC. */
-        fun startRefusal(status: Int?, evidence: SessionAdmission.ThermalEvidence? = null): String? {
+        internal fun startRefusal(status: Int?, evidence: SessionAdmission.ThermalEvidence? = null): String? {
             val critical = status in 4..6 || evidence != null && (
                 evidence.thermalStatus in 4..6 ||
                     (evidence.batteryTempDeciC ?: 0) >= 480 ||
