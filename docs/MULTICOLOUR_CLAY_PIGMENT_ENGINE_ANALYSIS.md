@@ -109,6 +109,7 @@ No path disables or overrides the user's chosen StudioPalette or surface materia
 | Settings / About rows | `ClayMenuRow(pigment)`, `NeuRowCard(pigment)` (10 call sites), `AetherDestCard(pigment)` via `destinations.forEachIndexed`. |
 | Stat tiles / info tiles | `ClayStat(pigment)`, `AboutInfoTile(pigment)` via `ClayPigment.forCard(tileIndex)`. |
 | Section labels | `ClaySectionLabel(pigment)` optional pigment dot; About hero/approach/legal/developer cards use explicit hues matching the reference. |
+| **Nested inner surfaces (0.5.86)** | Every inner row/tile inside a card now has its own distinct pigment: `ClayKeyValueRow` **24/24**, `ClayStat` **5/5**, `ClayInstrumentBay` **7/7**, `ClayToggleRow` **4/4**, `ClayMenuRow` **3/3**, `NeuSwatchPill` **2/2**, plus per-option segmented hues in `ClayOptionGroup` / `NeuLiveQualityCard`, per-preset chips, butter `NeuStateLabel` status pills, white circular provider pedestals on Stream routing destination rows, and the Audio Mixer gain channels. Every nested surface uses `p.forPigment(...)` ink clamping; adjacent inner items never repeat a hue. |
 | Backdrop | Light-clay `#F7F4FD` field plus Lavender, Blush, Sky, Mint, Butter pastel pools. |
 | Circular icon language | `badgeFill` circular orbs in `ClayMenuRow`, `NeuRowCard`, `AetherDestCard` (52dp pedestal around 42dp `ProviderMark`), `AboutInfoTile`, `AboutApproachRow`, About hero (60dp) and developer card (48dp). |
 

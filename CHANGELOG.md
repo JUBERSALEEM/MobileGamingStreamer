@@ -1,3 +1,8 @@
+## 0.5.86-dev
+- Bump versionName from 0.5.85 to 0.5.86 and versionCode from 96 to 97 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Give every nested card, row, tile, pill and toggle its own distinct pastel/jewel pigment from the six-hue `ClayPigment` system: inner readout rows (`ClayKeyValueRow`), stat tiles (`ClayStat`), instrument bays (`ClayInstrumentBay`), toggle rows (`ClayToggleRow`), menu rows, segmented options, palette swatches, preset chips and Stream routing destination rows now each use a different hue with circular white icon pedestals and WCAG-clamped inks, matching the supplied ARCSTREAM screenshots.
+- Verified release APK compilation via CI (`51919082303`); physical-device visual, clarity, thermal and receiver validation remain PENDING.
+
 ## 0.5.85-dev
 - Bump versionName from 0.5.84 to 0.5.85 and versionCode from 95 to 96 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py` for a version-bumped release APK build. Development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
 - Upgrade claymorphism to the six-hue per-card `ClayPigment` engine (`Coral`, `Blush`, `Lavender`, `Butter`, `Sky`, `Mint`): distinct pastel/jewel clay gradients, hue-tinted shadows, circular white icon pedestals, and WCAG-safe per-card ink clamping across all 49 `ClaySurface` cards, settings/about rows, destination provider cards and stat tiles.
