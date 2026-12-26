@@ -87,12 +87,17 @@ class MultiStreamThermalOptimizationTest {
         assertEquals(30, pressured.plan.groups.getValue("a").commandedFps)
         assertEquals(30, pressured.plan.groups.getValue("b").commandedFps)
         assertTrue(pressured.explanations.getValue("a").contains("deviceHeatPressure=true"))
-        // Fresh cool vitals + cool OS status allow the 120 s gradual governor recovery.
-        asi.observeVitals(20_000L, batteryTempDeciC = 320, processCpuPercent = 20f)
-        val cool = tick(asi, 20_000L, 0, 0.2f, samples)
-        assertEquals(30, cool.plan.groups.getValue("a").commandedFps)
-        assertEquals(45, tick(asi, 140_000L, 0, 0.2f, samples).plan.groups.getValue("a").commandedFps)
-        assertEquals(60, tick(asi, 260_000L, 0, 0.2f, samples).plan.groups.getValue("a").commandedFps)
+    }
+
+    @Test fun deviceHeatRecoveryUsesGradualGovernorCooldown() {
+        val governor = EncodedWorkloadGovernor()
+        val signals = listOf(EncodedWorkloadGovernor.Signal("a", 60, false),
+            EncodedWorkloadGovernor.Signal("b", 60, false))
+        assertEquals(60, governor.update(0L, null, null, null, signals, deviceHeat = true).getValue("a").fps)
+        assertEquals(30, governor.update(10_000L, null, null, null, signals, deviceHeat = true).getValue("a").fps)
+        assertEquals(30, governor.update(20_000L, 0, 20_000L, 0.2f, signals).getValue("a").fps)
+        assertEquals(45, governor.update(140_000L, 0, 140_000L, 0.2f, signals).getValue("a").fps)
+        assertEquals(60, governor.update(260_000L, 0, 260_000L, 0.2f, signals).getValue("a").fps)
     }
 
     @Test fun smartAutoThermalWarningEncodedCapClampsBothDualGroups() {
@@ -135,6 +140,8 @@ class MultiStreamThermalOptimizationTest {
     @Test fun singleSlowDestinationStillDoesNotPunishHealthySiblingUnderAggregateRules() {
         val asi = AsiCoordinator()
         val samples = listOf(sample("slow", backpressured = true), sample("healthy"))
+        asi.observeVitals(0L, batteryTempDeciC = 320, processCpuPercent = 20f)
+        tick(asi, 0L, 0, 0.2f, samples)
         val now = 20_000L
         asi.observeVitals(now, batteryTempDeciC = 320, processCpuPercent = 20f)
         val evaluation = tick(asi, now, 0, 0.2f, samples)

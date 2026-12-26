@@ -49,7 +49,10 @@ internal class EncodedWorkloadGovernor {
             if (pressure) { if (h.pressureAt == null) h.pressureAt = nowMs; h.coolAt = null }
             else h.pressureAt = null
             val critical = os != null && os >= 4
-            val sustained = h.pressureAt?.let { nowMs - it >= 10_000 } == true
+            // Aggregate excess already passed MultiStreamThermalPressure's 10 s
+            // sustained-device window; do not impose a second 10 s group streak.
+            val sustained = signal.multiStreamSustainedExcess ||
+                h.pressureAt?.let { nowMs - it >= 10_000 } == true
             var tier = if (pressure) Tier.WARNING else Tier.NORMAL
             if (critical || sustained) {
                 h.thermal = h.thermal || (os != null && os >= 3) || forecast ||
