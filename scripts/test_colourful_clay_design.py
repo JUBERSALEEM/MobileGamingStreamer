@@ -175,6 +175,10 @@ class ColourfulClayDesignTest(unittest.TestCase):
         backdrop = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/StudioBackdrop.kt").read_text()
         self.assertIn("drawRect(pageBrush, size = extent)", backdrop)
         self.assertIn("drawRect(Color(0xFFF7F4FD).copy(alpha = .55f), size = extent)", backdrop)
+        self.assertIn("import com.jubersaleem.mobilegamingstreamer.forPigment",
+                      (APP / "java" / "com/jubersaleem/mobilegamingstreamer/product/OrientationLanesCard.kt").read_text())
+        self.assertIn("pigment = ClayPigment.forCard(swatchIndex + 2),\n                                onClick =",
+                      (APP / "java" / "com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt").read_text())
 
 
 if __name__ == "__main__":

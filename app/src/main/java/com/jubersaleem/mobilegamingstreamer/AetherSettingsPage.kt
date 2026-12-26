@@ -485,10 +485,9 @@ fun AetherSettingsPage(
                                 selected = palette == studioPalette,
                                 dotColor = paletteDot(palette),
                                 contentDescription = palette.label,
-                                pigment = ClayPigment.forCard(swatchIndex + 2)
-                            ) {
-                                onStudioPaletteChange(palette)
-                            }
+                                pigment = ClayPigment.forCard(swatchIndex + 2),
+                                onClick = { onStudioPaletteChange(palette) }
+                            )
                         }
                     }
                 }

@@ -33,6 +33,7 @@ import com.jubersaleem.mobilegamingstreamer.ClayDepth
 import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
+import com.jubersaleem.mobilegamingstreamer.forPigment
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
 import com.jubersaleem.mobilegamingstreamer.clayMaterial
 import com.jubersaleem.mobilegamingstreamer.ClayRank
