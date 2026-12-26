@@ -88,8 +88,9 @@ class VideoBacklogPolicyTest {
         val p = policy()
         val soft = (high * 3) / 4
         assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
+        assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
+        assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
         assertEquals(Action.DROP, p.onVideoFrame(soft, isKeyframe = false))
-        assertEquals(Action.SEND, p.onVideoFrame(soft - 1, isKeyframe = false))
         assertEquals(Action.SEND, p.onVideoFrame(soft - 1, isKeyframe = false))
     }
 

@@ -40,7 +40,7 @@ object BitratePolicy {
             // now reaches the profile's 25 Mbps rail instead of stopping at 18.
             "1440p" -> if (sixty) Range(12_000_000, 22_000_000, 25_000_000)
             else Range(10_000_000, 18_000_000, 22_000_000)
-            else -> if (sixty) Range(6_000_000, 14_000_000, 18_000_000)
+            else -> if (sixty) Range(6_000_000, 12_000_000, 16_000_000)
             else Range(4_000_000, 8_000_000, 12_000_000)
         }
     }

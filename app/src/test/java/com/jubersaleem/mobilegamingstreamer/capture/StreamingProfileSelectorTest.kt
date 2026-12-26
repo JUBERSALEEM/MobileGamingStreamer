@@ -282,7 +282,7 @@ class StreamingProfileSelectorTest {
         assertTrue(s.adjusted)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertEquals(
-            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 14000 kbps",
+            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 12000 kbps",
             s.summaryLine()
         )
     }
@@ -296,7 +296,7 @@ class StreamingProfileSelectorTest {
 
     @Test
     fun autoKeepsFrameRateBeforeResolution() {
-        // 2K30 and 1080p60 are encodable, 2K60 is not.
+        // 2K30 and 1080p60 are encodable, 2K60 is not; AUTO keeps 60 FPS.
         val evidence = device(encoder({ w, h, f -> (f == 30 && w * h <= px2k) || (f == 60 && w * h <= px1080) }))
         val s = one(profile("1440p", 60), StreamingMode.AUTO, evidence)
         assertEquals("1080p", s.selected?.quality)
@@ -304,12 +304,12 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
-    fun autoPreservesReal2KClarityWhen2K60IsUnavailable() {
-        // A device that can encode 2560x1440@30 but not @60 must keep real
-        // 2K pixels instead of silently substituting 1080p60 (which looks
-        // like 1080p on a 2K display).
+    fun highQualityPreservesReal2KClarityWhen2K60IsUnavailable() {
+        // HIGH QUALITY is the clarity-first mode: a device that can encode
+        // 2560x1440@30 but not @60 must keep real 2K pixels instead of
+        // substituting 1080p60 (which looks like 1080p on a 2K display).
         val evidence = device(encoder({ w, h, f -> (f == 30 && w * h <= px2k) || (f == 60 && w * h <= px1080) }))
-        val s = one(profile("1440p", 60), StreamingMode.AUTO, evidence)
+        val s = one(profile("1440p", 60), StreamingMode.HIGH_QUALITY, evidence)
         assertEquals("1440p", s.selected?.quality)
         assertEquals(30, s.selected?.fps)
         assertTrue(s.adjusted)
@@ -364,7 +364,7 @@ class StreamingProfileSelectorTest {
     @Test
     fun autoUsesThePolicyDefaultBitrateForTheSelectedRung() {
         val s = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(14_000, s.selected?.videoBitrateKbps)
+        assertEquals(12_000, s.selected?.videoBitrateKbps)
     }
 
     @Test
@@ -401,9 +401,9 @@ class StreamingProfileSelectorTest {
     @Test
     fun highQualityUsesTheRungMaximumBitrate() {
         val s = one(profile("1080p", 60), StreamingMode.HIGH_QUALITY, device(encoder(budget(px2k, 60))))
-        assertEquals(18_000, s.selected?.videoBitrateKbps)
+        assertEquals(16_000, s.selected?.videoBitrateKbps)
         val auto = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(14_000, auto.selected?.videoBitrateKbps)
+        assertEquals(12_000, auto.selected?.videoBitrateKbps)
     }
 
     @Test
