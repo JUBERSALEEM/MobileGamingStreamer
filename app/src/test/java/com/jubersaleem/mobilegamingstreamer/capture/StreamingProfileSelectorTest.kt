@@ -282,7 +282,7 @@ class StreamingProfileSelectorTest {
         assertTrue(s.adjusted)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertEquals(
-            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 12000 kbps",
+            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 16000 kbps",
             s.summaryLine()
         )
     }
@@ -364,7 +364,7 @@ class StreamingProfileSelectorTest {
     @Test
     fun autoUsesThePolicyDefaultBitrateForTheSelectedRung() {
         val s = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, s.selected?.videoBitrateKbps)
+        assertEquals(16_000, s.selected?.videoBitrateKbps)
     }
 
     @Test
@@ -401,9 +401,9 @@ class StreamingProfileSelectorTest {
     @Test
     fun highQualityUsesTheRungMaximumBitrate() {
         val s = one(profile("1080p", 60), StreamingMode.HIGH_QUALITY, device(encoder(budget(px2k, 60))))
-        assertEquals(16_000, s.selected?.videoBitrateKbps)
+        assertEquals(22_000, s.selected?.videoBitrateKbps)
         val auto = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, auto.selected?.videoBitrateKbps)
+        assertEquals(16_000, auto.selected?.videoBitrateKbps)
     }
 
     @Test
@@ -448,7 +448,7 @@ class StreamingProfileSelectorTest {
     @Test
     fun performanceUsesTheSustainable1080p30Bitrate() {
         val s = one(profile("1440p", 60), StreamingMode.PERFORMANCE, device(encoder(budget(px2k, 60))))
-        assertEquals(8_000, s.selected?.videoBitrateKbps)
+        assertEquals(10_000, s.selected?.videoBitrateKbps)
     }
 
     // ---- CUSTOM ------------------------------------------------------------
@@ -492,7 +492,7 @@ class StreamingProfileSelectorTest {
     fun customBitrateOutsideTheRungIsRejectedWithTheClosestValue() {
         val s = one(profile("720p", 30, bitrate = 20_000), StreamingMode.CUSTOM, device(encoder(budget(px2k, 60))))
         assertTrue(s.blocked)
-        assertTrue(s.reason, s.reason.contains("Closest allowed: 6000 kbps"))
+        assertTrue(s.reason, s.reason.contains("Closest allowed: 10000 kbps"))
     }
 
     @Test

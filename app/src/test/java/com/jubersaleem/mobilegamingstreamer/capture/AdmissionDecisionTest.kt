@@ -133,10 +133,10 @@ class AdmissionDecisionTest {
 
     @Test fun uplinkOverBudgetSuggestsASmallerTransmission() {
         // 2x 1080p60 in one group; the proposed 1080p60 joins the group but the total uplink
-        // (25100 existing + 12550 proposed) exceeds a 34_000 kbps budget.
-        // A 1080p30 suggestion (~8425 kbps) fits: 25100 + 8425 = 33525 <= 34000.
+        // (44350 existing + 22175 proposed) exceeds a 60_000 kbps budget.
+        // A 1080p30 suggestion (~13925 kbps) fits: 44350 + 13925 = 58275 <= 60000.
         val d = AdmissionDecision.evaluate(verifiedSession(), profile("1080p", 60),
-            AdmissionDecision.Capacity(uplinkKbps = 34_000,
+            AdmissionDecision.Capacity(uplinkKbps = 60_000,
                 safety = AdmissionDecision.SafetyState.SAFE))
         assertEquals(AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE, d.verdict)
         assertEquals(AdmissionDecision.LimitingResource.UPLOAD, d.limitingResource)
@@ -192,9 +192,9 @@ class AdmissionDecisionTest {
 
     @Test fun suggestionNeverClaimsToSolveWrongConstraint() {
         // UPLOAD-limited: the suggestion must fit only the constraint it solves.
-        // Budget 34_000: 2x 1080p60 existing (25100 kbps) + a lower-fps suggestion
-        // (~8425 kbps) = 33525 <= 34000.
-        val budget = 34_000L
+        // Budget 60_000: 2x 1080p60 existing (44350 kbps) + a lower-fps suggestion
+        // (~13925 kbps) = 58275 <= 60000.
+        val budget = 60_000L
         val d = AdmissionDecision.evaluate(verifiedSession(), profile("1080p", 60),
             AdmissionDecision.Capacity(uplinkKbps = budget, safety = AdmissionDecision.SafetyState.SAFE))
         assertEquals(AdmissionDecision.Verdict.CONSERVATIVE_ALTERNATIVE, d.verdict)

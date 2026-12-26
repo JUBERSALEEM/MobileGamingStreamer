@@ -57,7 +57,7 @@ class IframeIntervalPerOutputTest {
             id = "x", label = "x", profile = DestinationProfile(), url = "rtmp://e/x"
         )
         assertEquals(EncoderConfig.DEFAULT_IFRAME_SECONDS, plain.iframeSeconds)
-        assertEquals(2, plain.iframeSeconds)
+        assertEquals(1, plain.iframeSeconds)
     }
 
     @Test
@@ -71,8 +71,8 @@ class IframeIntervalPerOutputTest {
     fun outOfWindowRequestsAreCoercedNotPassedThrough() {
         // The pipeline applies the same coercion, so a bad request never
         // reaches MediaCodec as a 0 or 99-second interval.
-        assertEquals(2, EncoderConfig.iframeOrDefault(0))
-        assertEquals(2, EncoderConfig.iframeOrDefault(-3))
+        assertEquals(1, EncoderConfig.iframeOrDefault(0))
+        assertEquals(1, EncoderConfig.iframeOrDefault(-3))
         assertEquals(4, EncoderConfig.iframeOrDefault(99))
     }
 
@@ -88,7 +88,7 @@ class IframeIntervalPerOutputTest {
             pipeline.contains("val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)")
         )
         assertTrue(
-            "the hard-coded two-second interval must be gone from the destination encoder",
+            "no hard-coded interval may bypass the pipeline setting",
             !pipeline.contains("KEY_I_FRAME_INTERVAL, 2)")
         )
     }

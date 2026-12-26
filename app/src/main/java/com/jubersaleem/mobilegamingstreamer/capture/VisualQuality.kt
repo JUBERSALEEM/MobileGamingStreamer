@@ -60,11 +60,11 @@ object VisualQualityPolicy {
     /** Fixed Enhanced defaults: visible but conservative. */
     val ENHANCED = VisualQualitySettings(
         brightness = 0.02f,
-        contrast = 1.07f,
-        saturation = 1.08f,
-        vibrance = 0.25f,
+        contrast = 1.10f,
+        saturation = 1.10f,
+        vibrance = 0.28f,
         gamma = 1f,
-        sharpness = 0.25f
+        sharpness = 0.35f
     )
 
     /** Custom starts neutral (matches Standard until touched). */

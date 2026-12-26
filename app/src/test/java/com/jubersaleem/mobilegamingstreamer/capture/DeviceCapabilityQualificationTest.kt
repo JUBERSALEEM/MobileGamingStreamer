@@ -173,7 +173,7 @@ class DeviceCapabilityQualificationTest {
     fun recoveryAlternativesHonorExactCodecBitrateAndKeyframeInitFailures() {
         val encoder = supporting()
         val exact720p30 = checkNotNull(EncoderInitConfigurationContext.evidenceKey(
-            1280, 720, 30, encoder.name, 3_500_000, 3))
+            1280, 720, 30, encoder.name, 6_000_000, 3))
         val evidence = device(encoder, initResults = mapOf(
             exact720p30 to CapabilityState.UNSUPPORTED
         ))

@@ -35,7 +35,8 @@ class H264SurfaceEncoder(
         EncoderCapabilityProbe.beginInitSession(initSessionId)
         val selected = selectEncoder(width, height)
         frameRate = selected.second
-        val bitrateBps = if (frameRate == 60) 8_000_000 else 5_000_000
+        // Clarity-first fallback rate for the reference-scene surface encoder.
+        val bitrateBps = if (frameRate == 60) 12_000_000 else 8_000_000
         val iframeSeconds = EncoderConfig.DEFAULT_IFRAME_SECONDS
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)

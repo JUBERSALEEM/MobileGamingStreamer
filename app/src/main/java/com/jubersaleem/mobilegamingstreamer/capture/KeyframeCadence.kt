@@ -2,7 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 /**
  * Encoder-thread watchdog. Some codecs implement I_FRAME_INTERVAL as a frame
- * count, stretching a 2-second GOP to 12 seconds at a 10fps static repeat floor.
+ * count, stretching a 1-second GOP to 6 seconds at a 10fps static repeat floor.
  * Request sync frames by media time instead, without raising the repeat rate.
  * A request is not proof the device produced an IDR; inspect actual keyframes.
  */
@@ -30,7 +30,7 @@ internal class KeyframeCadence {
     }
 
     companion object {
-        const val TARGET_US = 2_000_000L
+        const val TARGET_US = 1_000_000L
         const val RETRY_US = 1_000_000L
         const val WARNING_GAP_US = 4_000_000L
     }

@@ -136,14 +136,13 @@ object DestinationProfileRules {
     /** Snap an arbitrary rate onto the 30/60 ladder. */
     fun snapFps(fps: Int): Int = if (fps >= 60) 60 else 30
 
-    /** Bitrate the shared policy considers sensible for a rung. */
-    fun defaultVideoKbps(quality: String, fps: Int): Int {
-        val base = when (quality) {
-            "1440p" -> 12_000
-            "1080p" -> 6_000
-            else -> 3_500
-        }
-        return if (snapFps(fps) == 60) base + base / 2 else base
+    /** Clarity-first default bitrate for a rung, identical to
+     * BitratePolicy.defaultBitrate(kbps) on every 720p/1080p/1440p rung so the
+     * dual-output, plan and classic paths agree on the exact target. */
+    fun defaultVideoKbps(quality: String, fps: Int): Int = when (quality) {
+        "1440p" -> if (snapFps(fps) == 60) 22_000 else 18_000
+        "1080p" -> if (snapFps(fps) == 60) 16_000 else 10_000
+        else -> if (snapFps(fps) == 60) 9_000 else 6_000
     }
 
     /**
