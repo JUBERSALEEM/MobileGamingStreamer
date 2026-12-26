@@ -65,7 +65,7 @@ fun DiagnosticsPage(
             }
             ClayButton("Preview live", onPreview, style = ClayButtonStyle.Raised)
         }
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
@@ -85,7 +85,7 @@ fun DiagnosticsPage(
                 ClayKeyValueRow("Outputs", outputsLine.ifBlank { "NOT MEASURED" })
             }
         }
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(1)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
@@ -109,7 +109,7 @@ fun DiagnosticsPage(
                 ClayKeyValueRow("Network", if (networkOk) "OK" else "NOT MEASURED")
             }
         }
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(2)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)

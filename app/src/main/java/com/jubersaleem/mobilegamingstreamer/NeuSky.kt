@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -254,51 +255,71 @@ fun NeuRowCard(
     iconTint: Color,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    pigment: ClayPigment? = null
 ) {
+    val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val rowPalette = if (usePigment) p.forPigment(pigment!!) else p
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .neuRaised(shape, blur = 10.dp, distance = 4.dp)
-            .clip(shape)
-            .legacyNeuWash(shape)
-            .neuScaleOnPress(interactions, 0.98f)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
-            .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
+    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+        Row(
             modifier = Modifier
-                .size(42.dp)
+                .fillMaxWidth()
                 .clayMaterial(
-                    LocalMgsPalette.current, CircleShape,
-                    mixColor(LocalMgsPalette.current.inset, LocalMgsPalette.current.surface, 0.18f),
-                    relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false
+                    p, shape,
+                    if (usePigment) pigment!!.stops(p)[1] else p.surface,
+                    rank = ClayRank.Control, drop = true,
+                    neutralFill = !usePigment, pigment = pigment
                 )
-                .border(1.dp, iconTint.copy(alpha = 0.45f), CircleShape),
-            contentAlignment = Alignment.Center
+                .clip(shape)
+                .neuScaleOnPress(interactions, 0.98f)
+                .clickable(interactionSource = interactions, indication = null) { onClick() }
+                .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = SettingsThemeTokens.ink,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clayMaterial(
+                        p, CircleShape,
+                        if (usePigment) pigment!!.badgeFill(p)
+                        else mixColor(p.inset, p.surface, 0.18f),
+                        rank = ClayRank.Control, drop = false
+                    )
+                    .border(
+                        1.dp,
+                        if (usePigment) pigment!!.badgeInk(p).copy(alpha = 0.35f)
+                        else iconTint.copy(alpha = 0.45f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon, contentDescription = null,
+                    tint = if (usePigment) pigment!!.badgeInk(p) else iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = rowPalette.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(subtitle, color = rowPalette.muted, fontSize = 11.5.sp, maxLines = 1)
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = rowPalette.muted,
+                modifier = Modifier.size(16.dp)
             )
-            Text(subtitle, color = SettingsThemeTokens.inkSecondary, fontSize = 11.5.sp, maxLines = 1)
         }
-        Icon(
-            Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = SettingsThemeTokens.inkMuted,
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 

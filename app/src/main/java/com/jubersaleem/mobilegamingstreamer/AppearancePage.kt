@@ -57,7 +57,7 @@ fun AppearancePage(
             subtitle = "Pick a light or dark base and a surface style. The choice is saved on this device and applies to every card, section, icon, button and field.",
             accent = ClayAccent.Secondary
         )
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner), accent = ClayAccent.Secondary) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)

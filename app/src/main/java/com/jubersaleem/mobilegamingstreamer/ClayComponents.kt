@@ -46,6 +46,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -608,22 +609,28 @@ fun ClayStat(
     label: String,
     value: String,
     active: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pigment: ClayPigment? = null
 ) {
     val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val tilePalette = if (usePigment) p.forPigment(pigment!!) else p
+    CompositionLocalProvider(LocalMgsPalette provides tilePalette) {
     Column(
         modifier = modifier
             .clayMaterial(
                 p, RoundedCornerShape(18.compactCorner),
-                if (active) mixColor(p.inset, ClayAccent.Info.container(p), 0.55f) else p.inset,
-                relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false
+                if (usePigment) pigment!!.stops(p)[1]
+                else if (active) mixColor(p.inset, ClayAccent.Info.container(p), 0.55f) else p.inset,
+                relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false,
+                pigment = pigment
             )
             .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
         verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Text(
             text = label.uppercase(),
-            color = p.muted,
+            color = tilePalette.muted,
             fontSize = 8.compactSp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.9.sp
@@ -635,17 +642,18 @@ fun ClayStat(
             Box(
                 Modifier
                     .size(7.dp)
-                    .background(if (active) p.accent else p.muted.copy(alpha = 0.5f), CircleShape)
+                    .background(if (active) tilePalette.accent else tilePalette.muted.copy(alpha = 0.5f), CircleShape)
             )
             Text(
                 text = value,
-                color = if (active) p.accentDeep else p.text,
+                color = if (active) tilePalette.accentDeep else tilePalette.text,
                 fontSize = 11.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = StudioMono,
                 maxLines = 1
             )
         }
+    }
     }
 }
 
@@ -657,10 +665,14 @@ fun ClayMenuRow(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    accent: ClayAccent = ClayAccent.Primary
+    accent: ClayAccent = ClayAccent.Primary,
+    /** Optional multi-colour pastel clay pigment for this individual menu card. */
+    pigment: ClayPigment? = null
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val rowPalette = if (usePigment) p.forPigment(pigment!!) else p
     val shape = RoundedCornerShape(50)
     val source = remember { MutableInteractionSource() }
     val rowPressed by source.collectIsPressedAsState()
@@ -669,48 +681,61 @@ fun ClayMenuRow(
         animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayMenuPress"
     )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clayRaisedModifier(shape, ClayDepth.Subtle, MgsSurfaceState(pressed = pressFraction)))
-            .clickable(
-                interactionSource = source,
-                indication = null,
-                onClickLabel = title,
-                role = Role.Button,
-                onClick = { haptics.click(); onClick() }
-            )
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clayMaterial(p, CircleShape, accent.container(p), rank = ClayRank.Control, drop = false),
-            contentAlignment = Alignment.Center
+    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clayMaterial(
+                    palette = p, shape = shape,
+                    fill = if (usePigment) pigment!!.stops(p)[1] else p.surface,
+                    rank = ClayRank.Control, drop = true,
+                    state = MgsSurfaceState(pressed = pressFraction),
+                    neutralFill = !usePigment, pigment = pigment
+                )
+                .clip(shape)
+                .clickable(
+                    interactionSource = source,
+                    indication = null,
+                    onClickLabel = title,
+                    role = Role.Button,
+                    onClick = { haptics.click(); onClick() }
+                )
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clayMaterial(
+                        p, CircleShape,
+                        if (usePigment) pigment!!.badgeFill(p) else accent.container(p),
+                        rank = ClayRank.Control, drop = false
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = if (usePigment) pigment!!.badgeInk(p) else accent.ink(p)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.compactSpace)
+            ) {
+                Text(title, color = rowPalette.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = rowPalette.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
+            }
             Icon(
-                imageVector = icon,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = accent.ink(p)
+                modifier = Modifier.size(20.dp),
+                tint = rowPalette.muted
             )
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.compactSpace)
-        ) {
-            Text(title, color = p.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = p.muted
-        )
     }
 }
 
@@ -857,7 +882,8 @@ fun ClayPageHeader(
 fun ClaySectionLabel(
     text: String,
     modifier: Modifier = Modifier,
-    tone: ClayTone = ClayTone.Accent
+    tone: ClayTone = ClayTone.Accent,
+    pigment: ClayPigment? = null
 ) {
     val p = LocalMgsPalette.current
     val accent = tone.accent()
@@ -866,7 +892,7 @@ fun ClaySectionLabel(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(accent.solid(p)))
+        Box(Modifier.size(7.dp).clip(CircleShape).background(pigment?.dot(p) ?: accent.solid(p)))
         Text(
             text = text.uppercase(),
             color = accent.ink(p),

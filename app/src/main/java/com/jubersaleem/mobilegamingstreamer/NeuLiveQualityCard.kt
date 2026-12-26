@@ -29,7 +29,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> Unit,
     quality: String, fps: String, onCustomize: () -> Unit) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(32.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(32.compactCorner), pigment = ClayPigment.forCard(0)) {
         Column(Modifier.fillMaxWidth().padding(20.compactSpace), verticalArrangement = Arrangement.spacedBy(18.compactSpace)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                 ClaySectionLabel("Stream clarity")

@@ -52,18 +52,15 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? 
         else -> "Liquid Glass"
     }
     val colour = "#%06X".format(p.primary.toArgb() and 0xFFFFFF)
-    val tileAccents = listOf(
-        ClayAccent.Primary, ClayAccent.Success, ClayAccent.Info,
-        ClayAccent.Secondary, ClayAccent.Warning, ClayAccent.Primary
-    )
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ClayPageHeader("About", "Built for mobile gamers who stream",
             "An independent mobile broadcast studio. Real controls, clear session status.",
             accent = ClayAccent.Primary)
-        ClaySurface(depth = ClayDepth.Deep, accent = ClayAccent.Primary) {
+        ClaySurface(depth = ClayDepth.Deep, pigment = ClayPigment.Coral) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ClayIconBadge(Icons.Rounded.PlayArrow, p.primary, p.onPrimary, Modifier.size(60.dp))
+                    ClayIconBadge(Icons.Rounded.PlayArrow,
+                        ClayPigment.Coral.badgeFill(p), ClayPigment.Coral.badgeInk(p), Modifier.size(60.dp))
                     Column(Modifier.weight(1f)) {
                         Text("MGS STUDIO", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                         Text("Mobile broadcast studio", color = p.muted, fontSize = 12.sp)
@@ -84,7 +81,7 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? 
                         details.chunked(columns).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { (label, value) ->
-                                    AboutInfoTile(label, value, tileAccents[tileIndex % tileAccents.size], Modifier.weight(1f))
+                                    AboutInfoTile(label, value, ClayPigment.forCard(tileIndex), Modifier.weight(1f))
                                     tileIndex++
                                 }
                                 if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
@@ -97,25 +94,26 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? 
         ClaySectionLabel("Our approach", tone = ClayTone.Accent)
         AboutApproachRow(Icons.Rounded.PlayArrow, "Broadcast first",
             "Choose real outputs and review the plan before publishing. Configuration is not proof that a broadcast is live.",
-            ClayAccent.Primary)
+            ClayPigment.Sky)
         AboutApproachRow(Icons.Rounded.Info, "Nothing simulated",
             "Unavailable measurements stay visibly unavailable. Android, your game and the receiving platform determine compatibility.",
-            ClayAccent.Info)
+            ClayPigment.Lavender)
         AboutApproachRow(Icons.Rounded.VerifiedUser, "Local control",
             "Settings and layouts are saved on this device. Account connections, capture and sharing use explicit actions and platform permissions.",
-            ClayAccent.Success)
+            ClayPigment.Blush)
         Text("Mobile Gaming Streamer is an independent product. It is not affiliated with, endorsed by or sponsored by any game publisher or streaming platform. Third-party names and marks belong to their respective owners.",
             color = p.muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 6.dp))
         ClaySectionLabel("Documents", tone = ClayTone.Info)
         ClayMenuRow(Icons.Rounded.Lock, "Privacy Policy", "What the app captures, stores and shares.",
-            onPrivacy, accent = ClayAccent.Info)
+            onPrivacy, pigment = ClayPigment.Lavender)
         ClayMenuRow(Icons.Rounded.VerifiedUser, "Terms & Conditions", "The rules that apply when you broadcast.",
-            onTerms, accent = ClayAccent.Success)
+            onTerms, pigment = ClayPigment.Sky)
         ClaySectionLabel("Developed by", tone = ClayTone.Active)
-        ClaySurface(accent = ClayAccent.Success) {
+        ClaySurface(pigment = ClayPigment.Mint) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ClayIconBadge(Icons.Rounded.Person, p.successSoft, ClayAccent.Success.ink(p), Modifier.size(48.dp))
+                    ClayIconBadge(Icons.Rounded.Person,
+                        ClayPigment.Mint.badgeFill(p), ClayPigment.Mint.badgeInk(p), Modifier.size(48.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Juber Saleem", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text("Independent Android app developer • BGMI / PUBG Mobile streamer",
@@ -129,22 +127,24 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? 
 }
 
 @Composable
-private fun AboutInfoTile(label: String, value: String, accent: ClayAccent, modifier: Modifier) {
+private fun AboutInfoTile(label: String, value: String, pigment: ClayPigment, modifier: Modifier) {
     val p = LocalMgsPalette.current
-    Column(
-        modifier.clayMaterial(
-            p, RoundedCornerShape(24.dp),
-            mixColor(p.elevated, accent.container(p), if (p.isDark) 0.45f else 0.55f),
-            rank = ClayRank.Control, drop = false
-        ).padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(accent.solid(p)))
-        Text(label, color = p.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
-        Text(value, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    val tilePalette = p.forPigment(pigment)
+    androidx.compose.runtime.CompositionLocalProvider(LocalMgsPalette provides tilePalette) {
+        Column(
+            modifier.clayMaterial(
+                p, RoundedCornerShape(24.dp), pigment.stops(p)[1],
+                rank = ClayRank.Control, drop = false, pigment = pigment
+            ).padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(pigment.dot(p)))
+            Text(label, color = tilePalette.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
+            Text(value, color = tilePalette.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }
 
@@ -153,17 +153,20 @@ private fun AboutApproachRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     detail: String,
-    accent: ClayAccent = ClayAccent.Primary
+    pigment: ClayPigment = ClayPigment.Lavender
 ) {
     val p = LocalMgsPalette.current
-    val orbFill = if (accent == ClayAccent.Primary) p.primary else accent.container(p)
-    val orbInk = if (accent == ClayAccent.Primary) p.onPrimary else accent.ink(p)
-    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(32.dp), p.surface, rank = ClayRank.Card)
-        .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ClayIconBadge(icon, orbFill, orbInk, Modifier.size(44.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
+    val rowPalette = p.forPigment(pigment)
+    androidx.compose.runtime.CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+        Row(Modifier.fillMaxWidth().clayMaterial(
+            p, RoundedCornerShape(32.dp), pigment.stops(p)[1], rank = ClayRank.Card, pigment = pigment
+        ).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ClayIconBadge(icon, pigment.badgeFill(p), pigment.badgeInk(p), Modifier.size(44.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = rowPalette.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(detail, color = rowPalette.muted, fontSize = 12.sp, lineHeight = 17.sp)
+            }
         }
     }
 }
@@ -217,7 +220,7 @@ fun LegalPage(
             subtitle = "Mobile Gaming Streamer • Version $MgsVersionName",
             accent = ClayAccent.Info
         )
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner), accent = ClayAccent.Info) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.Sky) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

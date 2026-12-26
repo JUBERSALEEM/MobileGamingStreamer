@@ -59,7 +59,7 @@ fun AdvancedSettingsPage(
             accent = ClayAccent.Warning
         )
         streamSettings?.invoke()
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
@@ -93,7 +93,7 @@ fun AdvancedSettingsPage(
         }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(1)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)

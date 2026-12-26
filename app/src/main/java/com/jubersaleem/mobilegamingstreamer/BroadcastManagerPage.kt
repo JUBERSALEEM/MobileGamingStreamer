@@ -64,7 +64,7 @@ fun BroadcastManagerPage(
             accent = ClayAccent.Secondary
         )
 
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
@@ -123,7 +123,7 @@ fun BroadcastManagerPage(
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(1)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)

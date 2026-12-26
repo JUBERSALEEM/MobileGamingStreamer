@@ -47,7 +47,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
         ClayPageHeader("Adaptive streaming intelligence", "ASI Control Center",
             "Real observations, protection and decision history for this session.",
             accent = ClayAccent.Info)
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 ClaySectionLabel("Coordinator status", tone = ClayTone.Info)
                 Text(view.status.uppercase(), color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
@@ -84,7 +84,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
             AsiControlModel.Row("Local output ${index + 1}", text)
         }.orEmpty(), "Fresh render-owner reports are local only; they do not establish receiver playback or game smoothness.")
         AsiSection("Changes and verification", view.commands, "Setter return and later codec output are not proof that the requested rate took effect.")
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(1)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 ClaySectionLabel("Recovery", tone = ClayTone.Warning)
                 Text(view.recovery, color = p.text, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
@@ -92,7 +92,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
                     fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(2)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 ClaySectionLabel("Recent decisions · this session", tone = ClayTone.Active)
                 if (view.history.isEmpty()) Text("No decision history for this session yet.", color = p.muted, fontSize = 12.compactSp)
@@ -115,7 +115,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
 @Composable
 private fun AsiSection(title: String, rows: List<AsiControlModel.Row>, note: String) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+    ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(3)) {
         Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
             ClaySectionLabel(title)
             if (rows.isEmpty()) Text("Not assessed", color = p.muted, fontSize = 12.compactSp)

@@ -24,7 +24,9 @@ internal fun Modifier.clayStudioMaterial(
     rank: ClayRank, state: MgsSurfaceState, drop: Boolean, lift: Boolean,
     gradient: MgsGradient = MgsGradient.DIAGONAL,
     neutral: Boolean = fill == palette.surface || fill == palette.elevated ||
-        fill == palette.inset || fill == palette.surfaceDeep
+        fill == palette.inset || fill == palette.surfaceDeep,
+    /** Optional per-card multi-colour clay pigment; null keeps the neutral clay recipe. */
+    pigment: ClayPigment? = null
 ): Modifier {
     val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
     val inset = relief == ClayRelief.Concave
@@ -40,13 +42,19 @@ internal fun Modifier.clayStudioMaterial(
     val selectedNeutral = state.selected && neutral && !inset && !action
     val recipe = ClayEngineSpec.resolve(level, palette.isDark, action, inset, state.pressed, lift)
     val light = if (palette.isDark) palette.highlight else Color.White
-    val shadow = if (palette.isDark) Color.Black else mixColor(palette.clayShadow, palette.text, .12f)
+    // Pigmented clay casts a shadow tinted by its own hue rather than flat black,
+    // and shades its lower bevel toward that same pigment (the reference look).
+    val pStops = if (palette.material == MgsMaterial.CLAY) pigment?.stops(palette) else null
+    val shadow = if (pStops != null) pigment!!.shadow(palette)
+        else if (palette.isDark) Color.Black else mixColor(palette.clayShadow, palette.text, .12f)
     // Dark recesses use their near-black fill instead of being mixed back toward
     // the raised card, making the selected pill stand out inside the well.
     val body = if (inset && !action && !palette.isDark) mixColor(palette.surface, fill, .18f) else fill
-    val upper = mixColor(body, light, if (!palette.isDark && !action) .50f else recipe.highlight)
-    val lower = semanticDeep?.let { mixColor(body, it, recipe.shade) }
-        ?: clayLowerTone(palette, body, action, rank, recipe.shade)
+    val upper = if (pStops != null) pStops.first()
+        else mixColor(body, light, if (!palette.isDark && !action) .50f else recipe.highlight)
+    val lower = if (pStops != null) pStops.last()
+        else semanticDeep?.let { mixColor(body, it, recipe.shade) }
+            ?: clayLowerTone(palette, body, action, rank, recipe.shade)
     var result = this
     // Shadows belong outside the outline. No spread means no coloured border around corners.
     if (drop && !inset) result = result.dropShadow(shape, Shadow(
@@ -87,11 +95,16 @@ internal fun Modifier.clayStudioMaterial(
         selectedNeutral -> gradient.balancedBrush(tones.first(), tones.last())
         fill == palette.primary -> gradient.balancedBrush(palette.primary, palette.safePrimaryGradientEnd())
         action -> gradient.balancedBrush(upper, lower)
+        pStops != null -> gradient.brush(pStops)
         else -> gradient.brush(tones)
     }
     // Neutral dark raised forms use a cached, shape-clipped convex face. There
     // is no decorative texture: light and shade describe the surface itself.
-    result = if (palette.isDark && !inset && !action && !selectedNeutral && gradient == MgsGradient.DIAGONAL)
+    // Multi-colour pigment cards get their own cached lit face with a hue-tinted
+    // top pool, so neighbouring cards read as distinct inflated pastel volumes.
+    result = if (pStops != null && !inset)
+        result.pigmentClayFace(shape, bodyBrush, pStops.last(), if (palette.isDark) .10f else .28f)
+    else if (palette.isDark && !inset && !action && !selectedNeutral && gradient == MgsGradient.DIAGONAL)
         result.darkClayConvexFace(shape, bodyBrush, palette.primary)
     else result.background(bodyBrush, shape)
     if (inset) {
@@ -108,7 +121,8 @@ internal fun Modifier.clayStudioMaterial(
             ClayRank.Card -> 8f
         } * (1f - recipe.pressure * .55f)
         result = result.innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-            color = light.copy(alpha = if (palette.isDark) .26f else if (action) .35f else .82f),
+            color = light.copy(alpha = if (pStops != null) (if (palette.isDark) .16f else .50f)
+                else if (palette.isDark) .26f else if (action) .35f else .82f),
             offset = DpOffset((shoulder * .42f).dp, (shoulder * .48f).dp)))
             .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
             color = shadow.copy(alpha = if (palette.isDark) .44f else .26f),
@@ -180,6 +194,34 @@ private fun Modifier.darkClayConvexFace(shape: Shape, base: Brush, accent: Color
             drawRect(pool)
             drawRect(colourPool)
             drawRect(edges)
+        }
+    }
+}
+
+/** Cached, shape-clipped multi-colour clay face: three-stop gradient plus a
+ * broad top-left light pool and a hue-tinted lower edge. No texture or image. */
+private fun Modifier.pigmentClayFace(
+    shape: Shape, base: Brush, shade: Color, crownAlpha: Float
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val clip = Path().apply {
+        when (outline) {
+            is Outline.Rectangle -> addRect(outline.rect)
+            is Outline.Rounded -> addRoundRect(outline.roundRect)
+            is Outline.Generic -> addPath(outline.path)
+        }
+    }
+    val crown = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = crownAlpha), Color.Transparent),
+        center = Offset(size.width * .22f, size.height * .04f),
+        radius = maxOf(size.width * .95f, size.height * .70f, 1f)
+    )
+    val lower = Brush.verticalGradient(listOf(Color.Transparent, shade.copy(alpha = .18f)))
+    onDrawBehind {
+        clipPath(clip) {
+            drawRect(base)
+            drawRect(crown)
+            drawRect(lower)
         }
     }
 }

@@ -30,7 +30,7 @@ class CaptureStartupHandoff(unittest.TestCase):
     def test_mirror_cannot_erase_owned_startup(self):
         self.assertIn("broadcastStarting = !broadcastActive && (provisioning || pendingLive ||", A)
     def test_idle_result_visible(self):
-        feedback = UI.split('ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep)', 1)[1].split('if (broadcastActive) ClayButton', 1)[0]
+        feedback = UI.split('ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0))', 1)[1].split('if (broadcastActive) ClayButton', 1)[0]
         self.assertIn("Text(text = status", feedback)
         self.assertIn('goLiveBlockReason != null', feedback)
         self.assertIn('directPhaseLine(directPhase, directPhaseDetail)', feedback)

@@ -28,7 +28,9 @@ fun Modifier.clayMaterial(
     drop: Boolean = true,
     rim: Boolean = true,
     state: MgsSurfaceState = MgsSurfaceState.REST,
-    neutralFill: Boolean? = null
+    neutralFill: Boolean? = null,
+    /** Per-card multi-colour pastel/jewel clay pigment (CLAY material only). */
+    pigment: ClayPigment? = null
 ): Modifier {
     val style = LocalMgsStyle.current
     // Keep neutral cards luminous and coordinated in light mode while preserving
@@ -53,7 +55,7 @@ fun Modifier.clayMaterial(
     }
     val surface = when (palette.material) {
         MgsMaterial.CLAY -> clayStudioMaterial(
-            palette, shape, plateFill, relief, rank, state, drop, lift, style.gradient, neutral
+            palette, shape, plateFill, relief, rank, state, drop, lift, style.gradient, neutral, pigment
         )
         MgsMaterial.GLASS -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)
         MgsMaterial.HYBRID -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)

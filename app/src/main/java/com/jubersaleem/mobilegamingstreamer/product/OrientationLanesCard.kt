@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayDepth
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
@@ -76,7 +77,7 @@ fun OrientationLanesCard(
         )
 
         if (conflict != null) {
-            ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium) {
+            ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium, pigment = ClayPigment.forCard(0)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -153,7 +154,7 @@ private fun LaneBlock(
     onMove: (String, OrientationAssignment.Lane) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(22.compactCorner), depth = ClayDepth.Medium) {
+    ClaySurface(shape = RoundedCornerShape(22.compactCorner), depth = ClayDepth.Medium, pigment = ClayPigment.forCard(1)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -118,7 +118,7 @@ fun StreamControlCentrePage(
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         // The live action and real session status are the first panel, as in the
         // supplied control-centre reference. All destinations remain editable below.
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace),
@@ -170,7 +170,7 @@ fun StreamControlCentrePage(
             val activeAuto by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.collectAsState()
             val summary = liveGuidance(capturePhase, qualityUi.health, qualityUi.encoderOk,
                 activeAuto ?: qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
-            ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(1)) {
                 Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClaySectionLabel(if (streamingMode == StreamingMode.AUTO) "Smart Auto · live guidance" else "Live guidance · ${streamingMode.label}")
                     Text(summary.headline, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
@@ -182,7 +182,7 @@ fun StreamControlCentrePage(
                 }
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(2)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 ClaySectionLabel("Adaptive streaming intelligence")
                 Text("ASI Control Center", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
@@ -191,7 +191,7 @@ fun StreamControlCentrePage(
                 ClayButton("OPEN ASI CONTROL CENTER", onOpenAsi, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(3)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -230,7 +230,7 @@ fun StreamControlCentrePage(
                     color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(4)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

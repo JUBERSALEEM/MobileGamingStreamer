@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayDepth
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
@@ -88,7 +89,7 @@ fun DestinationSettingsSection(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClaySectionLabel("Streaming destinations")
 
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

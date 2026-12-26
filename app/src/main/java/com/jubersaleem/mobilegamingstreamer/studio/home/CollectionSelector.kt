@@ -26,6 +26,7 @@ import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonRow
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayIconButton
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.ClayTextField
@@ -44,7 +45,7 @@ fun CollectionSelector(
     onRenameCollection: (String, String) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(0)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,7 +129,7 @@ fun CollectionMemberPicker(
     val candidates = scenes.filterNot { collection.sceneIds.contains(it.id) }
     if (candidates.isEmpty()) return
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(1)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

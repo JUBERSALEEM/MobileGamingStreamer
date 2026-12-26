@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayPageHeader
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClayStatusPill
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
@@ -394,7 +395,8 @@ private fun AccountCardShell(
     val p = LocalMgsPalette.current
     ClaySurface(
         shape = RoundedCornerShape(28.compactCorner),
-        modifier = Modifier.testTag(cardTag)
+        modifier = Modifier.testTag(cardTag),
+        pigment = ClayPigment.forCard(0)
     ) {
         Column(
             modifier = Modifier
@@ -546,8 +548,9 @@ private fun ComingSoonSection() {
             fontSize = 12.compactSp,
             lineHeight = 18.compactLineSp
         )
-        for (platform in ComingSoonCatalog.platforms) {
-            ClaySurface(shape = RoundedCornerShape(24.compactCorner)) {
+        ComingSoonCatalog.platforms.forEachIndexed { platformIndex, platform ->
+            ClaySurface(shape = RoundedCornerShape(24.compactCorner),
+                pigment = ClayPigment.forCard(platformIndex)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -612,7 +615,7 @@ internal fun YouTubeDualVerticalSection(
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(false) }
     val ready = snapshot.enabled && snapshot.keySaved && snapshot.serverUrl.isNotBlank()
-    ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.Sky) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

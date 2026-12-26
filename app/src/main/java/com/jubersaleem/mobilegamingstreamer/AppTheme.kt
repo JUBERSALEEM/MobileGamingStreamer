@@ -321,15 +321,23 @@ fun ClaySurface(
     depth: ClayDepth = ClayDepth.Medium,
     subtone: ClaySubtone = ClaySubtone.LAVENDER,
     accent: ClayAccent? = null,
+    /** Distinct per-card pastel/jewel clay pigment; overrides [accent] and [subtone]. */
+    pigment: ClayPigment? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalMgsPalette.current
     val surfaceShape = if (depth != ClayDepth.Subtle) RoundedCornerShape(32.dp) else shape
-    val fill = accent?.cardTint(p) ?: claySubtoneFill(p, subtone)
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val fill = if (usePigment) pigment!!.stops(p)[1] else accent?.cardTint(p) ?: claySubtoneFill(p, subtone)
     val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
         palette = p, shape = surfaceShape, fill = fill,
         rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
-        lift = depth == ClayDepth.Deep, neutralFill = accent == null
+        lift = depth == ClayDepth.Deep, neutralFill = accent == null && !usePigment,
+        pigment = pigment
     ).clip(surfaceShape) else clayRaisedModifier(surfaceShape, depth)
-    Column(modifier = modifier.then(surface), content = content)
+    // Clamp every descendant ink to WCAG AA across all three gradient stops.
+    val contentPalette = if (usePigment) p.forPigment(pigment!!) else p
+    CompositionLocalProvider(LocalMgsPalette provides contentPalette) {
+        Column(modifier = modifier.then(surface), content = content)
+    }
 }

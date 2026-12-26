@@ -60,7 +60,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
     Dialog(onDismissRequest = actions.onDismissStartupGuide,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ClaySurface(modifier = Modifier.padding(12.compactSpace).widthIn(max=560.dp).fillMaxWidth().heightIn(max=720.dp),
-            shape = RoundedCornerShape(28.compactCorner)) {
+            shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.Lavender) {
             Column(Modifier.padding(18.compactSpace), verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
                 Text("BROADCAST STARTUP",color=p.muted,fontSize=10.compactSp,fontWeight=FontWeight.Bold)
                 Text(title,color=p.text,fontSize=19.compactSp,fontWeight=FontWeight.Bold)
@@ -182,7 +182,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
 @Composable
 private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:StudioActions) {
     val p=LocalMgsPalette.current
-    ClaySurface(shape=RoundedCornerShape(20.compactCorner)) {
+    ClaySurface(shape=RoundedCornerShape(20.compactCorner), pigment = ClayPigment.Butter) {
         Column(Modifier.fillMaxWidth().padding(14.compactSpace),verticalArrangement=Arrangement.spacedBy(10.compactSpace)) {
             Text(row.label,color=p.text,fontSize=15.compactSp,fontWeight=FontWeight.Bold)
             ClayInstrumentBay {

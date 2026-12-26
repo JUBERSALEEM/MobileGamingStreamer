@@ -672,7 +672,8 @@ fun StudioShell(
                             val assignments = seeded()
                             val evaluated = OrientationAssignment.evaluate(assignments)
                             state.orientationSaveError?.let { refusal ->
-                                ClaySurface(shape = RoundedCornerShape(18.compactCorner)) {
+                                ClaySurface(shape = RoundedCornerShape(18.compactCorner),
+                                    pigment = ClayPigment.Coral) {
                                     Text(
                                         text = "Orientation change not applied: $refusal",
                                         color = LocalMgsPalette.current.warningDeep,

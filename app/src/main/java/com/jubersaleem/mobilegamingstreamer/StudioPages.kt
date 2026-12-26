@@ -167,7 +167,7 @@ fun StudioHomePage(
         else -> "STANDBY"
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,7 +244,7 @@ fun StudioHomePage(
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(1)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -317,7 +317,7 @@ fun StudioHomePage(
         }
 
         if (!notificationsAllowed) {
-            ClaySurface(shape = RoundedCornerShape(26.compactCorner)) {
+            ClaySurface(shape = RoundedCornerShape(26.compactCorner), pigment = ClayPigment.forCard(2)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -498,7 +498,7 @@ fun StreamWorkspacePage(
         }
 
         if (showSimple) {
-            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(3)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -584,7 +584,7 @@ fun StreamWorkspacePage(
         if (showAdvanced) {
             // Restored from the earlier duplicate removal: read-only here. The
             // mix itself is changed in the Audio tab.
-            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(4)) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(14.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)
@@ -612,7 +612,7 @@ fun StreamWorkspacePage(
         }
 
         if (showAdvanced) {
-            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(5)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -700,7 +700,7 @@ fun StreamWorkspacePage(
             )
         }
         if (showAdvanced && (broadcastActive || broadcastStarting)) {
-            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(6)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -864,7 +864,7 @@ internal fun VisualQualityCard(
     onReset: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(7)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1017,7 +1017,7 @@ fun AudioMixerPage(
         )
 
         // The primary mix stays visible. Processing/compatibility are secondary disclosures.
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(8)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1067,7 +1067,7 @@ fun AudioMixerPage(
                 modifier = Modifier.weight(1f), style = ClayButtonStyle.Raised)
         }
         if (audioSection == "Voice") {
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(9)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1163,7 +1163,7 @@ fun AudioMixerPage(
 
         }
         if (audioSection == "Compatibility") {
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(10)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1322,7 +1322,7 @@ internal fun DestinationProfileEditorCard(
             customNames.firstOrNull { it.id == id }?.displayName() ?: id
         }
 
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(11)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

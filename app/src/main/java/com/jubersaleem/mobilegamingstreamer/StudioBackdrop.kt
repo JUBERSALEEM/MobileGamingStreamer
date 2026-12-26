@@ -100,6 +100,29 @@ internal fun DrawScope.drawStudioBackdrop(
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = extent.width * .34f))
         return
     }
+    // Light-mode multi-colour clay gets the reference's soft lavender-white
+    // field with pastel pigment pools, so the page root and every card share
+    // one coherent pastel family instead of a cold grey canvas.
+    if (!p.isDark && p.material == MgsMaterial.CLAY) {
+        drawRect(mixColor(pageBrush, Color(0xFFF7F4FD), .55f), size = extent)
+        val pastelPools = listOf(
+            Offset(.05f, .10f) to ClayPigment.Lavender,
+            Offset(.90f, .18f) to ClayPigment.Blush,
+            Offset(.15f, .62f) to ClayPigment.Sky,
+            Offset(.88f, .78f) to ClayPigment.Mint,
+            Offset(.45f, .96f) to ClayPigment.Butter
+        )
+        val pastelRadius = max(extent.width, extent.height) * .48f
+        pastelPools.forEach { (fraction, pigment) ->
+            val colour = pigment.stops(p)[1]
+            val at = Offset(fraction.x * extent.width, fraction.y * extent.height)
+            drawCircle(
+                Brush.radialGradient(listOf(colour.copy(alpha = .20f), Color.Transparent), at, pastelRadius),
+                pastelRadius, at
+            )
+        }
+        return
+    }
     drawRect(pageBrush, size = extent)
     val aurora = style.wallpaper == MgsWallpaper.AURORA
     val positions = if (aurora) listOf(Offset(.02f, .25f), Offset(.96f, .42f), Offset(.25f, .85f), Offset(.75f, .03f))

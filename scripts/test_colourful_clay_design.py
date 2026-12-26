@@ -45,7 +45,7 @@ class ColourfulClayDesignTest(unittest.TestCase):
         top = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/StudioTopPanel.kt").read_text()
         self.assertIn(".size(34.dp)\n                .clayMaterial(p, CircleShape, p.primarySoft", top)
         neu = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/NeuSky.kt").read_text()
-        self.assertIn(".size(42.dp)\n                .clayMaterial(", neu)
+        self.assertIn("CircleShape", neu.split("fun NeuRowCard(", 1)[1].split("\n}", 1)[0])
         self.assertIn("fun NeuBrandEmblem(modifier: Modifier = Modifier, tile: Dp = 44.dp)", neu)
         settings = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt").read_text()
         well = settings.split("private fun NeuIconWellButton(", 1)[1].split("\n}", 1)[0]
@@ -74,14 +74,46 @@ class ColourfulClayDesignTest(unittest.TestCase):
     def test_about_and_settings_use_colourful_shared_components(self):
         about = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ProductPages.kt").read_text()
         self.assertIn('ClayPageHeader("About",', about)
-        self.assertIn("ClaySurface(depth = ClayDepth.Deep, accent = ClayAccent.Primary)", about)
-        self.assertIn("ClayIconBadge(Icons.Rounded.PlayArrow, p.primary, p.onPrimary, Modifier.size(60.dp))", about)
+        self.assertIn("ClaySurface(depth = ClayDepth.Deep, pigment = ClayPigment.Coral)", about)
+        self.assertIn("ClayPigment.Coral.badgeFill(p), ClayPigment.Coral.badgeInk(p), Modifier.size(60.dp)", about)
         self.assertIn('style = ClayButtonStyle.Filled)', about)
         self.assertIn("ClaySectionLabel(\"Documents\", tone = ClayTone.Info)", about)
         self.assertNotIn("Developer project:", about)
         settings = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt").read_text()
         self.assertIn('ClaySectionLabel("Settings", tone = ClayTone.Accent)', settings)
         self.assertIn("NeuBrandEmblem(tile = 44.dp)", settings)
+        self.assertIn("pigment = ClayPigment.forCard(destIndex)", settings)
+
+    def test_multicolour_pigment_engine_is_wired(self):
+        kernel = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayPigment.kt").read_text()
+        for pigment in ["Coral", "Blush", "Lavender", "Butter", "Sky", "Mint"]:
+            self.assertIn(pigment, kernel)
+        self.assertIn("fun forCard(index: Int): ClayPigment", kernel)
+        self.assertIn("internal fun MgsPalette.forPigment(pigment: ClayPigment): MgsPalette", kernel)
+        self.assertIn("readableInk(c, text, backs)", kernel)
+        self.assertIn("fun badgeFill(p: MgsPalette): Color", kernel)
+        self.assertIn("fun badgeInk(p: MgsPalette): Color", kernel)
+        studio = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayStudioMaterial.kt").read_text()
+        self.assertIn("pigment: ClayPigment? = null", studio)
+        self.assertIn("result.pigmentClayFace(shape, bodyBrush, pStops.last(), if (palette.isDark) .10f else .28f)", studio)
+        material = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayMaterial.kt").read_text()
+        self.assertIn("style.gradient, neutral, pigment", material)
+        theme = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/AppTheme.kt").read_text()
+        self.assertIn("pigment: ClayPigment? = null", theme)
+        self.assertIn("LocalMgsPalette provides contentPalette", theme)
+        backdrop = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/StudioBackdrop.kt").read_text()
+        self.assertIn("ClayPigment.Lavender", backdrop)
+        self.assertIn("Color(0xFFF7F4FD)", backdrop)
+        # Multi-colour per-card assignment across the app's primary screens.
+        page_dir = APP / "java" / "com/jubersaleem/mobilegamingstreamer"
+        pigmented_pages = [
+            "ProductPages.kt", "AetherSettingsPage.kt", "StreamControlCentre.kt",
+            "StudioPages.kt", "DiagnosticsPage.kt", "AdvancedSettingsPage.kt",
+            "AsiControlCenterPage.kt", "BroadcastManagerPage.kt", "AppearancePage.kt",
+            "NeuSky.kt", "studio/accounts/AccountsPage.kt",
+        ]
+        for rel in pigmented_pages:
+            self.assertIn("ClayPigment", (page_dir / rel).read_text(), rel)
 
 
 if __name__ == "__main__":
