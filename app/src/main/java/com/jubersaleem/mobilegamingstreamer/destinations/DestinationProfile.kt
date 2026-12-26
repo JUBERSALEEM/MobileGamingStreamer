@@ -143,7 +143,9 @@ object DestinationProfileRules {
     fun defaultVideoKbps(quality: String, fps: Int): Int = when (quality) {
         "1440p" -> if (snapFps(fps) == 60) 22_000 else 18_000
         "1080p" -> if (snapFps(fps) == 60) 14_000 else 8_000
-        else -> if (snapFps(fps) == 60) 6_000 else 4_000
+        // 720p stays at its original 3.5/5.25 Mbps: recovery and admission
+        // evidence is keyed to those exact codec-init bitrates.
+        else -> if (snapFps(fps) == 60) 5_250 else 3_500
     }
 
     /**

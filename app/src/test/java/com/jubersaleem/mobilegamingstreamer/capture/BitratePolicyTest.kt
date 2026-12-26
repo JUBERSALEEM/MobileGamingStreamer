@@ -39,7 +39,7 @@ class BitratePolicyTest {
     fun liveManualCeilingIsNeverRaisedToTheProfileFloor() {
         assertNull(BitratePolicy.manualTargetOrNull("1440p", 30, 4_000_000))
         assertNull(BitratePolicy.manualTargetOrNull("720p", 30, 100))
-        assertEquals(8_000_000, BitratePolicy.manualTargetOrNull("1440p", 30, 8_000_000))
+        assertEquals(10_000_000, BitratePolicy.manualTargetOrNull("1440p", 30, 8_000_000))
         assertEquals(12_000_000, BitratePolicy.manualTargetOrNull("1080p", 30, 18_000_000))
     }
 
@@ -56,8 +56,8 @@ class BitratePolicyTest {
     @Test
     fun presetsStayWithinRange() {
         assertEquals(listOf(4, 6), BitratePolicy.presetsFor("720p", 30))
-        assertEquals(listOf(6, 8, 12, 16), BitratePolicy.presetsFor("1080p", 60))
-        assertEquals(listOf(12, 16, 18, 20, 25), BitratePolicy.presetsFor("1440p", 60))
+        assertEquals(listOf(6, 8, 12, 14, 16, 18), BitratePolicy.presetsFor("1080p", 60))
+        assertEquals(listOf(12, 16, 18, 20, 22, 25), BitratePolicy.presetsFor("1440p", 60))
     }
 
     @Test

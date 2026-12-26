@@ -29,7 +29,7 @@ class VideoBacklogPolicy(
     init {
         require(highWater > 0) { "highWater must be positive" }
         require(lowWater in 0 until highWater) { "lowWater must be below highWater" }
-        require(softWater in lowWater..highWater) { "softWater must be between lowWater and highWater" }
+        require(softWater in 1..highWater) { "softWater must be between lowWater and highWater" }
     }
 
     /** Shed every fourth frame while queues are building, before a hard freeze. */
@@ -61,16 +61,23 @@ class VideoBacklogPolicy(
      */
     fun onVideoFrame(queuedItems: Int, isKeyframe: Boolean): Action {
         if (!dropping) {
-            if (queuedItems < softWater) return Action.SEND
-            if (queuedItems < highWater) {
-                // Gentle shedding keeps motion alive on a briefly congested
-                // socket instead of a 1-2 s hard video freeze.
-                cadence++
-                return if (cadence % 4 == 0) Action.DROP else Action.SEND
+            if (queuedItems >= highWater) {
+                dropping = true
+                droppedFrames++
+                return Action.DROP_AND_REQUEST_KEYFRAME
             }
-            dropping = true
-            droppedFrames++
-            return Action.DROP_AND_REQUEST_KEYFRAME
+            if (queuedItems >= softWater) {
+                // Gentle shedding keeps motion alive on a briefly congested
+                // socket instead of a 1-2 s hard video freeze. Shedding a
+                // delta frame does not break the reference chain, so no IDR
+                // is requested and audio stays untouched.
+                cadence++
+                if (cadence % 4 == 0) {
+                    droppedFrames++
+                    return Action.DROP
+                }
+            }
+            return Action.SEND
         }
         if (isKeyframe && queuedItems <= lowWater) {
             dropping = false

@@ -282,7 +282,7 @@ class StreamingProfileSelectorTest {
         assertTrue(s.adjusted)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertEquals(
-            "Requested 2K60 landscape 2560x1440 · 18000 kbps · Selected 1080p60 landscape 1920x1080 · 12000 kbps",
+            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 14000 kbps",
             s.summaryLine()
         )
     }
@@ -364,7 +364,7 @@ class StreamingProfileSelectorTest {
     @Test
     fun autoUsesThePolicyDefaultBitrateForTheSelectedRung() {
         val s = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, s.selected?.videoBitrateKbps)
+        assertEquals(14_000, s.selected?.videoBitrateKbps)
     }
 
     @Test
@@ -401,9 +401,9 @@ class StreamingProfileSelectorTest {
     @Test
     fun highQualityUsesTheRungMaximumBitrate() {
         val s = one(profile("1080p", 60), StreamingMode.HIGH_QUALITY, device(encoder(budget(px2k, 60))))
-        assertEquals(16_000, s.selected?.videoBitrateKbps)
+        assertEquals(18_000, s.selected?.videoBitrateKbps)
         val auto = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, auto.selected?.videoBitrateKbps)
+        assertEquals(14_000, auto.selected?.videoBitrateKbps)
     }
 
     @Test
