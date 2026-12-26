@@ -97,16 +97,17 @@ class MultiStreamThermalOptimizationTest {
 
     @Test fun smartAutoThermalWarningEncodedCapClampsBothDualGroups() {
         val coordinator = RuntimeAdaptationCoordinator()
+        val now = 20_000L
         val inputs = RuntimeAdaptationBridge.Inputs().apply {
-            thermalStatus = 2; thermalStatusAtMs = 0L
-            thermalHeadroom = 0.75f; thermalHeadroomAtMs = 0L
-            batteryPercent = 80; batteryAtMs = 0L; powerSaveMode = false
-            cpuPercent = 20.0; cpuAtMs = 0L
-            memoryLow = false; memoryAtMs = 0L
+            thermalStatus = 2; thermalStatusAtMs = now
+            thermalHeadroom = 0.75f; thermalHeadroomAtMs = now
+            batteryPercent = 80; batteryAtMs = now; powerSaveMode = false
+            cpuPercent = 20.0; cpuAtMs = now
+            memoryLow = false; memoryAtMs = now
             availMemoryBytes = 2_000_000_000L; totalMemoryBytes = 4_000_000_000L
         }
-        // Sustained warning escalates ThermalAdaptivePolicy to a 30 FPS encoded cap.
-        val decision = coordinator.evaluate(20_000L, inputs)
+        // Fresh warning evidence drives ThermalAdaptivePolicy to a 30 FPS encoded cap.
+        val decision = RuntimeAdaptationBridge(1L, coordinator = coordinator).evaluate(now, inputs)
         val advisoryCap = SmartAutoAdvisory.encodedCap(decision)
         assertEquals(30, advisoryCap)
         // Mirrors ThermalWorkloadMonitor.effectiveEncodedCap applied in DualOutputEngine.
