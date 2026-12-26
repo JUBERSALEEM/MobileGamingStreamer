@@ -142,7 +142,7 @@ object DestinationProfileRules {
      * selector's table (the previous 1440p30 value was 12 Mbps vs 14 Mbps). */
     fun defaultVideoKbps(quality: String, fps: Int): Int = when (quality) {
         "1440p" -> if (snapFps(fps) == 60) 22_000 else 18_000
-        "1080p" -> if (snapFps(fps) == 60) 12_000 else 8_000
+        "1080p" -> if (snapFps(fps) == 60) 12_000 else 6_000
         else -> if (snapFps(fps) == 60) 5_250 else 3_500
     }
 
