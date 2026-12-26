@@ -564,6 +564,7 @@ fun ClayStatusPill(
         ClayTone.Active -> p.successDeep
         ClayTone.Idle -> p.muted
         ClayTone.Accent -> p.primaryInk
+        ClayTone.Info -> p.accentDeep
         ClayTone.Warning -> p.warningDeep
         ClayTone.Alert -> p.dangerDeep
     }

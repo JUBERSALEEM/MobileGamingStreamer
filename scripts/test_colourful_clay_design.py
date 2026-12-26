@@ -125,8 +125,10 @@ class ColourfulClayDesignTest(unittest.TestCase):
             self.assertIn(tone, tone_enum, f"ClayTone.{tone} is not declared")
         self.assertIn("ClayTone.Info -> ClayAccent.Info",
                       (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayAccent.kt").read_text())
+        self.assertIn("ClayTone.Info -> p.accentDeep", components)
         for rel, symbol in [
             ("ProductPages.kt", "import androidx.compose.foundation.layout.Box"),
+            ("studio/home/ScenesHomeScreen.kt", "import com.jubersaleem.mobilegamingstreamer.ClayAccent"),
             ("studio/accounts/AccountsPage.kt", "import com.jubersaleem.mobilegamingstreamer.ClayAccent"),
             ("studio/chat/ChatStatusPanel.kt", "import com.jubersaleem.mobilegamingstreamer.ClayPigment"),
         ]:
