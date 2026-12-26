@@ -1,3 +1,9 @@
+## 0.5.85-dev
+- Bump versionName from 0.5.84 to 0.5.85 and versionCode from 95 to 96 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py` for a version-bumped release APK build. Development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Upgrade claymorphism to the six-hue per-card `ClayPigment` engine (`Coral`, `Blush`, `Lavender`, `Butter`, `Sky`, `Mint`): distinct pastel/jewel clay gradients, hue-tinted shadows, circular white icon pedestals, and WCAG-safe per-card ink clamping across all 49 `ClaySurface` cards, settings/about rows, destination provider cards and stat tiles.
+- Preserve the preceding clarity-first bitrate/1s-GOP, halo-clamped pixel crispness, colourful circular clay design, no generated images and no GitHub links in app UI; full senior analysis in `docs/MULTICOLOUR_CLAY_PIGMENT_ENGINE_ANALYSIS.md`.
+- Physical-device visual, clarity, thermal and receiver validation remain PENDING.
+
 ## 0.5.84-dev
 - Bump versionName from 0.5.83 to 0.5.84 and versionCode from 94 to 95 for a version-bumped APK-only release preparation; development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
 - Local JVM, Android compilation, emulator instrumentation and release APK build remain BLOCKED / NOT EXECUTED in this sandbox (no JDK/Gradle/Android SDK/emulator and no egress to Gradle/Maven/Google SDK hosts); no hosted CI was dispatched. Physical-device and receiver validation remain PENDING.
