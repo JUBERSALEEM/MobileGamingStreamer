@@ -72,7 +72,9 @@ internal class RuntimePerformanceEvidence(
         val batteryTempDeciC: Int? = null,
         val powerSaveMode: Boolean? = null,
         /** Timestamp for ALL battery/power readings (they are sampled together). */
-        val batteryAtMs: Long? = null
+        val batteryAtMs: Long? = null,
+        /** Sustained aggregate multi-stream heat verdict from fresh device proxies (never a Celsius claim). */
+        val sustainedHeatPressure: Boolean = false
     )
 
     /** Streaming-level readings (as-of). All identity fields are validated against this session. */
@@ -174,7 +176,9 @@ internal class RuntimePerformanceEvidence(
         val powerSaveMode: Boolean?,
         /** Timestamp of the battery/power readings; null when unavailable. */
         val batteryAtMs: Long? = null,
-        val batteryTempDeciC: Int? = null
+        val batteryTempDeciC: Int? = null,
+        /** True only with fresh device heat evidence and sustained aggregate multi-stream excess. */
+        val sustainedHeatPressure: Boolean = false
     )
 
     data class NetworkSnapshot(val severity: Severity, val throughputKbps: Long?, val pressure: Boolean)
@@ -482,6 +486,15 @@ internal class RuntimePerformanceEvidence(
             reasons += "battery below 15%"
         }
         if (powerSave == true) reasons += "power-save mode active"
+        // Sustained aggregate heat is only accepted alongside fresh device evidence;
+        // it can warn/actuate even when the OS thermal status has not yet escalated,
+        // and never claims a Celsius temperature or a receiver/encoder measurement.
+        val deviceEvidenceFresh = statusFresh || headroomFresh || batteryFresh || cpuFresh
+        val sustainedHeatPressure = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh
+        if (sustainedHeatPressure) {
+            reasons += "sustained aggregate multi-stream heat (fresh device heat proxies)"
+            overall = if (rank(overall) < rank(Severity.WARNING)) Severity.WARNING else overall
+        }
         if (overall == Severity.CRITICAL) reasons.add(0, "critical pressure")
         val overallWithBattery = overall
 
@@ -499,7 +512,8 @@ internal class RuntimePerformanceEvidence(
                 headroomSeverity(headroomValue),
                 cpuSeverity, cpuPercent, memorySeverity,
                 if (memFresh) memLow else null, avail, total, headroomFraction,
-                batteryPercent, powerSave, batteryAtMs = if (batteryFresh) device.batteryAtMs else null, batteryTempDeciC = batteryTempDeciC
+                batteryPercent, powerSave, batteryAtMs = if (batteryFresh) device.batteryAtMs else null, batteryTempDeciC = batteryTempDeciC,
+                sustainedHeatPressure = sustainedHeatPressure
             ),
             streaming = StreamingReading(streamingSeverity, streamingDetail, streamFresh && streamWindowValid, streamHealth, streamRatio, targetFps),
             network = NetworkSnapshot(networkSeverity, networkKbps, input.network.pressure),

@@ -217,6 +217,28 @@ internal class DualOutputEngine(
     private val workloadTargets = HashMap<String, Int>()
     private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
     private val activeOutputClocks = ConcurrentHashMap<String, OutputFrameClock>()
+    @Volatile private var lastRenderFps: Double = 0.0
+
+    /** Explicit ADB-dumps-only snapshot. Source-level counters, never receiver proof. */
+    @Synchronized fun continuityDiagnostics(): String {
+        val snapshot = synchronized(frameLock) {
+            pipelines.map { pipeline ->
+                val clock = activeOutputClocks[pipeline.id]?.snapshot()
+                val c = clock?.periodNs?.let { "periodNs=$it,slackNs=${clock.slackNs},pending=${clock.pendingFrame}" } ?: "clock=NONE"
+                "${pipeline.id}:currentFps=${pipeline.output.currentFps()},$c," +
+                    "mailbox=${pipeline.presentation.mailbox.pacingLimit()}," +
+                    "backpressured=${pipeline.presentation.mailbox.backpressured}," +
+                    "backlogDropped=${pipeline.output.droppedVideoFrames}," +
+                    "keyframeGapUs=${pipeline.output.keyframeGapUs}," +
+                    "awaitingKeyframe=${pipeline.output.awaitingKeyframeNow}," +
+                    "keyframeWithheldMs=${pipeline.output.keyframeWithheldMs(android.os.SystemClock.elapsedRealtime())}," +
+                    "keyframeRequestError=${pipeline.output.keyframeRequestError}"
+            }
+        }
+        return "renderFps=${"%.1f".format(java.util.Locale.US, lastRenderFps)}," +
+            "displayMaxPreviewFps=${ThermalWorkloadMonitor.displayMaxPreviewFps}," +
+            "previewFps=${ThermalWorkloadMonitor.previewFps},outputs=[${snapshot.joinToString("; ")}]"
+    }
     private fun activeGroupProfile(groupId: String): DestinationProfile =
         synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId }?.profile }
             ?: inputs.first { it.id == groupId }.profile
@@ -2557,6 +2579,7 @@ internal class DualOutputEngine(
         var acceptedProducerTimestampNs = 0L
         // Same monotonic clock as DeliveryStats, taken only after actual acquisition.
         var acceptedCaptureAtSocketMs = -1L
+        var acceptedCaptureAtSocketNs = 0L
         var captureProvenanceKnown = false
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = activeOutputClocks
@@ -2678,6 +2701,7 @@ internal class DualOutputEngine(
                     val latchAt = Probe.start()
                     texture.updateTexImage()
                     texture.getTransformMatrix(producerTextureTransform)
+                    acceptedCaptureAtSocketNs = System.nanoTime()
                     captureAcquisitions.incrementAndGet()
                     lastProducerTimestampNs = texture.timestamp
                     Probe.record(Probe.Stage.CAPTURE_ACQUIRE, latchAt, ptsNs = texture.timestamp)
@@ -2764,6 +2788,10 @@ internal class DualOutputEngine(
                 }
                 continue
             }
+            // Phase 2: the local monitor follows its own display-refresh-aware,
+            // thermally capped clock instead of being hostage to the slowest
+            // broadcast output's submission. NativeScenePreview gates GPU work.
+            nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
             // 2b. Each output is presented at its own configured frame rate. A
             //     new capture frame that arrives sooner than an output's period
             //     is skipped for that output only; the latch above keeps the
@@ -2777,8 +2805,10 @@ internal class DualOutputEngine(
             }
             if (duePipelines.isEmpty()) continue
 
-            // Monotonic presentation time on one clock for every frame.
-            val ptsNs = SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)
+            // Constant-rate presentation time from the ideal output-clock deadline,
+            // not the jittered wake time, still strictly monotonic on one clock.
+            val idealPtsBaseNs = duePipelines.maxOf { outputClocks[it.id]?.lastPresentedDueNs() ?: nowNs }
+            val ptsNs = SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)
             lastPtsNs = ptsNs
 
             // 3. Present into every due pipeline with its own transform.
@@ -2797,7 +2827,8 @@ internal class DualOutputEngine(
                         if (captureProvenanceKnown) acceptedCaptureSequence else 0,
                         if (captureProvenanceKnown) acceptedProducerTimestampNs else -1,
                         if (captureProvenanceKnown) acceptedCaptureAtSocketMs else -1)
-                    submitted = pipeline.presentation.submit(ptsNs) {
+                    val capturedAtNs = acceptedCaptureAtSocketNs.takeIf { it > 0L && captureProvenanceKnown }
+                    submitted = pipeline.presentation.submit(ptsNs, capturedAtNs) {
                         val drawn = drawPipeline(pipeline)
                         if (drawn && offered) pipeline.output.renderedLineage(ptsNs,
                             referenceContext == null || sceneRenderer.sampledScreen)
@@ -2806,6 +2837,10 @@ internal class DualOutputEngine(
                     if (submitted) {
                         workloadSubmissions[pipeline.id] = (workloadSubmissions[pipeline.id] ?: 0L) + 1
                         drewAny = true
+                    } else {
+                        // Refused lease / stale frame: keep producer frame pending so the
+                        // next due tick retries promptly instead of falling to the repeat floor.
+                        outputClocks[pipeline.id]?.restorePending()
                     }
                 } catch (error: Exception) {
                     outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
@@ -2814,15 +2849,14 @@ internal class DualOutputEngine(
                     if (offered && !submitted) pipeline.output.cancelLineage(ptsNs)
                 }
             }
-            if (drewAny) {
-                frames++
-                nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
-            }
+            if (drewAny) frames++
 
             val now = android.os.SystemClock.elapsedRealtime()
             val elapsed = now - windowStart
             if (elapsed >= 1_000L) {
-                callbacks.onRenderFps(frames * 1000.0 / elapsed)
+                val measuredFps = frames * 1000.0 / elapsed
+                lastRenderFps = measuredFps
+                callbacks.onRenderFps(measuredFps)
                 frames = 0
                 windowStart = now
             }

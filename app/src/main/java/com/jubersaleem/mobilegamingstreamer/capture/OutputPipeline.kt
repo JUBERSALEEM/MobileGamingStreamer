@@ -257,6 +257,19 @@ internal class OutputPipeline(
     private val backlog = VideoBacklogPolicy.forOutput(fps)
     private val frameAdmission = EncoderFrameAdmission()
     private val keyframeCadence = KeyframeCadence()
+    private val keyframeRetry = KeyframeRetryPolicy()
+    private var lastKeyframeRequestError: String? = null
+    private var lastKeyframeRequestLogMs = 0L
+    /** Explicit ADB-dumps-only continuity snapshot; drain-thread-owned. */
+    internal val keyframeRequestError: String? get() = lastKeyframeRequestError
+    internal fun keyframeWithheldMs(now: Long): Long = keyframeRetry.awaitingDurationMs(now)
+
+    /** Start/reset one bounded keyframe withhold episode and issue the first request. */
+    private fun beginKeyframeWait(now: Long, issueRequest: Boolean = true) {
+        awaitingKeyframe = true
+        keyframeRetry.onKeyframeOrResume()
+        if (issueRequest && keyframeRetry.onAwaiting(now)) requestKeyframe()
+    }
 
     @Volatile private var codec: MediaCodec? = null
     // Setter/codec teardown linearize without holding any socket or engine lock.
@@ -721,6 +734,9 @@ internal class OutputPipeline(
 
     /** Video frames withheld by the backlog policy (diagnostics). */
     val droppedVideoFrames: Long get() = backlog.droppedFrames
+    /** Explicit ADB-dumps-only continuity snapshot; drain-thread-owned, never actuation. */
+    internal val keyframeGapUs: Long? get() = keyframeCadence.lastGapUs
+    internal val awaitingKeyframeNow: Boolean get() = awaitingKeyframe
 
     fun disconnect() {
         try {
@@ -843,7 +859,8 @@ internal class OutputPipeline(
                     val batch = VideoPublicationBatch.acquire(entries,
                         pause = { entry ->
                             entry.client.pauseVideoPublication().also { paused ->
-                                if (paused) entry.member.awaitingKeyframe = true
+                                if (paused) entry.member.beginKeyframeWait(
+                                    android.os.SystemClock.elapsedRealtime(), issueRequest = false)
                             }
                         },
                         idle = { it.client.videoPublicationIdle() },
@@ -920,7 +937,7 @@ internal class OutputPipeline(
                     member.activeEncoderName = activeEncoderName
                     member.sentSpsPps = false
                     member.cachedVideoConfig = null
-                    member.awaitingKeyframe = true
+                    member.beginKeyframeWait(android.os.SystemClock.elapsedRealtime(), issueRequest = false)
                     try {
                         member.activeClient.setVideoResolution(activeWidth, activeHeight)
                         member.activeClient.setFps(activeFps)
@@ -944,7 +961,14 @@ internal class OutputPipeline(
             codec?.setParameters(android.os.Bundle().apply {
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
             })
-        } catch (_: Exception) {
+            lastKeyframeRequestError = null
+        } catch (error: Exception) {
+            lastKeyframeRequestError = error.javaClass.simpleName
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastKeyframeRequestLogMs >= 1_000L) {
+                lastKeyframeRequestLogMs = now
+                Log.w(TAG, "[$id] sync-frame request failed: ${error.javaClass.simpleName}")
+            }
         }
     }
 
@@ -1183,11 +1207,14 @@ internal class OutputPipeline(
         if (encoderGen != currentEncoderGeneration()) return
         val current = generation
         if (current != seenTransportGeneration) {
-            seenTransportGeneration = current; mediaReported = false; awaitingKeyframe = true
+            seenTransportGeneration = current; mediaReported = false
+            beginKeyframeWait(android.os.SystemClock.elapsedRealtime())
         }
         frameCount++
+        val nowDrainMs = android.os.SystemClock.elapsedRealtime()
         Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
         val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+        if (isKeyframe) keyframeRetry.onKeyframeOrResume()
         if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
         if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
             Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
@@ -1197,7 +1224,9 @@ internal class OutputPipeline(
             // Withheld during an outage. Nothing is queued for a dead socket.
         } else if (awaitingKeyframe && !isKeyframe) {
             Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-            // A new transport starts only on a keyframe.
+            // A new transport starts only on a keyframe; bounded escalation
+            // avoids an unbounded freeze if the codec misses the first request.
+            if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()
         } else {
             val client = synchronized(transportLock) {
                 if (closed || suspended || generation != current) null else activeClient
@@ -1243,8 +1272,7 @@ internal class OutputPipeline(
                         if (submitted != EncoderFrameAdmission.Result.SUBMITTED) {
                             Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
                             if (submitted == EncoderFrameAdmission.Result.NON_MONOTONIC) {
-                                awaitingKeyframe = true
-                                requestKeyframe()
+                                beginKeyframeWait(nowDrainMs)
                             }
                             return
                         }
@@ -1253,7 +1281,7 @@ internal class OutputPipeline(
                     VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
                     VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
                         Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                        requestKeyframe()
+                        beginKeyframeWait(nowDrainMs)
                         Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
                     }
                 }

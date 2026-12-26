@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Static wiring guards for Phase 0 continuity diagnostics and Phase 1 display-refresh ceiling.
+
+Source guards only: no JVM/Android compilation or device performance claim.
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CAP = ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture"
+
+
+def src(name: str) -> str:
+    return (CAP / name).read_text(encoding="utf-8")
+
+
+class RefreshAndContinuityWiringTest(unittest.TestCase):
+    def test_refresh_policy_is_pure_and_android_read_is_start_only(self):
+        policy = src("RefreshRatePolicy.kt")
+        self.assertIn("object RefreshRatePolicy", policy)
+        self.assertIn("fun displayMaxFps(", policy)
+        self.assertIn("fun effectivePreviewCap(", policy)
+        self.assertNotIn("android.", policy)
+        provider = src("DisplayRefreshProvider.kt")
+        self.assertIn("display.supportedModes", provider)
+        self.assertIn("display.refreshRate", provider)
+        self.assertIn("RefreshRatePolicy.displayMaxFps", provider)
+
+    def test_no_hardcoded_preview_sixty_ceiling_in_arbitration_sites(self):
+        self.assertIn("private val maxPreviewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS",
+                      src("ThermalWorkloadPolicy.kt"))
+        self.assertIn("val cap = fps.coerceIn(1, RefreshRatePolicy.MAX_DISPLAY_FPS)",
+                      src("ThermalWorkloadPolicy.kt"))
+        self.assertIn("if (limited) 30 else RefreshRatePolicy.MAX_DISPLAY_FPS",
+                      src("PreviewCpuPressure.kt"))
+        coordinator = src("AsiCoordinator.kt")
+        self.assertIn("RefreshRatePolicy.effectivePreviewCap(maxPreviewFps,", coordinator)
+        self.assertNotIn("input.previewFps.coerceIn(1, 60)", coordinator)
+        monitor = src("ThermalWorkloadMonitor.kt")
+        self.assertIn("publishDisplayMaxPreviewFps(DisplayRefreshProvider.read(", monitor)
+        self.assertIn("RefreshRatePolicy.effectivePreviewCap(displayMaxPreviewFps, evaluation.plan.previewFps)",
+                      monitor)
+        self.assertIn("private val defaultPreviewCap: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS",
+                      src("ThermalAdaptivePolicy.kt"))
+
+    def test_encoded_profiles_are_never_raised_by_refresh_policy(self):
+        policy = src("RefreshRatePolicy.kt")
+        self.assertIn("LOCAL MONITOR / preview only", policy)
+        self.assertNotIn("setFps(120)", policy)
+        self.assertNotIn("KEY_FRAME_RATE", policy)
+
+    def test_phase_zero_probe_reports_audio_thermal_and_continuity_evidence(self):
+        service = src("RtmpBroadcastService.kt")
+        self.assertIn('if (args?.firstOrNull() == "pipeline-probe")', service)
+        self.assertIn('writer.println("audioDiagnostics=$audioLine', service)
+        self.assertIn('writer.println("thermalDiagnostics=', service)
+        self.assertIn('writer.println("continuityDiagnostics=', service)
+        self.assertIn("asi.sustainedMultiStreamHeat(nowProbe)", service)
+        self.assertIn("ins.sustainedHeatPressure = asi.sustainedMultiStreamHeat(now)", service)
+        self.assertIn("ProcessedMixAudioSource(projection, true, micSource, { activeAudioMode })", service)
+        for field in ("playbackCaptureState", "createErrorClass", "startErrorClass", "gamePcmBytes"):
+            self.assertIn(field, src("ProcessedMixAudioSource.kt"))
+            self.assertIn(field, src("ObservedGameAudioSource.kt"))
+
+    def test_sustained_heat_advisory_and_actionable_audio_refusal_are_wired(self):
+        asi = src("AsiCoordinator.kt")
+        self.assertIn("val freshHeat = sustainedMultiStreamHeatAtMs?.let", asi)
+        self.assertIn("if (multiStreamSustainedExcess) {", asi)
+        self.assertIn("fun sustainedMultiStreamHeat(now: Long): Boolean", asi)
+        evidence = src("RuntimePerformanceEvidence.kt")
+        self.assertIn("val sustainedHeatPressure = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh",
+                      evidence)
+        thermal = src("ThermalAdaptivePolicy.kt")
+        self.assertIn("sustainedHeatEncodedCap: Int = 24", thermal)
+        self.assertIn("val sustainedHeat = snapshot.device.sustainedHeatPressure", thermal)
+        refusal = src("AudioStartFailure.kt")
+        self.assertIn("In the Android consent dialog enable audio ", refusal)
+        self.assertIn("sharing (or choose Share Entire Screen)", refusal)
+        self.assertIn(".setAudioRequested(boolean)` is API 37+ only", src("CaptureConsent.kt"))
+
+    def test_phase_two_preview_decoupled_and_clock_gated_first(self):
+        engine = src("DualOutputEngine.kt")
+        self.assertIn("nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)",
+                      engine)
+        self.assertNotIn("if (drewAny) {\n                frames++\n                nativePreview.draw", engine)
+        preview = src("NativeScenePreview.kt")
+        self.assertIn("if (!frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(),", preview)
+        self.assertLess(preview.index("if (!frameClock.take("),
+                        preview.index("NativeScenePreviewRegistry.publishCapture("))
+
+    def test_phase_three_ideal_deadline_pending_restore_and_capture_age(self):
+        clock = src("OutputFrameClock.kt")
+        self.assertIn("fun lastPresentedDueNs(): Long = presentedDueNs", clock)
+        self.assertIn("fun restorePending()", clock)
+        engine = src("DualOutputEngine.kt")
+        self.assertIn("SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)", engine)
+        self.assertIn("pipeline.presentation.submit(ptsNs, capturedAtNs)", engine)
+        self.assertIn("outputClocks[pipeline.id]?.restorePending()", engine)
+        scene = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt").read_text()
+        self.assertIn("SessionMediaClock.videoPresentationNs(clock.lastPresentedDueNs(), epoch, lastPts)",
+                      scene)
+
+    def test_phase_four_bounded_keyframe_retry_without_blind_threshold_changes(self):
+        retry = src("KeyframeRetryPolicy.kt")
+        self.assertIn("class KeyframeRetryPolicy", retry)
+        self.assertIn("initialWaitMs: Long = 500L", retry)
+        self.assertIn("escalateAfterMs: Long = 2_000L", retry)
+        pipeline = src("OutputPipeline.kt")
+        self.assertIn("private val keyframeRetry = KeyframeRetryPolicy()", pipeline)
+        self.assertIn("fun beginKeyframeWait(", pipeline)
+        self.assertIn("if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()", pipeline)
+        self.assertIn("lastKeyframeRequestError = error.javaClass.simpleName", pipeline)
+        self.assertIn("keyframeWithheldMs=${pipeline.output.keyframeWithheldMs(", src("DualOutputEngine.kt"))
+        # No speculative edits to backlog or ABR thresholds before device evidence.
+        self.assertIn("const val AUDIO_PACKETS_PER_SECOND = 47", src("VideoBacklogPolicy.kt"))
+        self.assertIn("val downTicks: Int = 3", src("SustainableAbrPolicy.kt"))
+
+
+if __name__ == "__main__":
+    unittest.main()

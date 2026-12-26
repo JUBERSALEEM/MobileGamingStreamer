@@ -27,10 +27,12 @@ internal class ThermalAdaptivePolicy(
     private val sustainedPressureMs: Long = 10_000L,
     private val recoverEvidenceMs: Long = 120_000L,
     private val levelChangeCooldownMs: Long = 30_000L,
-    private val defaultPreviewCap: Int = 60,
+    private val defaultPreviewCap: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS,
     private val constrainedPreviewCap: Int = 30,
     private val emergencyPreviewCap: Int = 15,
-    private val emergencyEncodedCap: Int = 15
+    private val emergencyEncodedCap: Int = 15,
+    /** Session-wide encoded admission cap when sustained aggregate multi-stream heat is proven. */
+    private val sustainedHeatEncodedCap: Int = 24
 ) {
     enum class Level { NORMAL, WARNING, CONSTRAINED, CRITICAL }
 
@@ -78,9 +80,10 @@ internal class ThermalAdaptivePolicy(
         val headroom = snapshot.device.headroom
         val critical = thermal == RuntimePerformanceEvidence.Severity.CRITICAL
         val constrainedEvidence = thermal == RuntimePerformanceEvidence.Severity.CONSTRAINED
-        val warningEvidence = thermal == RuntimePerformanceEvidence.Severity.WARNING
+        val sustainedHeat = snapshot.device.sustainedHeatPressure
+        val warningEvidence = thermal == RuntimePerformanceEvidence.Severity.WARNING || sustainedHeat
         val healthy = thermal == RuntimePerformanceEvidence.Severity.OK &&
-            (headroom == null || headroom < 0.7f)
+            (headroom == null || headroom < 0.7f) && !sustainedHeat
 
         if (critical) {
             if (lastLevel != Level.CRITICAL) lastChangeMs = nowMs
@@ -116,14 +119,16 @@ internal class ThermalAdaptivePolicy(
             }
         }
 
+        val encodedCap = if (sustainedHeat) sustainedHeatEncodedCap else constrainedEncodedCap
         return when (lastLevel) {
             Level.CRITICAL -> decision(Level.CRITICAL, true, true, emergencyPreviewCap, emergencyEncodedCap,
                 "CRITICAL thermal pressure: background/preview/effects stopped; encoded cap ${emergencyEncodedCap} FPS; no automatic restore")
-            Level.CONSTRAINED -> decision(Level.CONSTRAINED, true, true, constrainedPreviewCap, constrainedEncodedCap,
+            Level.CONSTRAINED -> decision(Level.CONSTRAINED, true, true, constrainedPreviewCap, encodedCap,
                 if (headroom != null) "constrained thermal pressure (${(headroom * 100).toInt()}% headroom): preview ${constrainedPreviewCap} FPS cap; background/effects stopped"
                 else "constrained thermal pressure: preview ${constrainedPreviewCap} FPS cap; background/effects stopped")
-            Level.WARNING -> decision(Level.WARNING, false, true, constrainedPreviewCap, constrainedEncodedCap,
-                "thermal warning: preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $constrainedEncodedCap FPS; optional effects stopped")
+            Level.WARNING -> decision(Level.WARNING, false, true, constrainedPreviewCap, encodedCap,
+                if (sustainedHeat) "sustained aggregate multi-stream heat (device heat proxies): preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $encodedCap FPS; optional effects stopped"
+                else "thermal warning: preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $encodedCap FPS; optional effects stopped")
             Level.NORMAL -> decision(Level.NORMAL, false, false, defaultPreviewCap, null,
                 "thermal evidence healthy; no adaptation required")
         }

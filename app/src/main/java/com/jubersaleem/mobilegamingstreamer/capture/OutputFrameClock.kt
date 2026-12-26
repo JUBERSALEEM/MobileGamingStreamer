@@ -12,15 +12,23 @@ internal class OutputFrameClock(fps: Int) {
     private var nextDueNs = 0L
     private var lastPresentNs = 0L
     private var pendingFrame = false
+    /** Ideal (jitter-free) deadline of the most recent accepted presentation. */
+    private var presentedDueNs = 0L
 
     /** Render-owner-only state, including scheduling phase; not codec readback. */
     internal data class Snapshot(val periodNs: Long, val slackNs: Long, val nextDueNs: Long,
-        val lastPresentNs: Long, val pendingFrame: Boolean)
-    internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs, lastPresentNs, pendingFrame)
+        val lastPresentNs: Long, val pendingFrame: Boolean, val presentedDueNs: Long = 0L)
+    internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs,
+        lastPresentNs, pendingFrame, presentedDueNs)
     internal fun restore(state: Snapshot) {
         periodNs = state.periodNs; slackNs = state.slackNs; nextDueNs = state.nextDueNs
         lastPresentNs = state.lastPresentNs; pendingFrame = state.pendingFrame
+        presentedDueNs = state.presentedDueNs
     }
+    /** Ideal presentation deadline for constant-rate media timestamps, never wake jitter. */
+    fun lastPresentedDueNs(): Long = presentedDueNs
+    /** A refused handoff did not consume the pending producer frame; retry next due tick. */
+    fun restorePending() { pendingFrame = true }
 
     fun setFps(fps: Int) {
         val period = OutputFramePacing.periodNsFor(fps)
@@ -48,8 +56,10 @@ internal class OutputFrameClock(fps: Int) {
             if (nowNs + slackNs < nextDueNs) return false
         }
         if (nextDueNs == 0L || nowNs - nextDueNs > periodNs * 4) {
+            presentedDueNs = nowNs
             nextDueNs = nowNs + periodNs
         } else {
+            presentedDueNs = nextDueNs
             do { nextDueNs += periodNs } while (nextDueNs <= nowNs + slackNs)
         }
         lastPresentNs = nowNs

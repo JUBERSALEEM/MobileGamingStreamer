@@ -3,10 +3,14 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /** Monotonic, deterministic local-monitor budget. Never changes encoded output or audio.
  * OS thermal status/headroom are observations, not SoC temperature or an FPS promise.
  */
-class ThermalWorkloadPolicy {
-    data class Budget(val previewFps: Int = 60, val constrained: Boolean = false,
+class ThermalWorkloadPolicy(
+    /** Display-refresh ceiling for the local monitor; encoded output is never changed here. */
+    private val maxPreviewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
+) {
+    data class Budget(val previewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS,
+        val constrained: Boolean = false,
         val message: String = "Thermal status unavailable. Preview policy only; encoded safety status is reported separately.")
-    private var budget = Budget()
+    private var budget = Budget(maxPreviewFps)
     private var pressureSince: Long? = null
     private var recoverySince: Long? = null
     private var lastMs: Long? = null
@@ -37,7 +41,7 @@ class ThermalWorkloadPolicy {
             if (cool && budget.constrained) {
                 if (recoverySince == null) recoverySince = nowMs
                 if (nowMs - recoverySince!! >= 120_000L) {
-                    budget = Budget(60, false, "Thermal pressure recovered for two minutes. Local monitor restored; encoded safety status is reported separately.")
+                    budget = Budget(maxPreviewFps, false, "Thermal pressure recovered for two minutes. Local monitor restored; encoded safety status is reported separately.")
                     recoverySince = null
                 }
             } else recoverySince = null
@@ -60,7 +64,7 @@ class ThermalWorkloadPolicy {
 
     /** Copy preview safety history when the service replaces a session coordinator.
      * The old render owners retain no reference to the new policy instance. */
-    internal fun copyHistory(): ThermalWorkloadPolicy = ThermalWorkloadPolicy().also {
+    internal fun copyHistory(): ThermalWorkloadPolicy = ThermalWorkloadPolicy(maxPreviewFps).also {
         it.budget = budget
         it.pressureSince = pressureSince
         it.recoverySince = recoverySince
@@ -89,7 +93,7 @@ internal class PreviewFrameClock {
     private var previousFps = 0
 
     fun take(nowNs: Long, fps: Int): Boolean {
-        val cap = fps.coerceIn(1, 60)
+        val cap = fps.coerceIn(1, RefreshRatePolicy.MAX_DISPLAY_FPS)
         val period = 1_000_000_000L / cap
         val previous = lastNs
         // Rebase to the last actual draw on budget changes: reducing a cap

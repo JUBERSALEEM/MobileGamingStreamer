@@ -28,11 +28,32 @@ internal class ObservedGameAudioSource(private val projection: MediaProjection) 
     private var delegateStopped = false
     private var generation = 0L
     @Volatile private var active = false
+    /** Explicit ADB-dumps-only diagnostics for the game-only capture leg. */
+    @Volatile var playbackCaptureState: PlaybackCaptureState = PlaybackCaptureState.NOT_PREPARED
+        private set
+    @Volatile var createErrorClass: String? = null
+        private set
+    @Volatile var startErrorClass: String? = null
+        private set
+    @Volatile var gamePcmBytes: Long = 0L
+        private set
     init { source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo })) }
     override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean = synchronized(lifecycleLock) {
         delegateStopped = false
         progress.reset()
-        source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
+        gamePcmBytes = 0L
+        createErrorClass = null
+        startErrorClass = null
+        playbackCaptureState = PlaybackCaptureState.NOT_PREPARED
+        val created = try {
+            source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
+        } catch (error: Throwable) {
+            createErrorClass = error.javaClass.simpleName
+            playbackCaptureState = PlaybackCaptureState.CREATE_FAILED
+            throw error
+        }
+        playbackCaptureState = if (created) PlaybackCaptureState.PREPARED else PlaybackCaptureState.CREATE_FAILED
+        created
     }
     override fun start(getMicrophoneData: GetMicrophoneData) { synchronized(lifecycleLock) {
         val token = synchronized(callbackLock) {
@@ -50,13 +71,18 @@ internal class ObservedGameAudioSource(private val projection: MediaProjection) 
                         if (!active || generation != token) return
                         val stride = if (isStereo) 4 else 2
                         if (frame.offset >= 0 && frame.size > 0 && frame.size % stride == 0 &&
-                            frame.offset <= frame.buffer.size && frame.size <= frame.buffer.size - frame.offset)
+                            frame.offset <= frame.buffer.size && frame.size <= frame.buffer.size - frame.offset) {
                             progress.microphone(frame.size) // primary PCM input; no microphone is opened
+                            gamePcmBytes += frame.size
+                        }
                         getMicrophoneData.inputPCMData(frame)
                     }
                 }
             }) }
+            playbackCaptureState = PlaybackCaptureState.RUNNING
         } catch (error: Throwable) {
+            startErrorClass = error.javaClass.simpleName
+            playbackCaptureState = PlaybackCaptureState.START_FAILED
             synchronized(callbackLock) { if (generation == token) { active = false; generation += 1 } }
             // InternalAudioSource registers projection callback/thread before it
             // creates playback capture. If start fails, attempt its own cleanup;
@@ -82,10 +108,13 @@ internal class ObservedGameAudioSource(private val projection: MediaProjection) 
     override fun stop() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
         if (!delegateStopped) stopDelegate()
+        if (playbackCaptureState != PlaybackCaptureState.START_FAILED)
+            playbackCaptureState = PlaybackCaptureState.STOPPED
     }
     override fun isRunning(): Boolean = active && source.isRunning()
     override fun release() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
+        playbackCaptureState = PlaybackCaptureState.NOT_PREPARED
         // RootEncoder's release() is empty, while init() has already prepared
         // an AudioRecord. Release-before-start must stop that delegate too.
         var failure: Throwable? = null

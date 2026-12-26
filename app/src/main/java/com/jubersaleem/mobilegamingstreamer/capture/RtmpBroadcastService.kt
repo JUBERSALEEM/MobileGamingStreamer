@@ -507,6 +507,7 @@ class RtmpBroadcastService : Service() {
         ins.batteryAtMs = vitals?.atMs
         ins.cpuPercent = vitals?.processCpuPercent?.toDouble()
         ins.cpuAtMs = vitals?.atMs
+        ins.sustainedHeatPressure = asi.sustainedMultiStreamHeat(now)
 
         val (memLow, memAtMs) = asi.memorySnapshot()
         ins.memoryLow = memLow
@@ -904,6 +905,36 @@ class RtmpBroadcastService : Service() {
             writer.println("gcRuntime=" + android.os.Debug.getRuntimeStats().filterKeys {
                 it.contains("gc-count") || it.contains("gc-time") || it.contains("bytes-allocated")
             })
+            val nowProbe = android.os.SystemClock.elapsedRealtime()
+            val audio = activeAudioSource
+            val audioLine = when (audio) {
+                is ProcessedMixAudioSource -> "class=ProcessedMixAudioSource,mode=${audio.audioModeLabel}," +
+                    "state=${audio.playbackCaptureState},failedLeg=${audio.failedLeg}," +
+                    "gamePcmBytes=${audio.gamePcmBytes},createError=${audio.createErrorClass}," +
+                    "startError=${audio.startErrorClass}"
+                is ObservedGameAudioSource -> "class=ObservedGameAudioSource,mode=$activeAudioMode," +
+                    "state=${audio.playbackCaptureState},gamePcmBytes=${audio.gamePcmBytes}," +
+                    "createError=${audio.createErrorClass},startError=${audio.startErrorClass}"
+                else -> "class=${audio?.javaClass?.simpleName ?: "NONE"},mode=$activeAudioMode"
+            }
+            writer.println("audioDiagnostics=$audioLine,running=${audio?.isRunning() == true}," +
+                "captureProgress=${audioInputProgress(audio, nowProbe)}," +
+                "encodedAudio=${sharedAudioEvidence.snapshot()?.encoded ?: AudioEncodedProgress.State.UNKNOWN}")
+            val monitorObservation = ThermalWorkloadMonitor.observation
+            val vitals = ThermalWorkloadMonitor.asi.vitalsSnapshot()
+            writer.println("thermalDiagnostics=status=${monitorObservation.status}@${monitorObservation.atMs}," +
+                "headroom=${monitorObservation.headroom}@${monitorObservation.headroomAtMs}," +
+                "batteryTempDeciC=${vitals?.batteryTempDeciC},cpuPercent=${vitals?.processCpuPercent}," +
+                "vitalsAtMs=${vitals?.atMs}," +
+                "sustainedMultiStreamHeat=${ThermalWorkloadMonitor.asi.sustainedMultiStreamHeat(nowProbe)}," +
+                "previewFps=${ThermalWorkloadMonitor.previewFps}," +
+                "displayMaxPreviewFps=${ThermalWorkloadMonitor.displayMaxPreviewFps}," +
+                "encodedCaps=${ThermalWorkloadMonitor.encodedAdmissionCaps}," +
+                "appliedForceRenderFps=$appliedForceRenderFps," +
+                "smartAuto=${ThermalWorkloadMonitor.smartAutoDecision?.action}")
+            writer.println("continuityDiagnostics=" + (activeDualEngine?.continuityDiagnostics()
+                ?: "engine=CLASSIC,previewFps=${ThermalWorkloadMonitor.previewFps}," +
+                    "displayMaxPreviewFps=${ThermalWorkloadMonitor.displayMaxPreviewFps}"))
             return
         }
         super.dump(fd, writer, args)
@@ -2074,10 +2105,13 @@ class RtmpBroadcastService : Service() {
         activeMicSource = if (activeAudioMode == AUDIO_MODE_GAME) AudioRouteLabels.SOURCE_NONE else micSource
         activeHeadset = preferredInput != null
         val built: AudioSource = when (activeAudioMode) {
-            AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
+            AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource, { activeAudioMode })
+                .apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
             AUDIO_MODE_GAME -> ObservedGameAudioSource(projection)
-            AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
-            else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
+            AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource, { activeAudioMode })
+                .apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
+            else -> ProcessedMixAudioSource(projection, true, micSource, { activeAudioMode })
+                .apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
         }
         return BuiltAudioSource(built, micSource, accessibilityMicConnected)
     }

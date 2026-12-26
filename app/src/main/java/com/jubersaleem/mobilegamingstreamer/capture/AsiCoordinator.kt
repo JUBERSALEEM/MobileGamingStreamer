@@ -7,7 +7,11 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * immutable plan on the resource's owner thread. Values are commands, NOT proof of
  * encoded or receiver output. A separate session gets a separate instance.
  */
-internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
+internal class AsiCoordinator(
+    private val onDecision: (Plan) -> Unit = {},
+    /** Display-refresh ceiling for the local monitor; encoded groups keep their qualified rungs. */
+    private val maxPreviewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
+) {
     private var onWorkload: (AdaptiveWorkloadLearning.Sample) -> Unit = {}
     enum class Risk { UNKNOWN, CLEAR, CAUTION, CRITICAL }
     enum class State { INITIALIZING, STABLE, CAUTION, ADAPTING, RECOVERING, CRITICAL }
@@ -126,7 +130,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
-        val previewFps: Int = 60, val groups: Map<String, GroupPlan> = emptyMap(),
+        val previewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS,
+        val groups: Map<String, GroupPlan> = emptyMap(),
         val bitrate: BitratePlan? = null, val recoveryEligible: Boolean = false,
         val reason: String = "Waiting for observations", val rejected: List<String> = emptyList(),
         val measurements: Measurements? = null,
@@ -156,7 +161,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
     /** Advisory unified-runtime-adaptation surface. Session-scoped: never shared across nextSession(). */
-    private val runtimeBridge = RuntimeAdaptationBridge(sessionId)
+    private val runtimeBridge = RuntimeAdaptationBridge(
+        sessionId,
+        coordinator = RuntimeAdaptationCoordinator(
+            thermalPolicy = ThermalAdaptivePolicy(defaultPreviewCap = maxPreviewFps)
+        )
+    )
 
     /**
      * The ONE owned Smart Auto evaluation loop for this session. Bounded cadence,
@@ -346,6 +356,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         retired = true
         smartAutoLoop.retire()
         multiStreamThermalPressure.reset()
+        sustainedMultiStreamHeatAtMs = null
         pending.clear()
         activeTrialRollbackGroups.clear()
         bitrateRecoveryTrials.clear()
@@ -487,10 +498,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         return succeeded
     }
 
-    private var previewPolicy = ThermalWorkloadPolicy()
+    private var previewPolicy = ThermalWorkloadPolicy(maxPreviewFps)
     private val encodedPolicy = EncodedWorkloadGovernor()
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val multiStreamThermalPressure = MultiStreamThermalPressure()
+    /** Last time fresh device heat + aggregate multi-stream excess coincided (15 s fence). */
+    @Volatile private var sustainedMultiStreamHeatAtMs: Long? = null
+
+    /** True only when sustained aggregate heat was observed within the freshness fence. */
+    @Synchronized fun sustainedMultiStreamHeat(now: Long): Boolean =
+        sustainedMultiStreamHeatAtMs?.let { now - it in 0..15_000L } == true
     private val bitratePolicy = SustainableAbrPolicy()
     private var sharedNetworkMembers: Set<Int>? = null
     private var sharedNetworkGenerations: Map<Int, Long?>? = null
@@ -582,7 +599,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var workloadAtTime: WorkloadAtTime? = null
     private var lastPreviewRecoveryMs: Long? = null
     private val groupRecoveryMs = mutableMapOf<String, Long>()
-    private var prior = Plan(sessionId = sessionId)
+    private var prior = Plan(sessionId = sessionId, previewFps = maxPreviewFps)
     private var sequence = 0L
 
     private fun invalidateSameTimeWorkload(now: Long) {
@@ -749,7 +766,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         require(now >= 0)
         if (thermalUpdateAtMs?.let { now < it } == true)
             return ThermalEvaluation(prior, ThermalWorkloadPolicy.Budget(prior.previewFps,
-                prior.previewFps < 60, "Out-of-order thermal sample ignored"))
+                prior.previewFps < maxPreviewFps, "Out-of-order thermal sample ignored"))
         val freshStatus = status?.takeIf { it in 0..6 && age(now, statusAtMs)?.let { a -> a <= 15_000 } == true }
         val budget = previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))
         val plan = updateThermal(now, ThermalInput(status, statusAtMs, headroom, headroomAtMs, budget.previewFps))
@@ -900,6 +917,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // destination is backpressured. Never blames a healthy sibling for a local stall.
         val multiStreamSustainedExcess = multiStreamThermalPressure.update(now, samples,
             deviceThermalPressure, deviceHeatPressure)
+        val freshHeat = sustainedMultiStreamHeatAtMs?.let { now - it in 0..15_000L } == true
+        if (multiStreamSustainedExcess) {
+            sustainedMultiStreamHeatAtMs = now
+        } else if (!freshHeat) {
+            sustainedMultiStreamHeatAtMs = null
+        }
         val aggregatePixelsPerSecond = samples.filter { !it.sharesNetworkEncoder }
             .sumOf { it.pixelsPerSecond.coerceAtLeast(0L) }
         val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {
@@ -1269,8 +1292,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             headroomHistory.addLast(sampleAt to sample)
             while (headroomHistory.size > 6) headroomHistory.removeFirst()
         }
-        val target = minOf(input.previewFps.coerceIn(1, 60), if (memoryLimited || audioProtection.limited) 30 else 60,
-            previewCpuPressure.previewCap())
+        val target = RefreshRatePolicy.effectivePreviewCap(maxPreviewFps,
+            minOf(input.previewFps.coerceIn(1, maxPreviewFps),
+                if (memoryLimited || audioProtection.limited) 30 else maxPreviewFps,
+                previewCpuPressure.previewCap()))
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
         val cooldownReady = lastPreviewRecoveryMs?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -1745,7 +1770,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision,
         automaticWorkload: Boolean = true, workloadObserver: (AdaptiveWorkloadLearning.Sample) -> Unit = onWorkload): AsiCoordinator {
         retire()
-        return AsiCoordinator(decisionObserver).also { next ->
+        return AsiCoordinator(decisionObserver, maxPreviewFps).also { next ->
             next.onWorkload = workloadObserver
             next.automaticWorkload = automaticWorkload
             next.previewPolicy = previewPolicy.copyHistory()
@@ -1760,7 +1785,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             next.previewCpuPressure = previewCpuPressure.copyHistory()
             next.memoryLimited = memoryLimited
             next.memoryClearSince = memoryClearSince
-            next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId,
+            next.prior = Plan(previewFps = minOf(prior.previewFps, maxPreviewFps), sessionId = next.sessionId,
                 memoryLow = next.memoryLow, memoryAtMs = next.memoryAtMs, memoryPreviewLimited = next.memoryLimited,
                 automaticWorkload = automaticWorkload)
         }

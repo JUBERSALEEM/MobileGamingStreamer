@@ -98,8 +98,8 @@ class ProductWiring(unittest.TestCase):
         engine = read('capture/DualOutputEngine.kt')
         asi = read('capture/AsiCoordinator.kt')
         self.assertIn('workloadOffers[pipeline.id] =', engine)
-        self.assertIn('submitted = pipeline.presentation.submit(ptsNs)', engine)
-        render = engine.split('submitted = pipeline.presentation.submit(ptsNs)', 1)[1].split('if (drewAny)', 1)[0]
+        self.assertIn('submitted = pipeline.presentation.submit(ptsNs, capturedAtNs)', engine)
+        render = engine.split('submitted = pipeline.presentation.submit(ptsNs, capturedAtNs)', 1)[1].split('if (drewAny)', 1)[0]
         self.assertIn('if (submitted)', render)
         self.assertIn('workloadSubmissions[pipeline.id] =', render)
         self.assertIn('snapshot.frames, pipeline.presentation.presentedFrames()', engine)

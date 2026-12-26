@@ -105,6 +105,11 @@ internal class NativeScenePreview {
     }
 
     fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
+        // Phase 2: preview cadence is decoupled from outbound submission and gated
+        // here first, so declined ticks pay no registry lock or GL surface work.
+        // ThermalWorkloadMonitor.previewFps is display-refresh-aware and safety-capped.
+        if (!frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(),
+                ThermalWorkloadMonitor.previewFps)) return
         NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
         val acquired = NativeScenePreviewRegistry.acquire()
         if (acquired == null && request == null) return
@@ -144,7 +149,7 @@ internal class NativeScenePreview {
                     slotCount = 1)
             } else acquired?.release()
             val active = request ?: return
-            if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
+            if (!active.open) return
             renderer ?: DirectSceneGlRenderer().also { renderer = it; check(it.build()) }
             val draft = active.draft.get()
             previewDraw.width = size.first

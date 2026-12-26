@@ -65,6 +65,8 @@ internal class RuntimeAdaptationBridge(
         var batteryTempDeciC: Int? = null
         var batteryAtMs: Long? = null
         var powerSaveMode: Boolean? = null
+        /** Sustained aggregate multi-stream heat from fresh device proxies; fenced in the snapshot. */
+        var sustainedHeatPressure: Boolean = false
     }
 
     private val evidence = RuntimePerformanceEvidence(sessionId, freshnessMs)
@@ -93,7 +95,8 @@ internal class RuntimeAdaptationBridge(
                 batteryPercent = inputs.batteryPercent,
                 batteryTempDeciC = inputs.batteryTempDeciC,
                 powerSaveMode = inputs.powerSaveMode,
-                batteryAtMs = inputs.batteryAtMs
+                batteryAtMs = inputs.batteryAtMs,
+                sustainedHeatPressure = inputs.sustainedHeatPressure
             ),
             streaming = if (inputs.targetFps > 0 || inputs.measuredFps != null || inputs.backpressured)
                 RuntimePerformanceEvidence.Streaming(

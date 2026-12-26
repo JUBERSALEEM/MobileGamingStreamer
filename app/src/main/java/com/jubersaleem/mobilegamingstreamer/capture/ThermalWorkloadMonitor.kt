@@ -13,7 +13,14 @@ import kotlinx.coroutines.flow.asStateFlow
 object ThermalWorkloadMonitor {
     private val mutable = MutableStateFlow(ThermalWorkloadPolicy.Budget())
     val state = mutable.asStateFlow()
-    @Volatile var previewFps: Int = 60
+    /** Maximum refresh reported by the phone's display modes; local monitor only. */
+    @Volatile var displayMaxPreviewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
+        private set
+    internal fun publishDisplayMaxPreviewFps(fps: Int) {
+        displayMaxPreviewFps = RefreshRatePolicy.displayMaxFps(
+            fps.toFloat().takeIf { it > 0f }, emptyList())
+    }
+    @Volatile var previewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
         private set
     // Replaced at service teardown so retired render threads cannot mutate a new session.
     private val autoBitrateMutable = MutableStateFlow<Boolean?>(null)
@@ -40,7 +47,7 @@ object ThermalWorkloadMonitor {
         optionalWorkOff = SmartAutoAdvisory.optionalWorkOff(decision)
         sceneEffectsAllowed = SmartAutoAdvisory.sceneEffectsAllowed(decision)
         if (decision != null) {
-            previewFps = SmartAutoAdvisory.previewCap(previewFps, decision)
+            previewFps = minOf(previewFps, SmartAutoAdvisory.previewCap(previewFps, decision))
             smartAutoAdvisoryCapFps = SmartAutoAdvisory.encodedCap(decision)
         } else {
             smartAutoAdvisoryCapFps = null
@@ -68,7 +75,7 @@ object ThermalWorkloadMonitor {
             }
         }
     }
-    private fun newCoordinator() = AsiCoordinator(nextObserver())
+    private fun newCoordinator() = AsiCoordinator(nextObserver(), displayMaxPreviewFps)
     @Volatile internal var asi = newCoordinator(); private set
     private var power: PowerManager? = null
     private var activityManager: android.app.ActivityManager? = null
@@ -150,8 +157,14 @@ object ThermalWorkloadMonitor {
 
     /** Called from the service main thread. Idempotent, no Activity retained. */
     fun start(context: Context) {
+        // Publish the display ceiling before stop() builds the fresh coordinator so
+        // its preview policy starts on the right refresh bound without a double swap.
+        publishDisplayMaxPreviewFps(DisplayRefreshProvider.read(context.applicationContext)
+            ?: RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS)
         stop()
         appContext = context.applicationContext
+        previewFps = displayMaxPreviewFps
+        mutable.value = ThermalWorkloadPolicy.Budget(displayMaxPreviewFps)
         cpuBaseline = DeviceVitals.cpuBaseline()
         power = context.applicationContext.getSystemService(PowerManager::class.java)
         activityManager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
@@ -246,7 +259,7 @@ object ThermalWorkloadMonitor {
         status = observedStatus
         observation = Observation(observedStatus, statusAtMs, headroom, lastHeadroomMs.takeIf { it >= 0L })
         val evaluation = asi.evaluateThermal(now, observedStatus, statusAtMs, headroom, observation.headroomAtMs)
-        previewFps = evaluation.plan.previewFps
+        previewFps = RefreshRatePolicy.effectivePreviewCap(displayMaxPreviewFps, evaluation.plan.previewFps)
         val budget = if (evaluation.plan.memoryPreviewLimited) evaluation.preview.copy(
             previewFps = evaluation.plan.previewFps, constrained = true,
             message = "OS low-memory pressure: optional preview capped at ${evaluation.plan.previewFps} FPS; stream quality unchanged. Clear memory evidence is required before recovery.")
@@ -273,7 +286,7 @@ object ThermalWorkloadMonitor {
         outputEvidenceMutable.value = null
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedCaps = EncodedCaps(0, emptyList()); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
-        asi = newCoordinator(); previewFps = 60
-        mutable.value = ThermalWorkloadPolicy.Budget()
+        asi = newCoordinator(); previewFps = displayMaxPreviewFps
+        mutable.value = ThermalWorkloadPolicy.Budget(displayMaxPreviewFps)
     }
 }

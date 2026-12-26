@@ -58,13 +58,14 @@ class ReservationWiring(unittest.TestCase):
     def test_dual_audio_and_video_share_session_relative_time(self):
         engine=(ROOT/'capture/DualOutputEngine.kt').read_text()
         self.assertIn('sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()',engine)
-        self.assertIn('SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)',engine)
+        self.assertIn('SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)',engine)
         self.assertIn('encoder.start(sessionEpochNs / 1_000L)',engine)
         # Socket freshness uses the transport's System.nanoTime clock; video
-        # media PTS must still use the shared RootEncoder session epoch.
-        presentation=engine.split('// Monotonic presentation time on one clock', 1)[1].split('// 3. Present', 1)[0]
+        # media PTS must still use the shared RootEncoder session epoch and the
+        # jitter-free ideal output-clock deadline.
+        presentation=engine.split('// Constant-rate presentation time from the ideal output-clock deadline,', 1)[1].split('// 3. Present', 1)[0]
         self.assertNotIn('System.nanoTime()',presentation)
-        self.assertIn('SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)', presentation)
+        self.assertIn('SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)', presentation)
     def test_orientation_checked_against_real_encoder_not_only_profile(self):
         pipeline=(ROOT/'capture/OutputPipeline.kt').read_text()
         self.assertIn('setInteger(MediaFormat.KEY_ROTATION, 0)',pipeline)

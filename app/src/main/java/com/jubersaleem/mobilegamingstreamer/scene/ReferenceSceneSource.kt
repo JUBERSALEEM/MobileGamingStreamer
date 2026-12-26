@@ -415,7 +415,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         renderer.draw("shared", outWidth, outHeight, scene,
                             transition, texture, matrix, captureWidth, captureHeight)
                         Probe.record(Probe.Stage.SCENE_DRAW, at)
-                        lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
+                        lastPts = SessionMediaClock.videoPresentationNs(clock.lastPresentedDueNs(), epoch, lastPts)
                         val sampled = renderer.sampledScreen
                         val offeredLineage = videoLineage?.offerSceneFrame(
                             captureGeneration,
