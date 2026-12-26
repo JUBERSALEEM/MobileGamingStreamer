@@ -126,7 +126,7 @@ fun StreamControlCentrePage(
                     if (broadcastStarting && !broadcastActive)
                         CircularProgressIndicator(Modifier.size(20.dp), color = p.primary, strokeWidth = 2.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
-                        ClaySectionLabel("Broadcast session")
+                        ClaySectionLabel("Broadcast session", tone = ClayTone.Live)
                         Text(text = status, color = if (kind == BroadcastStatusKind.ERROR) p.dangerDeep else p.text,
                             fontSize = 14.compactSp, fontWeight = FontWeight.SemiBold, lineHeight = 19.compactLineSp)
                         if (!broadcastActive && !broadcastStarting && goLiveBlockReason != null && goLiveBlockReason != status)
@@ -142,7 +142,7 @@ fun StreamControlCentrePage(
                     sessionPresent && qualityUi.encoderOk,
                     if (sessionPresent) qualityUi.health else "UNKNOWN", streamAudioMuted)
                 ClayInstrumentBay {
-                    ClaySectionLabel("Local signal path")
+                    ClaySectionLabel("Local signal path", tone = ClayTone.Info)
                     readouts.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                             pair.forEach { reading ->
@@ -195,7 +195,7 @@ fun StreamControlCentrePage(
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast routing")
+                        ClaySectionLabel("Broadcast routing", tone = ClayTone.Accent)
                         Text("Streaming destinations", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                     }
                     ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
@@ -217,7 +217,7 @@ fun StreamControlCentrePage(
                 }
                 outputPlanLine?.takeIf { it.isNotBlank() }?.let {
                     ClayInstrumentBay {
-                        ClaySectionLabel("Configured output preview")
+                        ClaySectionLabel("Configured output preview", tone = ClayTone.Active)
                         Text(it, color = p.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                         Text("Configuration only; encoder preparation follows consent. Check delivery on the receiving platform.",
                             color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
@@ -234,7 +234,7 @@ fun StreamControlCentrePage(
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast metadata")
+                        ClaySectionLabel("Broadcast metadata", tone = ClayTone.Warning)
                         Text("Stream details", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                     }
                     ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)

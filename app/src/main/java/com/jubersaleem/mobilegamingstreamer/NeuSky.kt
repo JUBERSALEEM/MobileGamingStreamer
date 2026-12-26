@@ -226,14 +226,25 @@ fun NeuStateLabel(text: String, color: Color) {
 /** Eyebrow section header. */
 @Composable
 fun NeuSectionEyebrow(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        color = SettingsThemeTokens.skyEyebrow,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.7.sp,
-        modifier = modifier.padding(start = 6.dp)
-    )
+    Row(
+        modifier = modifier.padding(start = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(SettingsThemeTokens.sky)
+        )
+        Text(
+            text = text,
+            color = SettingsThemeTokens.skyEyebrow,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.7.sp
+        )
+    }
 }
 
 /** A settings row card (icon well + title/subtitle + chevron). */
@@ -259,8 +270,18 @@ fun NeuRowCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        NeuInsetWell(RoundedCornerShape(16.dp), modifier = Modifier.size(42.dp)) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clayMaterial(
+                    LocalMgsPalette.current, CircleShape,
+                    mixColor(LocalMgsPalette.current.inset, LocalMgsPalette.current.surface, 0.18f),
+                    relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false
+                )
+                .border(1.dp, iconTint.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -518,14 +539,23 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
     }
 }
 
-/** Shared Mobile Gaming Streamer controller/broadcast mark. */
+/** Shared Mobile Gaming Streamer controller/broadcast mark in a circular clay orb. */
 @Composable
 fun NeuBrandEmblem(modifier: Modifier = Modifier, tile: Dp = 44.dp) {
-    androidx.compose.foundation.Image(
-        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
-        contentDescription = null,
-        modifier = modifier.size(tile)
-    )
+    val p = LocalMgsPalette.current
+    Box(
+        modifier = modifier
+            .size(tile)
+            .clayMaterial(p, CircleShape, p.primary, rank = ClayRank.Control)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(0.76f)
+        )
+    }
 }
 
 /**

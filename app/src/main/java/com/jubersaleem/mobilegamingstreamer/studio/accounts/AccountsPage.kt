@@ -118,7 +118,8 @@ fun AccountsPage(
         ClayPageHeader(
             eyebrow = "Settings",
             title = "Accounts & Integrations",
-            subtitle = "Link streaming accounts to read and answer live chat."
+            subtitle = "Link streaming accounts to read and answer live chat.",
+            accent = ClayAccent.Info
         )
         YouTubeAccountCard(
             snap = snap,

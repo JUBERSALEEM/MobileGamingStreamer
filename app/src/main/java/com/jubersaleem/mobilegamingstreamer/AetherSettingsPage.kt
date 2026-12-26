@@ -197,13 +197,7 @@ fun AetherSettingsPage(
             ClayOptionGroup("Settings section", listOf("Routing", "Studio", "App"), section, { section = it })
             // ---- Heading block ----
             Column(Modifier.padding(horizontal = 4.compactSpace)) {
-                Text(
-                    "SETTINGS",
-                    color = SettingsThemeTokens.skyEyebrow,
-                    fontSize = 11.compactSp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.7.sp
-                )
+                ClaySectionLabel("Settings", tone = ClayTone.Accent)
                 Text(
                     "Studio controls",
                     color = SettingsThemeTokens.ink,
@@ -222,6 +216,7 @@ fun AetherSettingsPage(
             if (section == "Routing") {
             // ---- Streaming destinations ----
             Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
+                ClaySectionLabel("Streaming destinations", tone = ClayTone.Live)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.compactSpace),
                     verticalAlignment = Alignment.Top,
@@ -435,13 +430,7 @@ fun AetherSettingsPage(
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            "APPEARANCE",
-                            color = SettingsThemeTokens.skyEyebrow,
-                            fontSize = 10.5.compactSp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.7.sp
-                        )
+                        ClaySectionLabel("Appearance", tone = ClayTone.Active)
                         Text(
                             "Theme studio",
                             color = SettingsThemeTokens.ink,
@@ -645,7 +634,7 @@ fun AetherSettingsPage(
     }
 }
 
-/** Compact inset-well icon button for the top action cluster. */
+/** Circular tinted clay icon button for the top action cluster. */
 @Composable
 private fun NeuIconWellButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -654,11 +643,12 @@ private fun NeuIconWellButton(
     onClick: () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val p = LocalMgsPalette.current
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(16.compactCorner))
-            .neuInset(RoundedCornerShape(16.compactCorner))
+            .clayMaterial(p, CircleShape, p.primarySoft, rank = ClayRank.Control, drop = false)
+            .clip(CircleShape)
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() },
         contentAlignment = Alignment.Center

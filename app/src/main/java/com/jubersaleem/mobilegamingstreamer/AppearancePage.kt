@@ -54,14 +54,15 @@ fun AppearancePage(
         ClayPageHeader(
             eyebrow = "Settings · Appearance",
             title = "Theme engine, your way",
-            subtitle = "Pick a light or dark base and a surface style. The choice is saved on this device and applies to every card, section, icon, button and field."
+            subtitle = "Pick a light or dark base and a surface style. The choice is saved on this device and applies to every card, section, icon, button and field.",
+            accent = ClayAccent.Secondary
         )
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), accent = ClayAccent.Secondary) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
-                ClaySectionLabel("Theme")
+                ClaySectionLabel("Theme", tone = ClayTone.Active)
                 InspectorSlider(
                     label = "Pastel plate richness", valueText = "${(style.plateRichness * 100).toInt()}%",
                     value = style.plateRichness, range = 0f..1f,
@@ -104,7 +105,7 @@ fun AppearancePage(
                 }
                 val glassControls = material == MgsMaterial.GLASS || material == MgsMaterial.HYBRID
                 if (glassControls || material == MgsMaterial.NEUMORPHISM) {
-                    ClaySectionLabel("Material controls")
+                    ClaySectionLabel("Material controls", tone = ClayTone.Info)
                     if (glassControls) {
                 InspectorSlider(
                     label = "Frost blur",
@@ -135,7 +136,7 @@ fun AppearancePage(
                     modifier = Modifier.fillMaxWidth()
                 )
                 }
-                ClaySectionLabel("Surface states")
+                ClaySectionLabel("Surface states", tone = ClayTone.Warning)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     MgsStatePreview("REST", MgsSurfaceState.REST, Modifier.weight(1f))
                     MgsStatePreview("PRESSED", MgsSurfaceState(pressed = 1f), Modifier.weight(1f))

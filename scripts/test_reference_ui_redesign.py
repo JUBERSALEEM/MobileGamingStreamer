@@ -17,7 +17,7 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertIn('ClayRank.Card -> 8f', paint)
         self.assertIn('recipe.pressure * .55f', paint)
         self.assertIn('recipe.bevelDp * 2f', paint)
-        self.assertIn('darkClayConvexFace(shape, bodyBrush)', paint)
+        self.assertIn('darkClayConvexFace(shape, bodyBrush, palette.primary)', paint)
         self.assertIn('Brush.radialGradient(', paint)
         self.assertIn('clipPath(clip)', paint)
         self.assertNotIn('matteClayTexture', paint)

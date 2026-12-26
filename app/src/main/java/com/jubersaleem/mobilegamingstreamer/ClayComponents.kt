@@ -557,6 +557,7 @@ fun ClayStatusPill(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
+    val accent = tone.accent()
     val ink = when (tone) {
         ClayTone.Live -> p.accentDeep
         ClayTone.Active -> p.successDeep
@@ -565,14 +566,16 @@ fun ClayStatusPill(
         ClayTone.Warning -> p.warningDeep
         ClayTone.Alert -> p.dangerDeep
     }
+    val fill = if (tone == ClayTone.Idle) p.inset else accent.container(p)
     Row(
         modifier = modifier
-            .then(clayInsetModifier(RoundedCornerShape(50)))
+            .clayMaterial(p, RoundedCornerShape(50), fill,
+                relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
             .padding(horizontal = 12.compactSpace, vertical = 8.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
     ) {
-        Box(Modifier.size(8.dp).background(ink, CircleShape))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(accent.solid(p)))
         Text(
             text = label,
             color = ink,
@@ -610,7 +613,11 @@ fun ClayStat(
     val p = LocalMgsPalette.current
     Column(
         modifier = modifier
-            .then(clayInsetModifier(RoundedCornerShape(18.compactCorner)))
+            .clayMaterial(
+                p, RoundedCornerShape(18.compactCorner),
+                if (active) mixColor(p.inset, ClayAccent.Info.container(p), 0.55f) else p.inset,
+                relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false
+            )
             .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
         verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
@@ -649,7 +656,8 @@ fun ClayMenuRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accent: ClayAccent = ClayAccent.Primary
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
@@ -680,14 +688,14 @@ fun ClayMenuRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .then(clayInsetModifier(RoundedCornerShape(14.compactCorner))),
+                .clayMaterial(p, CircleShape, accent.container(p), rank = ClayRank.Control, drop = false),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
-                tint = p.primary
+                tint = accent.ink(p)
             )
         }
         Column(
@@ -719,7 +727,7 @@ fun ClayIconButton(
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(16.compactCorner)
+    val shape = CircleShape
     val source = remember { MutableInteractionSource() }
     val buttonPressed by source.collectIsPressedAsState()
     val pressFraction by animateFloatAsState(
@@ -753,8 +761,10 @@ fun ClayIconButton(
 }
 
 /**
- * Tinted badge that seats a section icon on the shared clay. Raised, so it
- * can sit on flat card surfaces and inside recessed wells alike.
+ * Circular tinted clay orb that seats a section icon on the shared clay.
+ * Raised, so it can sit on flat card surfaces and inside recessed wells alike.
+ * A luminous rim matches the icon ink and gives every badge a sculpted,
+ * colourful edge without an image asset.
  */
 @Composable
 fun ClayIconBadge(
@@ -764,12 +774,12 @@ fun ClayIconBadge(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(14.compactCorner)
     Box(
         modifier = modifier
             .size(36.dp)
-            .clayMaterial(palette = p, shape = shape, fill = containerColor, rank = ClayRank.Control)
-            .clip(shape),
+            .clayMaterial(palette = p, shape = CircleShape, fill = containerColor, rank = ClayRank.Control)
+            .border(1.dp, contentColor.copy(alpha = if (p.isDark) 0.36f else 0.24f), CircleShape)
+            .clip(CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -781,39 +791,57 @@ fun ClayIconBadge(
     }
 }
 
-/** Recessed clay colour chip used by the appearance card. */
+/** Sculpted circular clay colour orb used by the appearance palette preview. */
 @Composable
 fun ClaySwatch(color: Color, modifier: Modifier = Modifier) {
-    // A non-interactive palette sample should not look like a raised action button.
-    Box(modifier.height(24.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(18.dp).clip(CircleShape).background(color))
+    val p = LocalMgsPalette.current
+    Box(modifier.height(44.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clayMaterial(p, CircleShape, color, rank = ClayRank.Chip, drop = true)
+                .border(1.dp, p.edge.copy(alpha = 0.65f), CircleShape)
+                .clip(CircleShape)
+        )
     }
 }
 
-/** Page title block. */
+/** Page title block with a colour-coded clay eyebrow pip. */
 @Composable
 fun ClayPageHeader(
     eyebrow: String,
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accent: ClayAccent = ClayAccent.Primary
 ) {
     val p = LocalMgsPalette.current
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
-        Text(
-            text = eyebrow.uppercase(),
-            color = p.primaryInk,
-            fontSize = 10.compactSp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.6.sp
-        )
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.compactSpace)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
+        ) {
+            Box(
+                Modifier
+                    .size(9.dp)
+                    .clayMaterial(p, CircleShape, accent.solid(p), rank = ClayRank.Chip, drop = false)
+                    .clip(CircleShape)
+            )
+            Text(
+                text = eyebrow.uppercase(),
+                color = accent.ink(p),
+                fontSize = 10.compactSp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.6.sp
+            )
+        }
         Text(
             text = title,
             modifier = Modifier.semantics { heading() },
             color = p.text,
-            fontSize = 22.compactSp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.2).sp
+            fontSize = 23.compactSp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.3).sp
         )
         Text(
             text = subtitle,
@@ -824,18 +852,29 @@ fun ClayPageHeader(
     }
 }
 
-/** Section caption used inside clay cards. */
+/** Section caption used inside clay cards, led by a semantic colour pip. */
 @Composable
-fun ClaySectionLabel(text: String, modifier: Modifier = Modifier) {
+fun ClaySectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: ClayTone = ClayTone.Accent
+) {
     val p = LocalMgsPalette.current
-    Text(
-        text = text.uppercase(),
+    val accent = tone.accent()
+    Row(
         modifier = modifier,
-        color = p.primaryInk,
-        fontSize = 10.compactSp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.4.sp
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(accent.solid(p)))
+        Text(
+            text = text.uppercase(),
+            color = accent.ink(p),
+            fontSize = 10.compactSp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.4.sp
+        )
+    }
 }
 
 /**

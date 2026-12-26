@@ -455,7 +455,8 @@ fun StreamWorkspacePage(
             ClayPageHeader(
                 eyebrow = "Stream quality",
                 title = "Video quality",
-                subtitle = "Pick what suits your connection. Auto works for most phones."
+                subtitle = "Pick what suits your connection. Auto works for most phones.",
+                accent = ClayAccent.Primary
             )
         }
 
@@ -509,7 +510,7 @@ fun StreamWorkspacePage(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                         ) {
-                            ClaySectionLabel("Video profile")
+                            ClaySectionLabel("Video profile", tone = ClayTone.Info)
                             Text(
                                 text = "Resolution and frame rate",
                                 color = p.text,
@@ -588,7 +589,7 @@ fun StreamWorkspacePage(
                     modifier = Modifier.fillMaxWidth().padding(14.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
-                    ClaySectionLabel("Audio source")
+                    ClaySectionLabel("Audio source", tone = ClayTone.Active)
                     Text(
                         text = audioModeLabel(audioMode),
                         color = p.text,
@@ -618,7 +619,7 @@ fun StreamWorkspacePage(
                         .padding(14.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(14.compactSpace)
                 ) {
-                    ClaySectionLabel("Detailed video")
+                    ClaySectionLabel("Detailed video", tone = ClayTone.Warning)
                     ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
                     ClayOptionGroup(
                         "I-frame interval",
@@ -711,7 +712,7 @@ fun StreamWorkspacePage(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                         ) {
-                            ClaySectionLabel("Stream health")
+                            ClaySectionLabel("Stream health", tone = ClayTone.Live)
                             Text(
                                 text = telemetry.healthLabel(),
                                 color = p.text,
@@ -870,7 +871,7 @@ internal fun VisualQualityCard(
                 .padding(14.compactSpace),
             verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            ClaySectionLabel("Picture quality")
+            ClaySectionLabel("Picture quality", tone = ClayTone.Accent)
             Text(
                 text = "How the game image is graded",
                 color = p.text,
@@ -1011,7 +1012,8 @@ fun AudioMixerPage(
         ClayPageHeader(
             eyebrow = "Audio mixer",
             title = "Choose what your stream hears",
-            subtitle = "Balance game playback and your microphone before you go live."
+            subtitle = "Balance game playback and your microphone before you go live.",
+            accent = ClayAccent.Success
         )
 
         // The primary mix stays visible. Processing/compatibility are secondary disclosures.
@@ -1077,7 +1079,7 @@ fun AudioMixerPage(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
-                        ClaySectionLabel("Voice optimization")
+                        ClaySectionLabel("Voice optimization", tone = ClayTone.Active)
                         Text(
                             text = "Studio voice chain",
                             color = p.text,

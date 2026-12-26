@@ -43,7 +43,12 @@ fun Modifier.clayMaterial(
             if (rank == ClayRank.Card && relief == ClayRelief.Convex) mixColor(toned, Color.White, .06f) else toned
         }
         neutral && palette.isDark && state.selected && palette.material == MgsMaterial.CLAY ->
-            mixColor(fill, palette.primarySoft, .34f)
+            mixColor(fill, palette.primarySoft, .46f)
+        // Dark clay used to be strictly monochrome; a restrained wash of the
+        // active palette's own soft accent makes every screen colourful without
+        // changing the contrast-tested palette tokens or lifting card luminance.
+        neutral && palette.isDark && palette.material == MgsMaterial.CLAY ->
+            mixColor(fill, palette.primarySoft, style.plateRichness * .18f)
         else -> fill
     }
     val surface = when (palette.material) {

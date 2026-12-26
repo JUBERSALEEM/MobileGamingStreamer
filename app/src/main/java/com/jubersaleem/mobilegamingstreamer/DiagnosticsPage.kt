@@ -59,7 +59,8 @@ fun DiagnosticsPage(
                 ClayPageHeader(
                     eyebrow = "Measured telemetry",
                     title = "Stream diagnostics",
-                    subtitle = "Real-time metrics. Unavailable values show NOT MEASURED."
+                    subtitle = "Real-time metrics. Unavailable values show NOT MEASURED.",
+                    accent = ClayAccent.Info
                 )
             }
             ClayButton("Preview live", onPreview, style = ClayButtonStyle.Raised)
@@ -69,7 +70,7 @@ fun DiagnosticsPage(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
-                ClaySectionLabel("Session")
+                ClaySectionLabel("Session", tone = ClayTone.Live)
                 ClayKeyValueRow("Capture phase", capturePhase)
                 ClayKeyValueRow(
                     "Broadcast",
@@ -89,7 +90,7 @@ fun DiagnosticsPage(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
-                ClaySectionLabel("Video / network")
+                ClaySectionLabel("Video / network", tone = ClayTone.Info)
                 ClayKeyValueRow(
                     "Video bitrate",
                     if (liveBitrate > 0) "${liveBitrate / 1000} kbps" else "NOT MEASURED"
@@ -113,7 +114,7 @@ fun DiagnosticsPage(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
-                ClaySectionLabel("Audio")
+                ClaySectionLabel("Audio", tone = ClayTone.Active)
                 ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", accent = !micMuted)
                 ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE", accent = !streamAudioMuted)
                 ClayKeyValueRow(

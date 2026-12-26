@@ -166,10 +166,10 @@ private fun ClayMenuAction(icon: ImageVector, label: String, p: MgsPalette, onCl
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .then(clayInsetModifier(RoundedCornerShape(12.dp))),
+                .clayMaterial(p, CircleShape, p.primarySoft, rank = ClayRank.Control, drop = false),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.primary)
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.primaryInk)
         }
         Text(label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }

@@ -92,7 +92,7 @@ internal fun Modifier.clayStudioMaterial(
     // Neutral dark raised forms use a cached, shape-clipped convex face. There
     // is no decorative texture: light and shade describe the surface itself.
     result = if (palette.isDark && !inset && !action && !selectedNeutral && gradient == MgsGradient.DIAGONAL)
-        result.darkClayConvexFace(shape, bodyBrush)
+        result.darkClayConvexFace(shape, bodyBrush, palette.primary)
     else result.background(bodyBrush, shape)
     if (inset) {
         result = result.innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
@@ -151,7 +151,7 @@ private fun Modifier.darkClayPerimeter(shape: Shape, depthDp: Float): Modifier =
 /** Smooth, cached face illumination clipped to the same outline as the bevel.
  * A broad overhead pool and restrained side falloff imply convexity across the
  * face, rather than drawing stripes, dots, or a narrow painted rim. */
-private fun Modifier.darkClayConvexFace(shape: Shape, base: Brush): Modifier = drawWithCache {
+private fun Modifier.darkClayConvexFace(shape: Shape, base: Brush, accent: Color): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val clip = Path().apply {
         when (outline) {
@@ -165,12 +165,20 @@ private fun Modifier.darkClayConvexFace(shape: Shape, base: Brush): Modifier = d
         listOf(Color.White.copy(alpha = .045f), Color.Transparent),
         center = lightCenter, radius = maxOf(size.width * .72f, size.height * .60f, 1f)
     )
+    // A second, low-alpha pool in the active palette's primary hue gives dark
+    // clay volumes a coloured overhead sheen rather than flat graphite.
+    val colourPool = Brush.radialGradient(
+        listOf(accent.copy(alpha = .065f), Color.Transparent),
+        center = Offset(size.width * .18f, size.height * .04f),
+        radius = maxOf(size.width * .85f, size.height * .55f, 1f)
+    )
     val edges = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .20f),
         Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .24f)))
     onDrawBehind {
         clipPath(clip) {
             drawRect(base)
             drawRect(pool)
+            drawRect(colourPool)
             drawRect(edges)
         }
     }
@@ -185,12 +193,17 @@ internal fun clayLowerTone(palette: MgsPalette, body: Color, action: Boolean, ra
 }
 
 internal fun claySubtoneFill(palette: MgsPalette, subtone: ClaySubtone): Color {
-    if (palette.material != MgsMaterial.CLAY || palette.isDark) return palette.surface
+    if (palette.material != MgsMaterial.CLAY) return palette.surface
     val tint = Color(when (subtone) {
         ClaySubtone.LAVENDER -> ClayEngineSpec.LILAC_ARGB
         ClaySubtone.PERIWINKLE -> ClayEngineSpec.PERIWINKLE_ARGB
         ClaySubtone.BLUSH -> ClayEngineSpec.BLUSH_ARGB
     })
+    // Dark mode takes a restrained palette-tinted wash instead of a pastel,
+    // so cards keep their depth while still carrying the chosen colour family.
+    if (palette.isDark) {
+        return mixColor(palette.surface, mixColor(palette.primarySoft, tint, .25f), .12f)
+    }
     // The chosen palette remains authoritative; subtones should not repaint Rose as lavender.
     return mixColor(mixColor(palette.surface, tint, .32f), Color.White, .05f)
 }

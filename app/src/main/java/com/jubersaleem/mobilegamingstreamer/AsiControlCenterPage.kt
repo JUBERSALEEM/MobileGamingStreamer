@@ -45,10 +45,11 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
     val view = AsiControlModel.render(snapshot, now, sessionPresent)
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         ClayPageHeader("Adaptive streaming intelligence", "ASI Control Center",
-            "Real observations, protection and decision history for this session.")
+            "Real observations, protection and decision history for this session.",
+            accent = ClayAccent.Info)
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Coordinator status")
+                ClaySectionLabel("Coordinator status", tone = ClayTone.Info)
                 Text(view.status.uppercase(), color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                 Text(view.detail, color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                 ClayInstrumentBay {
@@ -85,7 +86,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
         AsiSection("Changes and verification", view.commands, "Setter return and later codec output are not proof that the requested rate took effect.")
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Recovery")
+                ClaySectionLabel("Recovery", tone = ClayTone.Warning)
                 Text(view.recovery, color = p.text, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
                 Text("Upward bitrate changes are cautious probes, not proof of unused network capacity.", color = p.muted,
                     fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
@@ -93,7 +94,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
         }
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Recent decisions · this session")
+                ClaySectionLabel("Recent decisions · this session", tone = ClayTone.Active)
                 if (view.history.isEmpty()) Text("No decision history for this session yet.", color = p.muted, fontSize = 12.compactSp)
                 view.history.forEach { event ->
                     ClayInstrumentBay {

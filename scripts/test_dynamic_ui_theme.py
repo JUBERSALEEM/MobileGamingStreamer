@@ -30,7 +30,7 @@ class DynamicThemeTest(unittest.TestCase):
         self.assertIn('selectedNeutral -> gradient.balancedBrush(tones.first(), tones.last())', material)
         self.assertIn('fill == palette.primary -> gradient.balancedBrush(palette.primary, palette.safePrimaryGradientEnd())', material)
         self.assertIn('else -> gradient.brush(tones)', material)
-        self.assertIn('darkClayConvexFace(shape, bodyBrush)', material)
+        self.assertIn('darkClayConvexFace(shape, bodyBrush, palette.primary)', material)
         self.assertIn('DIAGONAL -> Brush.linearGradient(colors)', directions)
         self.assertIn('VERTICAL -> Brush.verticalGradient(colors)', directions)
         self.assertIn('0 -> 1f; 1 -> 2f; else -> 3f', spec)

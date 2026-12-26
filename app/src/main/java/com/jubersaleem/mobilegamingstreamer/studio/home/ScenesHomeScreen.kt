@@ -72,7 +72,8 @@ fun ScenesHomeScreen(
         ClayPageHeader(
             eyebrow = "Scene Studio",
             title = "Scenes",
-            subtitle = "Pick a scene to edit. The active scene goes live when you tap GO LIVE."
+            subtitle = "Pick a scene to edit. The active scene goes live when you tap GO LIVE.",
+            accent = ClayAccent.Secondary
         )
         SceneErrorBanner(sceneError = sceneError, onDismiss = onDismissSceneError)
         CollectionSelector(

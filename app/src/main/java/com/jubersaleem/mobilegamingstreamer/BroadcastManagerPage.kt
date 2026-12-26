@@ -60,7 +60,8 @@ fun BroadcastManagerPage(
         ClayPageHeader(
             eyebrow = "Settings · Metadata",
             title = "Broadcast manager",
-            subtitle = "Title and description go to YouTube. Tags, category, game and thumbnail are local presets — YouTube's broadcast API has no fields for them. RTMP sends no metadata at all."
+            subtitle = "Title and description go to YouTube. Tags, category, game and thumbnail are local presets — YouTube's broadcast API has no fields for them. RTMP sends no metadata at all.",
+            accent = ClayAccent.Secondary
         )
 
         ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
@@ -68,7 +69,7 @@ fun BroadcastManagerPage(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
-                ClaySectionLabel("Broadcast details")
+                ClaySectionLabel("Broadcast details", tone = ClayTone.Active)
                 ClayTextField(
                     value = metadata.title,
                     onValueChange = { onMetadataChange(metadata.copy(title = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_TITLE))) },
@@ -127,7 +128,7 @@ fun BroadcastManagerPage(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
-                ClaySectionLabel("Metadata presets")
+                ClaySectionLabel("Metadata presets", tone = ClayTone.Accent)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClayTextField(
                         value = presetName,

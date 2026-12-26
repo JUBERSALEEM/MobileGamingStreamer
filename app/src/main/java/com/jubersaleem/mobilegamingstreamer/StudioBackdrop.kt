@@ -107,16 +107,19 @@ internal fun DrawScope.drawStudioBackdrop(
     // Narrow portrait screens need separate colour pools, not huge overlapping
     // height-sized washes which average into grey behind every raised plate.
     val radius = max(extent.width, extent.height) * if (aurora) .42f else .62f
+    // Derive every ambient pool from the active palette. Previously the three
+    // default positions were fixed blue/cyan/indigo and p.primary (index 3)
+    // was never drawn, so switching colour family barely changed the backdrop.
     val colours = listOf(
-        Color(GlassEngineSpec.ELECTRIC_BLUE_ARGB),
-        Color(GlassEngineSpec.CYAN_ARGB),
-        Color(GlassEngineSpec.INDIGO_ARGB),
-        p.primary
+        p.primary,
+        p.accent,
+        p.secondary,
+        mixColor(p.primary, Color(GlassEngineSpec.INDIGO_ARGB), .45f)
     )
     val alpha = when {
-        neu -> if (aurora) .10f else .045f
-        p.isDark -> if (aurora) .16f else .07f
-        else -> if (aurora) .22f else .09f
+        neu -> if (aurora) .12f else .06f
+        p.isDark -> if (aurora) .22f else .11f
+        else -> if (aurora) .26f else .14f
     }
     positions.forEachIndexed { index, fraction ->
         val colour = colours[index % colours.size]
