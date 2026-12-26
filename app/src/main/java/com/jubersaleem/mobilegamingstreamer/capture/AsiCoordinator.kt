@@ -345,6 +345,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun retire() {
         retired = true
         smartAutoLoop.retire()
+        multiStreamThermalPressure.reset()
         pending.clear()
         activeTrialRollbackGroups.clear()
         bitrateRecoveryTrials.clear()
@@ -489,6 +490,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var previewPolicy = ThermalWorkloadPolicy()
     private val encodedPolicy = EncodedWorkloadGovernor()
     private val mailboxPolicy = PerOutputThermalPolicy()
+    private val multiStreamThermalPressure = MultiStreamThermalPressure()
     private val bitratePolicy = SustainableAbrPolicy()
     private var sharedNetworkMembers: Set<Int>? = null
     private var sharedNetworkGenerations: Map<Int, Long?>? = null
@@ -884,13 +886,30 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         } catch (_: Exception) { /* learning is optional, control is not */ }
         val status = thermal.status
         val statusAt = thermal.statusAtMs
+        val headroom = freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs)
+        // Fresh device-heat evidence already treated as CONSTRAINED by SessionAdmission
+        // and RuntimePerformanceEvidence (battery is a proxy, not SoC temperature;
+        // CPU share is an approximate /proc-derived estimate). Unknown stays neutral.
+        val vitals = vitalsObservation?.takeIf { age(now, it.atMs)?.let { a -> a <= 15_000 } == true }
+        val deviceHeatPressure = vitals?.let { (it.batteryTempDeciC ?: 0) >= 450 ||
+            (it.processCpuPercent ?: 0f) >= 100f } == true
+        val deviceThermalPressure = (status?.takeIf { it in 0..6 && age(now, statusAt)?.let { a -> a <= 15_000 } == true }
+            ?.let { it >= 2 } == true) || (headroom != null && headroom >= 0.7f)
+        // Aggregate multi-stream relief: sustained device heat + more than one independent
+        // encoder group exceeding the conservative pixel/second ceiling, even when no single
+        // destination is backpressured. Never blames a healthy sibling for a local stall.
+        val multiStreamSustainedExcess = multiStreamThermalPressure.update(now, samples,
+            deviceThermalPressure, deviceHeatPressure)
+        val aggregatePixelsPerSecond = samples.filter { !it.sharesNetworkEncoder }
+            .sumOf { it.pixelsPerSecond.coerceAtLeast(0L) }
         val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {
-            PerOutputThermalPolicy.Signal(it.id, it.pixelsPerSecond, it.backpressured)
-        })
-        val fps = encodedPolicy.update(now, status, statusAt,
-            freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs), samples.map {
-                EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured)
-            })
+            PerOutputThermalPolicy.Signal(it.id, it.pixelsPerSecond, it.backpressured,
+                aggregatePixelsPerSecond, multiStreamSustainedExcess)
+        }, deviceHeat = deviceHeatPressure)
+        val fps = encodedPolicy.update(now, status, statusAt, headroom, samples.map {
+            EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,
+                aggregatePixelsPerSecond, multiStreamSustainedExcess)
+        }, deviceHeat = deviceHeatPressure)
         val plan = updateGroups(now, samples.map {
             GroupInput(it.id, it.requestedFps, if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps,
                 if (automaticWorkload) decisions[it.id]?.slots ?: 2 else 2,

@@ -68,10 +68,17 @@ class ThermalWorkloadPolicy {
     }
 
     companion object {
-        /** Critical OS pressure is not an appropriate time to allocate a new GPU/codec session. */
-        fun startRefusal(status: Int?): String? = if (status != null && status in 4..6)
-            "Device thermal status is critical. Let the device cool before starting; no output profile was lowered."
-        else null
+        /** Critical OS or equivalent hot-battery/forecast evidence is not an appropriate
+         * time to allocate a new GPU/codec session. Battery temperature is a proxy, not SoC. */
+        fun startRefusal(status: Int?, evidence: SessionAdmission.ThermalEvidence? = null): String? {
+            val critical = status in 4..6 || evidence != null && (
+                evidence.thermalStatus in 4..6 ||
+                    (evidence.batteryTempDeciC ?: 0) >= 480 ||
+                    (evidence.thermalHeadroom?.takeIf { it.isFinite() } ?: 0f) >= 0.95f)
+            return if (critical)
+                "Device thermal status is critical. Let the device cool before starting; no output profile was lowered."
+            else null
+        }
     }
 }
 

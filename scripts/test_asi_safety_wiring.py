@@ -25,7 +25,7 @@ class AsiSafetyWiring(unittest.TestCase):
         sample = text.split('fun sample()', 1)[1].split('fun stop()', 1)[0]
         self.assertIn('power?.currentThermalStatus', sample)
         self.assertIn('catch (_: RuntimeException) { null }', sample)
-        self.assertIn('asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)', sample)
+        self.assertIn('asi.evaluateThermal(now, observedStatus, statusAtMs, headroom, observation.headroomAtMs)', sample)
         coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
         self.assertIn('previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))', coordinator)
 

@@ -77,6 +77,7 @@ object ThermalWorkloadMonitor {
     private val memoryInfo = android.app.ActivityManager.MemoryInfo()
     private var lastMemoryMs = Long.MIN_VALUE / 2
     @Volatile private var status: Int? = null
+    @Volatile private var listenerStatusAtMs: Long = Long.MIN_VALUE
     data class Observation(val status: Int?, val atMs: Long,
         val headroom: Float? = null, val headroomAtMs: Long? = null)
     @Volatile var observation = Observation(null, 0L); private set
@@ -96,7 +97,8 @@ object ThermalWorkloadMonitor {
         return (if (advisory != null) minOf(commandedFps, advisory) else commandedFps).coerceIn(1, 120)
     }
     internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
-        encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(3))
+        // Up to 8 independent encoder groups (EncoderWorkloadAdmission's hard bound).
+        encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(8))
     }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
@@ -156,7 +158,12 @@ object ThermalWorkloadMonitor {
         startAudioTopology(context.applicationContext)
         val ticket = generation
         val observer = PowerManager.OnThermalStatusChangedListener { value ->
-            if (ticket == generation) status = value
+            if (ticket == generation) {
+                status = value
+                // Only a real OS callback earns a fresh observation timestamp;
+                // a later heartbeat without a new callback must not age-reset it.
+                listenerStatusAtMs = SystemClock.elapsedRealtime()
+            }
         }
         listener = observer
         try {
@@ -232,11 +239,13 @@ object ThermalWorkloadMonitor {
         // A listener value is only as old as the callback, not this heartbeat. Read the
         // platform status afresh before assigning a heartbeat timestamp; failed reads
         // become unknown instead of silently refreshing a cached cool status.
-        val observedStatus = try { power?.currentThermalStatus }
+        val callbackStatus = status.takeIf { listenerStatusAtMs >= 0L && now - listenerStatusAtMs <= 2_000L }
+        val observedStatus = callbackStatus ?: try { power?.currentThermalStatus }
             catch (_: RuntimeException) { null }
+        val statusAtMs = if (callbackStatus != null) listenerStatusAtMs else now
         status = observedStatus
-        observation = Observation(observedStatus, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
-        val evaluation = asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)
+        observation = Observation(observedStatus, statusAtMs, headroom, lastHeadroomMs.takeIf { it >= 0L })
+        val evaluation = asi.evaluateThermal(now, observedStatus, statusAtMs, headroom, observation.headroomAtMs)
         previewFps = evaluation.plan.previewFps
         val budget = if (evaluation.plan.memoryPreviewLimited) evaluation.preview.copy(
             previewFps = evaluation.plan.previewFps, constrained = true,

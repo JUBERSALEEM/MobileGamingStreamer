@@ -2631,7 +2631,8 @@ class RtmpBroadcastService : Service() {
                 return
             }
         }
-        ThermalWorkloadPolicy.startRefusal(DeviceVitals.readThermal(this))?.let { reason ->
+        val startupThermal = DeviceVitals.readThermalConstraints(this)
+        ThermalWorkloadPolicy.startRefusal(startupThermal.thermalStatus, startupThermal)?.let { reason ->
             stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason, armStopLatch = false)
             return
         }

@@ -49,7 +49,7 @@ class ThermalIntegrationWiring(unittest.TestCase):
 
         monitor = read(CAPTURE / "ThermalWorkloadMonitor.kt")
         self.assertIn("internal fun effectiveEncodedCap(commandedFps: Int): Int", monitor)
-        self.assertIn("encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(3))", monitor)
+        self.assertIn("encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(8))", monitor)
 
     def test_dual_chain_arbitrates_per_group_with_rollback_and_measurement_boundary(self):
         engine = read(CAPTURE / "DualOutputEngine.kt")

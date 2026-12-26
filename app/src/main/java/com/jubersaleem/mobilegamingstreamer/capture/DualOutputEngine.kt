@@ -362,7 +362,15 @@ internal class DualOutputEngine(
             val snap = pacingSnapshot ?: return@executeWorkload false
             snap.rollback().also { restored -> if (restored) workloadTargets.putAll(snap.priorFps) }
         }) { accepted ->
-            val budgets = accepted.plan.groups
+            val budgets = accepted.plan.groups.mapValues { (_, budget) ->
+                // Smart Auto's session-wide thermal advisory (RuntimeAdaptationCoordinator /
+                // ThermalAdaptivePolicy) must bite dual-output render cadence too, just as
+                // ThermalWorkloadMonitor.effectiveEncodedCap already does on the classic
+                // shared-encoder path. This is a clamp only; it never raises an ASI cap.
+                val effective = ThermalWorkloadMonitor.effectiveEncodedCap(budget.commandedFps)
+                budget.copy(recommendedFps = minOf(budget.recommendedFps, effective),
+                    commandedFps = effective)
+            }
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
                 outputClocks.get(pipeline.id) ?: OutputFrameClock(pipeline.output.currentFps()).also { outputClocks[pipeline.id] = it },
                 budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
