@@ -25,7 +25,7 @@ object BitratePolicy {
     data class Range(val minBps: Int, val defaultBps: Int, val maxBps: Int)
 
     /** Mbps presets shared by the workspace selector and the overlay row. */
-    val PRESETS_MBPS = listOf(4, 6, 8, 12, 16, 18, 20, 25)
+    val PRESETS_MBPS = listOf(4, 6, 8, 12, 16, 18, 20, 22, 25)
 
     const val GLOBAL_MIN_BPS = 500_000
     const val GLOBAL_MAX_BPS = 25_000_000

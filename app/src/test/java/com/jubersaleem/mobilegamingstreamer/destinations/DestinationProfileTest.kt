@@ -182,7 +182,7 @@ class DestinationProfileTest {
                 a, a.copy(orientation = OutputOrientation.PORTRAIT)
             )
         )
-        assertFalse(DestinationProfileRules.sameOutput(a, a.copy(videoBitrateKbps = 12_000)))
+        assertFalse(DestinationProfileRules.sameOutput(a, a.copy(videoBitrateKbps = 11_000)))
     }
 
     @Test
