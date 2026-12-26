@@ -208,9 +208,12 @@ fun NeuPillToggle(
     }
 }
 
-/** Small uppercase state label (SIGN IN / ON / OFF / SOON). */
+/** Small uppercase state label (SIGN IN / ON / OFF / SOON) on a soft clay pill. */
 @Composable
-fun NeuStateLabel(text: String, color: Color) {
+fun NeuStateLabel(text: String, color: Color, pigment: ClayPigment? = null) {
+    val p = LocalMgsPalette.current
+    val fill = if (pigment != null && p.material == MgsMaterial.CLAY)
+        pigment.stops(p).first() else p.primarySoft
     Text(
         text = text,
         color = color,
@@ -219,7 +222,7 @@ fun NeuStateLabel(text: String, color: Color) {
         letterSpacing = 0.8.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(LocalMgsPalette.current.primarySoft)
+            .background(fill)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }
@@ -329,8 +332,11 @@ fun NeuSwatchPill(
     selected: Boolean,
     dotColor: Color,
     contentDescription: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    pigment: ClayPigment? = null
 ) {
+    val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
     val shape = RoundedCornerShape(16.dp)
     val interactions = remember { MutableInteractionSource() }
     Box(
@@ -339,7 +345,10 @@ fun NeuSwatchPill(
             .fillMaxWidth()
             .clip(shape)
             .then(
-                if (selected) {
+                if (usePigment) Modifier.clayMaterial(
+                    p, shape, pigment!!.stops(p)[1], rank = ClayRank.Control, pigment = pigment
+                )
+                else if (selected) {
                     Modifier.neuInset(shape)
                 } else {
                     Modifier.neuRaised(shape, blur = 6.dp, distance = 2.dp)

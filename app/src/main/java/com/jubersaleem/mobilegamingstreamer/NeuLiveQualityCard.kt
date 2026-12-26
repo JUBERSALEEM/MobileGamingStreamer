@@ -37,23 +37,31 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
             }
             Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(26.compactCorner)))
                 .selectableGroup().padding(8.compactSpace), verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
-                StreamingMode.entries.forEach { option ->
+                StreamingMode.entries.forEachIndexed { index, option ->
                     val chosen = mode == option
+                    val optionPigment = ClayPigment.forCard(index + 1)
+                    val optionPalette = p.forPigment(optionPigment)
                     val shape = RoundedCornerShape(22.compactCorner)
-                    Row(Modifier.fillMaxWidth().then(if (chosen) Modifier.clayMaterial(p, shape,
-                        p.elevated, rank = ClayRank.Control) else Modifier)
+                    Row(Modifier.fillMaxWidth().then(
+                        if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(p, shape,
+                            if (chosen) optionPigment.stops(p)[1]
+                            else mixColor(p.surface, optionPigment.stops(p)[1], .45f),
+                            rank = if (chosen) ClayRank.Control else ClayRank.Chip,
+                            drop = chosen, pigment = optionPigment)
+                        else if (chosen) Modifier.clayMaterial(p, shape,
+                            p.elevated, rank = ClayRank.Control) else Modifier)
                         .clip(shape).selectable(selected = chosen, role = Role.RadioButton) { onMode(option) }
                         .padding(horizontal = 16.compactSpace, vertical = 18.compactSpace),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.compactSpace)) {
-                        Text(option.label, color = if (chosen) p.primaryInk else p.text,
+                        Text(option.label, color = if (chosen) optionPalette.primaryInk else optionPalette.text,
                             fontSize = 13.compactSp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.25f))
                         Text(when (option) {
                             StreamingMode.AUTO -> "Selects a starting profile"
                             StreamingMode.HIGH_QUALITY -> "Prioritizes detail"
                             StreamingMode.PERFORMANCE -> "Prioritizes stability"
                             StreamingMode.CUSTOM -> "$quality · $fps FPS"
-                        }, color = p.muted, fontSize = 11.compactSp, modifier = Modifier.weight(.75f))
+                        }, color = optionPalette.muted, fontSize = 11.compactSp, modifier = Modifier.weight(.75f))
                     }
                 }
             }

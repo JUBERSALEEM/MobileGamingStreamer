@@ -7,11 +7,13 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,16 +144,18 @@ fun StreamControlCentrePage(
                 val readouts = StreamConsoleModel.readouts(capturePhase, captureActive,
                     sessionPresent && qualityUi.encoderOk,
                     if (sessionPresent) qualityUi.health else "UNKNOWN", streamAudioMuted)
-                ClayInstrumentBay {
+                ClayInstrumentBay(pigment = ClayPigment.forCard(1)) {
+                    val bayPalette = p.forPigment(ClayPigment.forCard(1))
                     ClaySectionLabel("Local signal path", tone = ClayTone.Info)
-                    readouts.chunked(2).forEach { pair ->
+                    readouts.chunked(2).forEachIndexed { rowIndex, pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                            pair.forEach { reading ->
-                                ClayStat(reading.label, reading.value, reading.active, Modifier.weight(1f))
+                            pair.forEachIndexed { columnIndex, reading ->
+                                ClayStat(reading.label, reading.value, reading.active, Modifier.weight(1f),
+                                    pigment = ClayPigment.forCard(rowIndex * 2 + columnIndex + 2))
                             }
                         }
                     }
-                    Text("Local indicators only · receiver playback not verified", color = p.muted,
+                    Text("Local indicators only · receiver playback not verified", color = bayPalette.muted,
                         fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
                 }
                 if (broadcastActive && isCaptureInterruptedPhase(capturePhase))
@@ -200,27 +205,39 @@ fun StreamControlCentrePage(
                     }
                     ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
                 }
-                destinations.forEach { dest ->
-                    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
-                        relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
-                        .padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ProviderMark(dest.providerIdentity, size = 46.dp)
-                        DestinationRow(dest,
-                            onToggle = { on -> onToggleDestination(dest.id, on) },
-                            onOpen = {
-                                if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                    if (!dest.selectable) onConnectYouTube()
-                                } else { editingId = dest.id; showEditor = true }
-                            })
+                destinations.forEachIndexed { destIndex, dest ->
+                    val rowPigment = ClayPigment.forCard(destIndex + 1)
+                    val rowPalette = p.forPigment(rowPigment)
+                    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+                        Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(50),
+                            rowPigment.stops(p)[1], rank = ClayRank.Control, pigment = rowPigment)
+                            .padding(start = 10.compactSpace, end = 14.compactSpace,
+                                top = 10.compactSpace, bottom = 10.compactSpace),
+                            horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(52.dp).clayMaterial(p, CircleShape,
+                                rowPigment.badgeFill(p), rank = ClayRank.Chip, drop = false),
+                                contentAlignment = Alignment.Center) {
+                                ProviderMark(dest.providerIdentity, size = 42.dp)
+                            }
+                            DestinationRow(dest,
+                                onToggle = { on -> onToggleDestination(dest.id, on) },
+                                onOpen = {
+                                    if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                        if (!dest.selectable) onConnectYouTube()
+                                    } else { editingId = dest.id; showEditor = true }
+                                })
+                        }
                     }
                 }
                 outputPlanLine?.takeIf { it.isNotBlank() }?.let {
-                    ClayInstrumentBay {
+                    val previewPigment = ClayPigment.forCard(destinations.size + 1)
+                    val previewPalette = p.forPigment(previewPigment)
+                    ClayInstrumentBay(pigment = previewPigment) {
                         ClaySectionLabel("Configured output preview", tone = ClayTone.Active)
-                        Text(it, color = p.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                        Text(it, color = previewPalette.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                         Text("Configuration only; encoder preparation follows consent. Check delivery on the receiving platform.",
-                            color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
+                            color = previewPalette.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
                     }
                 }
                 ClayButton("ADD RTMP DESTINATION", { editingId = null; showEditor = true },
@@ -239,12 +256,15 @@ fun StreamControlCentrePage(
                     }
                     ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
                 }
-                Column(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
-                    relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false).padding(12.compactSpace),
+                val metaPigment = ClayPigment.forCard(1)
+                val metaPalette = p.forPigment(metaPigment)
+                Column(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp),
+                    metaPigment.stops(p)[1], rank = ClayRank.Control, pigment = metaPigment)
+                    .padding(12.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
+                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = metaPalette.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",
-                        color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                        color = metaPalette.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                 }
             }
         }

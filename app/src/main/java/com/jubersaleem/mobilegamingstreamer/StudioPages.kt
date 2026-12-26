@@ -237,9 +237,12 @@ fun StudioHomePage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
-                    ClayStat("Screen", "Capture", active, Modifier.weight(1f))
-                    ClayStat("Video", "H.264", active, Modifier.weight(1f))
-                    ClayStat("Output", "RTMP", broadcastActive || broadcastStarting, Modifier.weight(1f))
+                    ClayStat("Screen", "Capture", active, Modifier.weight(1f),
+                        pigment = ClayPigment.forCard(2))
+                    ClayStat("Video", "H.264", active, Modifier.weight(1f),
+                        pigment = ClayPigment.forCard(3))
+                    ClayStat("Output", "RTMP", broadcastActive || broadcastStarting, Modifier.weight(1f),
+                        pigment = ClayPigment.forCard(4))
                 }
             }
         }
@@ -568,7 +571,8 @@ fun StreamWorkspacePage(
                             "Automatic network bitrate adjustment is off. Device safety may still limit rendering or frame rate."
                         },
                         checked = qualityUi.abrEnabled,
-                        onCheckedChange = onAbr
+                        onCheckedChange = onAbr,
+                        pigment = ClayPigment.forCard(2)
                     )
                     ClayButton(
                         label = "ADVANCED SETTINGS",
@@ -1137,11 +1141,11 @@ fun AudioMixerPage(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.compactSpace)
                 ) {
-                    ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE)
-                    ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected)
-                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !streamAudioMuted && audioCaptureActive)
-                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !micMuted && audioCaptureActive)
-                    ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive)
+                    ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE, pigment = ClayPigment.forCard(0))
+                    ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected, pigment = ClayPigment.forCard(1))
+                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !streamAudioMuted && audioCaptureActive, pigment = ClayPigment.forCard(2))
+                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !micMuted && audioCaptureActive, pigment = ClayPigment.forCard(3))
+                    ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive, pigment = ClayPigment.forCard(4))
                 }
                 // N6 independent mic mute: the mic leg only — game
                 // audio keeps streaming. GAME mode carries no mic, so
@@ -1150,7 +1154,8 @@ fun AudioMixerPage(
                     title = "Mute microphone only",
                     description = "Game audio keeps streaming. Unavailable in GAME mode (no mic in that mix).",
                     checked = micMuted,
-                    onCheckedChange = onMicMuted
+                    onCheckedChange = onMicMuted,
+                    pigment = ClayPigment.forCard(4)
                 )
                 Text(
                     text = "Values report the running broadcast session. The stream-audio mute silences microphone and game together; the local speaker button on the floating panel never affects the stream.",
@@ -1237,22 +1242,25 @@ internal fun SourceMixControls() {
                 }
                 ClayButton("Reset mix", { save(mix.copy(micGain = 1f, gameGain = 1f, masterGain = 1f)) }, style = ClayButtonStyle.Raised)
             }
-            @Composable fun Gain(label: String, value: Float, maximum: Float, change: (Float) -> Unit) {
+            @Composable fun Gain(label: String, value: Float, maximum: Float,
+                                 pigment: ClayPigment, change: (Float) -> Unit) {
                 val channelShape = RoundedCornerShape(28.compactCorner)
+                val channelPalette = p.forPigment(pigment)
                 val channelSurface = if (p.material == MgsMaterial.NEUMORPHISM)
-                    clayInsetModifier(channelShape) else Modifier.clayMaterial(p, channelShape, p.elevated, rank = ClayRank.Control)
+                    clayInsetModifier(channelShape) else Modifier.clayMaterial(
+                        p, channelShape, pigment.stops(p)[1], rank = ClayRank.Control, pigment = pigment)
                 Column(Modifier.fillMaxWidth().then(channelSurface).padding(horizontal = 16.compactSpace, vertical = 8.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text(label, modifier = Modifier.weight(1f), color = p.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
-                        Text("${(value * 100).toInt()}%", color = p.primaryInk, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+                        Text(label, modifier = Modifier.weight(1f), color = channelPalette.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+                        Text("${(value * 100).toInt()}%", color = channelPalette.primaryInk, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
                     }
                     StudioMaterialSlider(value, change, 0f..maximum, androidx.compose.material3.SliderDefaults.colors(), Modifier.fillMaxWidth())
                 }
             }
-            Gain("Microphone", mix.micGain, 2f) { save(mix.copy(micGain = it)) }
-            Gain("Game audio", mix.gameGain, 2f) { save(mix.copy(gameGain = it)) }
-            Gain("Stream master", mix.masterGain, 1.5f) { save(mix.copy(masterGain = it)) }
+            Gain("Microphone", mix.micGain, 2f, ClayPigment.forCard(0)) { save(mix.copy(micGain = it)) }
+            Gain("Game audio", mix.gameGain, 2f, ClayPigment.forCard(1)) { save(mix.copy(gameGain = it)) }
+            Gain("Stream master", mix.masterGain, 1.5f, ClayPigment.forCard(2)) { save(mix.copy(masterGain = it)) }
             Text("Saved source levels apply to the processed stream mix. Capture mode and mute controls remain independent; local speaker volume is unchanged.",
                 color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
         }

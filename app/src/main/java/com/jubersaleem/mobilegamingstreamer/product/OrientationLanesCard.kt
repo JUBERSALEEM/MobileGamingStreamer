@@ -77,6 +77,8 @@ fun OrientationLanesCard(
         )
 
         if (conflict != null) {
+            val warningPigment = ClayPigment.forCard(5)
+            val warningPalette = p.forPigment(warningPigment)
             ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium, pigment = ClayPigment.forCard(0)) {
                 Column(
                     modifier = Modifier
@@ -84,22 +86,23 @@ fun OrientationLanesCard(
                         .clayMaterial(
                             palette = p,
                             shape = RoundedCornerShape(20.compactCorner),
-                            fill = p.warningSoft,
+                            fill = warningPigment.stops(p)[1],
                             rank = ClayRank.Control,
-                            drop = false
+                            drop = false,
+                            pigment = warningPigment
                         )
                         .clip(RoundedCornerShape(20.compactCorner))
                         .padding(12.compactSpace)
                 ) {
                     Text(
                         text = "Cannot start like this",
-                        color = p.warningDeep,
+                        color = warningPalette.dangerDeep,
                         fontSize = 12.compactSp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = conflict,
-                        color = p.warningDeep,
+                        color = warningPalette.warningDeep,
                         fontSize = 11.compactSp
                     )
                 }

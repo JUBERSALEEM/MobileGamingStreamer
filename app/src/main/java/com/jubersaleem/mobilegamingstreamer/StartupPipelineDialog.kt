@@ -185,7 +185,7 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
     ClaySurface(shape=RoundedCornerShape(20.compactCorner), pigment = ClayPigment.Butter) {
         Column(Modifier.fillMaxWidth().padding(14.compactSpace),verticalArrangement=Arrangement.spacedBy(10.compactSpace)) {
             Text(row.label,color=p.text,fontSize=15.compactSp,fontWeight=FontWeight.Bold)
-            ClayInstrumentBay {
+            ClayInstrumentBay(pigment = ClayPigment.forCard(1)) {
                 ClaySectionLabel("Configuration · not yet applied")
                 Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.compactSp)
                 if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.compactSp)

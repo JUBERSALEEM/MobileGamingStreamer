@@ -80,6 +80,12 @@ enum class ClayPigment {
             val i = if (index >= 0) index else 0
             return CARD_ORDER[i % CARD_ORDER.size]
         }
+
+        /** A hue guaranteed distinct from [parent], used for nested cards/rows. */
+        fun nextInside(parent: ClayPigment): ClayPigment {
+            val i = CARD_ORDER.indexOf(parent)
+            return CARD_ORDER[(i + 3) % CARD_ORDER.size]
+        }
     }
 }
 

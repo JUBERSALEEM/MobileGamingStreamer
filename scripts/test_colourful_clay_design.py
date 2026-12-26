@@ -115,6 +115,45 @@ class ColourfulClayDesignTest(unittest.TestCase):
         for rel in pigmented_pages:
             self.assertIn("ClayPigment", (page_dir / rel).read_text(), rel)
 
+    def test_every_nested_card_row_and_tile_has_its_own_pigment(self):
+        # The reference screenshots put a distinct pastel hue on every inner
+        # row/tile, not only on the outer card. Guard every shared nested
+        # component call site so neutral inner surfaces cannot creep back.
+        kernel = list((APP / "java").rglob("*.kt"))
+        for name in ["ClayKeyValueRow", "ClayStat", "ClayInstrumentBay",
+                     "ClayToggleRow", "ClayMenuRow", "NeuSwatchPill"]:
+            calls = []
+            for path in kernel:
+                text = path.read_text()
+                index = 0
+                while True:
+                    start = text.find(name + "(", index)
+                    if start < 0:
+                        break
+                    if start > 0 and text[start - 1].isalpha():
+                        index = start + 1
+                        continue
+                    depth = 1
+                    cursor = start + len(name) + 1
+                    while cursor < len(text) and depth > 0:
+                        if text[cursor] == "(":
+                            depth += 1
+                        elif text[cursor] == ")":
+                            depth -= 1
+                        cursor += 1
+                    calls.append((path.name, text[start + len(name) + 1:cursor - 1]))
+                    index = cursor
+            self.assertTrue(calls, name)
+            unpigmented = [file for file, body in calls if "pigment" not in body]
+            self.assertEqual(unpigmented, [], f"{name} calls without pigment: {unpigmented}")
+        # Every segmented option gets its own hue from the six-colour cycle.
+        components = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ClayComponents.kt").read_text()
+        self.assertIn("ClayPigment.forCard(options.indexOf(option).coerceAtLeast(0))", components)
+        # Destination rows inside the Stream routing card are also per-item pigmented.
+        stream = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt").read_text()
+        self.assertIn("destinations.forEachIndexed { destIndex, dest ->", stream)
+        self.assertIn("val rowPigment = ClayPigment.forCard(destIndex + 1)", stream)
+
     def test_shared_symbols_and_imports_are_resolvable(self):
         # Regression guard for Kotlin compile errors that static string checks
         # previously missed: enum values, root-package imports and Brush/Color.

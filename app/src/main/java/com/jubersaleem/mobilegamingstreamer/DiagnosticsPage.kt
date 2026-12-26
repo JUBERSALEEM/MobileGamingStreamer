@@ -71,18 +71,19 @@ fun DiagnosticsPage(
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
                 ClaySectionLabel("Session", tone = ClayTone.Live)
-                ClayKeyValueRow("Capture phase", capturePhase)
+                ClayKeyValueRow("Capture phase", capturePhase, pigment = ClayPigment.forCard(1))
                 ClayKeyValueRow(
                     "Broadcast",
                     when {
                         broadcastActive -> "LIVE"
                         broadcastStarting -> "STARTING"
                         else -> "STOPPED"
-                    }
+                    },
+                    pigment = ClayPigment.forCard(2)
                 )
-                ClayKeyValueRow("Status", status)
-                ClayKeyValueRow("Health", health.ifBlank { "NOT MEASURED" })
-                ClayKeyValueRow("Outputs", outputsLine.ifBlank { "NOT MEASURED" })
+                ClayKeyValueRow("Status", status, pigment = ClayPigment.forCard(3))
+                ClayKeyValueRow("Health", health.ifBlank { "NOT MEASURED" }, pigment = ClayPigment.forCard(4))
+                ClayKeyValueRow("Outputs", outputsLine.ifBlank { "NOT MEASURED" }, pigment = ClayPigment.forCard(5))
             }
         }
         ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(1)) {
@@ -93,20 +94,23 @@ fun DiagnosticsPage(
                 ClaySectionLabel("Video / network", tone = ClayTone.Info)
                 ClayKeyValueRow(
                     "Video bitrate",
-                    if (liveBitrate > 0) "${liveBitrate / 1000} kbps" else "NOT MEASURED"
+                    if (liveBitrate > 0) "${liveBitrate / 1000} kbps" else "NOT MEASURED",
+                    pigment = ClayPigment.forCard(6)
                 )
                 ClayKeyValueRow(
                     "Output FPS",
-                    if (outputFps > 0) outputFps.toString() else "NOT MEASURED"
+                    if (outputFps > 0) outputFps.toString() else "NOT MEASURED",
+                    pigment = ClayPigment.forCard(7)
                 )
-                ClayKeyValueRow("Dropped video frames", droppedVideo.toString())
-                ClayKeyValueRow("Dropped audio frames", droppedAudio.toString())
+                ClayKeyValueRow("Dropped video frames", droppedVideo.toString(), pigment = ClayPigment.forCard(8))
+                ClayKeyValueRow("Dropped audio frames", droppedAudio.toString(), pigment = ClayPigment.forCard(9))
                 ClayKeyValueRow(
                     "Reconnects (primary / secondary)",
-                    "$reconnectsPrimary / $reconnectsSecondary"
+                    "$reconnectsPrimary / $reconnectsSecondary",
+                    pigment = ClayPigment.forCard(10)
                 )
-                ClayKeyValueRow("Encoder", if (encoderOk) "OK" else "NOT MEASURED")
-                ClayKeyValueRow("Network", if (networkOk) "OK" else "NOT MEASURED")
+                ClayKeyValueRow("Encoder", if (encoderOk) "OK" else "NOT MEASURED", pigment = ClayPigment.forCard(11))
+                ClayKeyValueRow("Network", if (networkOk) "OK" else "NOT MEASURED", pigment = ClayPigment.forCard(12))
             }
         }
         ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(2)) {
@@ -115,11 +119,13 @@ fun DiagnosticsPage(
                 verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
                 ClaySectionLabel("Audio", tone = ClayTone.Active)
-                ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", accent = !micMuted)
-                ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE", accent = !streamAudioMuted)
+                ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", accent = !micMuted, pigment = ClayPigment.forCard(13))
+                ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE", accent = !streamAudioMuted, pigment = ClayPigment.forCard(14))
                 ClayKeyValueRow(
                     "Audio capture",
-                    if (audioCaptureActive) "ACTIVE" else "INACTIVE"
+                    if (audioCaptureActive) "ACTIVE" else "INACTIVE",
+                    pigment = ClayPigment.forCard(15)
+
                 )
             }
         }

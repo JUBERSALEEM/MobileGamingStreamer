@@ -479,12 +479,13 @@ fun AetherSettingsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
-                    StudioPalette.values().forEach { palette ->
+                    StudioPalette.values().forEachIndexed { swatchIndex, palette ->
                         Box(Modifier.weight(1f)) {
                             NeuSwatchPill(
                                 selected = palette == studioPalette,
                                 dotColor = paletteDot(palette),
-                                contentDescription = palette.label
+                                contentDescription = palette.label,
+                                pigment = ClayPigment.forCard(swatchIndex + 2)
                             ) {
                                 onStudioPaletteChange(palette)
                             }
@@ -666,7 +667,8 @@ private fun NeuIconWellButton(
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clayMaterial(p, CircleShape, p.primarySoft, rank = ClayRank.Control, drop = false)
+            .clayMaterial(p, CircleShape, ClayPigment.Lavender.badgeFill(p),
+                rank = ClayRank.Control, drop = false)
             .clip(CircleShape)
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() },
@@ -771,7 +773,8 @@ private fun AetherDestCard(
                         Dot.SLATE -> cardPalette.muted
                         Dot.ROSE -> cardPalette.dangerDeep
                         Dot.SKY -> cardPalette.skyInk()
-                    }
+                    },
+                    pigment = ClayPigment.Butter
                 )
                 Spacer(Modifier.width(8.dp))
                 NeuPillToggle(
@@ -797,14 +800,20 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
-        NeuSettingsPresenter.PRESETS.forEach { preset ->
+        NeuSettingsPresenter.PRESETS.forEachIndexed { index, preset ->
             val shape = RoundedCornerShape(50)
+            val chipPigment = ClayPigment.forCard(index + 1)
+            val p = LocalMgsPalette.current
+            val chipPalette = p.forPigment(chipPigment)
             val interactions = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .clip(shape)
                     .then(
-                        if (preset.available) {
+                        if (preset.available && p.material == MgsMaterial.CLAY) {
+                            Modifier.clayMaterial(p, shape, chipPigment.stops(p)[1],
+                                rank = ClayRank.Control, pigment = chipPigment)
+                        } else if (preset.available) {
                             Modifier.settingsMaterial(shape, blur = 6.dp, distance = 2.dp)
                                 .background(SettingsThemeTokens.raisedBrush, shape)
                         } else {
@@ -820,15 +829,19 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
                 val identity = RtmpProviderResolver.fromPresetEndpoint(preset.serverUrl)
-                ProviderMark(identity, size = 22.dp)
+                Box(Modifier.size(28.dp).clayMaterial(p, CircleShape,
+                    chipPigment.badgeFill(p), rank = ClayRank.Chip, drop = false),
+                    contentAlignment = Alignment.Center) {
+                    ProviderMark(identity, size = 22.dp)
+                }
                 Text(
                     preset.label,
-                    color = if (preset.available) SettingsThemeTokens.ink else SettingsThemeTokens.inkMuted,
+                    color = if (preset.available) chipPalette.text else SettingsThemeTokens.inkMuted,
                     fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.Bold
                 )
                 if (!preset.available) {
-                    NeuStateLabel("SOON", SettingsThemeTokens.inkMuted)
+                    NeuStateLabel("SOON", chipPalette.muted, pigment = ClayPigment.Butter)
                 }
             }
         }

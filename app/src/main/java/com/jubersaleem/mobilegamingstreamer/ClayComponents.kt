@@ -300,23 +300,30 @@ fun ClayOptionGroup(
                     row.forEach { option ->
                 val chosen = option == selected
                 val enabled = enabledOptions?.contains(option) ?: true
+                val itemPigment = ClayPigment.forCard(options.indexOf(option).coerceAtLeast(0))
+                val itemPalette = if (p.material == MgsMaterial.CLAY) p.forPigment(itemPigment) else p
                 val itemShape = RoundedCornerShape(50)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .then(
-                            if (chosen) {
-                                Modifier.clayMaterial(
-                                    palette = p,
-                                    shape = itemShape,
-                                    fill = p.elevated,
-                                    rank = ClayRank.Control,
-                                    state = MgsSurfaceState(selected = true)
-                                )
-                            } else {
-                                Modifier
-                            }
+                            if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+                                palette = p,
+                                shape = itemShape,
+                                fill = if (chosen) itemPigment.stops(p)[1]
+                                else mixColor(p.surface, itemPigment.stops(p)[1], .42f),
+                                rank = if (chosen) ClayRank.Control else ClayRank.Chip,
+                                drop = chosen,
+                                state = MgsSurfaceState(selected = chosen),
+                                pigment = itemPigment
+                            ) else if (chosen) Modifier.clayMaterial(
+                                palette = p,
+                                shape = itemShape,
+                                fill = p.elevated,
+                                rank = ClayRank.Control,
+                                state = MgsSurfaceState(selected = true)
+                            ) else Modifier
                         )
                         .clip(itemShape)
                         .selectable(
@@ -334,8 +341,8 @@ fun ClayOptionGroup(
                         text = (if (option == "NEUMORPHISM") "NEU" else option) + suffix,
                         color = when {
                             !enabled -> p.disabled
-                            chosen -> p.primaryInk
-                            else -> p.muted
+                            chosen -> itemPalette.primaryInk
+                            else -> itemPalette.muted
                         },
                         fontSize = 11.compactSp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
@@ -452,29 +459,41 @@ fun ClayToggleRow(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Distinct pigment for this nested toggle row (CLAY material only). */
+    pigment: ClayPigment? = null
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (p.material == MgsMaterial.NEUMORPHISM)
-                Modifier.clayMaterial(p, RoundedCornerShape(24.compactCorner), p.elevated, rank = ClayRank.Control)
-                else clayInsetModifier(RoundedCornerShape(28.dp), state = MgsSurfaceState(selected = checked)))
-            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.selection(); onCheckedChange(it) })
-            .padding(horizontal = 14.compactSpace, vertical = 12.compactSpace),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.compactSpace)
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val rowPalette = if (usePigment) p.forPigment(pigment!!) else p
+    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (usePigment) Modifier.clayMaterial(
+                        p, RoundedCornerShape(28.dp), pigment!!.stops(p)[1],
+                        rank = ClayRank.Control, pigment = pigment
+                    )
+                    else if (p.material == MgsMaterial.NEUMORPHISM)
+                        Modifier.clayMaterial(p, RoundedCornerShape(24.compactCorner), p.elevated, rank = ClayRank.Control)
+                    else clayInsetModifier(RoundedCornerShape(28.dp), state = MgsSurfaceState(selected = checked))
+                )
+                .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.selection(); onCheckedChange(it) })
+                .padding(horizontal = 14.compactSpace, vertical = 12.compactSpace),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            Text(title, color = p.text, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.compactSpace)
+            ) {
+                Text(title, color = rowPalette.text, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
+                Text(description, color = rowPalette.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
+            }
+            ClaySwitch(checked = checked, onCheckedChange = { _ -> }, modifier = Modifier)
         }
-        ClaySwitch(checked = checked, onCheckedChange = { _ -> }, modifier = Modifier)
     }
 }
 
@@ -592,13 +611,21 @@ fun ClayStatusPill(
 @Composable
 fun ClayInstrumentBay(
     modifier: Modifier = Modifier,
+    /** Distinct pigment for this nested bay; null keeps the neutral recessed well. */
+    pigment: ClayPigment? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
-        relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
-        .padding(10.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace),
-        content = content)
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val bayPalette = if (usePigment) p.forPigment(pigment!!) else p
+    val bayFill = if (usePigment) pigment!!.stops(p)[1] else p.inset
+    CompositionLocalProvider(LocalMgsPalette provides bayPalette) {
+        Column(modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), bayFill,
+            relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false,
+            pigment = if (usePigment) pigment else null)
+            .padding(10.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace),
+            content = content)
+    }
 }
 
 /**
@@ -914,55 +941,71 @@ fun ClayKeyValueRow(
     label: String,
     value: String,
     accent: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Distinct pigment for this nested readout pill (CLAY material only). */
+    pigment: ClayPigment? = null
 ) {
     val p = LocalMgsPalette.current
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val rowPalette = if (usePigment) p.forPigment(pigment!!) else p
     val dotAlpha by animateFloatAsState(
         targetValue = if (accent) 1f else 0.55f,
         animationSpec = tween(durationMillis = 350),
         label = "keyValueDot"
     )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (p.material == MgsMaterial.NEUMORPHISM)
-                clayInsetModifier(RoundedCornerShape(20.compactCorner))
-                else Modifier.clayMaterial(p, RoundedCornerShape(50), p.elevated, rank = ClayRank.Control, drop = false))
-            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
-        horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = if (p.material == MgsMaterial.NEUMORPHISM) p.text else p.muted,
-            fontSize = 12.compactSp, lineHeight = 18.compactLineSp,
-            modifier = Modifier.weight(1f))
+    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
         Row(
-            modifier = (if (glass) Modifier.widthIn(max = 180.dp) else Modifier.weight(1f, fill = false))
-                .then(if (glass)
-                    Modifier.clayMaterial(p, RoundedCornerShape(50), p.inset,
-                        relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
-                    else Modifier)
-                .padding(horizontal = 8.compactSpace, vertical = 3.compactSpace),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.compactSpace, Alignment.End)
+            modifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (usePigment) Modifier.clayMaterial(
+                        p, RoundedCornerShape(50), pigment!!.stops(p)[1],
+                        rank = ClayRank.Control, drop = false, pigment = pigment
+                    )
+                    else if (p.material == MgsMaterial.NEUMORPHISM)
+                        clayInsetModifier(RoundedCornerShape(20.compactCorner))
+                    else Modifier.clayMaterial(p, RoundedCornerShape(50), p.elevated, rank = ClayRank.Control, drop = false)
+                )
+                .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
+            horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .graphicsLayer { alpha = dotAlpha }
-                    .background(if (accent) p.accent else p.clayEdge, CircleShape)
-            )
-            Text(
-                text = value,
-                modifier = if (glass) Modifier.widthIn(max = 150.dp) else Modifier.weight(1f, fill = false),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                color = if (accent) p.accentDeep else p.text,
-                fontSize = 12.sp,
-                lineHeight = 18.compactLineSp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = StudioMono,
-                letterSpacing = 0.sp
-            )
+            Text(label, color = if (p.material == MgsMaterial.NEUMORPHISM) p.text else rowPalette.muted,
+                fontSize = 12.compactSp, lineHeight = 18.compactLineSp,
+                modifier = Modifier.weight(1f))
+            Row(
+                modifier = (if (glass) Modifier.widthIn(max = 180.dp) else Modifier.weight(1f, fill = false))
+                    .then(if (glass)
+                        Modifier.clayMaterial(p, RoundedCornerShape(50), p.inset,
+                            relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
+                        else Modifier)
+                    .padding(horizontal = 8.compactSpace, vertical = 3.compactSpace),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.compactSpace, Alignment.End)
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .graphicsLayer { alpha = dotAlpha }
+                        .background(
+                            if (usePigment) pigment!!.dot(p)
+                            else if (accent) p.accent else p.clayEdge,
+                            CircleShape
+                        )
+                )
+                Text(
+                    text = value,
+                    modifier = if (glass) Modifier.widthIn(max = 150.dp) else Modifier.weight(1f, fill = false),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    color = if (accent) rowPalette.accentDeep else rowPalette.text,
+                    fontSize = 12.sp,
+                    lineHeight = 18.compactLineSp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = StudioMono,
+                    letterSpacing = 0.sp
+                )
+            }
         }
     }
 }
