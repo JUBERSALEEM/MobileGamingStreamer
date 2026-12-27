@@ -6,6 +6,7 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -390,6 +391,12 @@ fun ClaySwitch(
     val trackH = 30.dp
     val thumb = 24.dp
     val padding = (trackH - thumb) / 2
+    val motion = LocalMgsMotion.current
+    val thumbX by animateDpAsState(
+        targetValue = if (checked) (trackW - thumb - padding) else padding,
+        animationSpec = tween(motion.duration(180), easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "claySwitchThumb"
+    )
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
@@ -426,7 +433,7 @@ fun ClaySwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = if (checked) (trackW - thumb - padding) else padding)
+                .offset(x = thumbX)
                 .size(thumb)
                 .then(
                     if (checked) {
@@ -695,7 +702,11 @@ fun ClayMenuRow(
     modifier: Modifier = Modifier,
     accent: ClayAccent = ClayAccent.Primary,
     /** Optional multi-colour pastel clay pigment for this individual menu card. */
-    pigment: ClayPigment? = null
+    pigment: ClayPigment? = null,
+    /** Optional trailing count/state badge, e.g. "10 SECTIONS". */
+    badge: String? = null,
+    /** Optional top-right vertical three-dot list popup entries. */
+    overflowEntries: List<MgsMenuEntry> = emptyList()
 ) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
@@ -757,12 +768,21 @@ fun ClayMenuRow(
                 Text(title, color = rowPalette.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = rowPalette.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = rowPalette.muted
-            )
+            if (badge != null) MgsBadge(badge, pigment = pigment ?: ClayPigment.Lavender)
+            if (overflowEntries.isNotEmpty()) {
+                MgsOverflowMenu(
+                    entries = overflowEntries,
+                    title = "ACTIONS",
+                    contentDescription = "$title actions"
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = rowPalette.muted
+                )
+            }
         }
     }
 }
@@ -866,42 +886,50 @@ fun ClayPageHeader(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    accent: ClayAccent = ClayAccent.Primary
+    accent: ClayAccent = ClayAccent.Primary,
+    trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.compactSpace)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
-        ) {
-            Box(
-                Modifier
-                    .size(9.dp)
-                    .clayMaterial(p, CircleShape, accent.solid(p), rank = ClayRank.Chip, drop = false)
-                    .clip(CircleShape)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.compactSpace)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
+            ) {
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .clayMaterial(p, CircleShape, accent.solid(p), rank = ClayRank.Chip, drop = false)
+                        .clip(CircleShape)
+                )
+                Text(
+                    text = eyebrow.uppercase(),
+                    color = accent.ink(p),
+                    fontSize = 10.compactSp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp
+                )
+            }
+            Text(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                color = p.text,
+                fontSize = 23.compactSp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.3).sp
             )
             Text(
-                text = eyebrow.uppercase(),
-                color = accent.ink(p),
-                fontSize = 10.compactSp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp
+                text = subtitle,
+                color = p.muted,
+                fontSize = 12.compactSp,
+                lineHeight = 17.compactLineSp
             )
         }
-        Text(
-            text = title,
-            modifier = Modifier.semantics { heading() },
-            color = p.text,
-            fontSize = 23.compactSp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.3).sp
-        )
-        Text(
-            text = subtitle,
-            color = p.muted,
-            fontSize = 12.compactSp,
-            lineHeight = 17.compactLineSp
-        )
+        if (trailing != null) trailing()
     }
 }
 

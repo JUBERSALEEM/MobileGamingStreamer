@@ -259,7 +259,11 @@ fun NeuRowCard(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    pigment: ClayPigment? = null
+    pigment: ClayPigment? = null,
+    /** Compact trailing badge, e.g. "10 SECTIONS" or "120 HZ". */
+    badge: String? = null,
+    /** Optional top-right vertical three-dot list popup entries. */
+    overflowEntries: List<MgsMenuEntry> = emptyList()
 ) {
     val p = LocalMgsPalette.current
     val usePigment = pigment != null && p.material == MgsMaterial.CLAY
@@ -316,12 +320,21 @@ fun NeuRowCard(
                 )
                 Text(subtitle, color = rowPalette.muted, fontSize = 11.5.sp, maxLines = 1)
             }
-            Icon(
-                Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = rowPalette.muted,
-                modifier = Modifier.size(16.dp)
-            )
+            if (badge != null) MgsBadge(badge, pigment = pigment ?: ClayPigment.Lavender)
+            if (overflowEntries.isNotEmpty()) {
+                MgsOverflowMenu(
+                    entries = overflowEntries,
+                    title = "ACTIONS",
+                    contentDescription = "$title actions"
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = rowPalette.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

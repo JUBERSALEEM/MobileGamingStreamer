@@ -6,7 +6,8 @@ class StudioPolishTest(unittest.TestCase):
     def test_single_owner_motion(self):
         s = (APP/'StudioInteraction.kt').read_text()
         self.assertIn('ValueAnimator.areAnimatorsEnabled()', s)
-        self.assertIn('LaunchedEffect(route, enabled)', s)
+        self.assertIn('LaunchedEffect(route, enabled, motion.pattern, motion.speed)', s)
+        self.assertIn('LocalMgsMotion.current.enabled', s)
         self.assertIn('graphicsLayer {', s)
         self.assertNotIn('AnimatedContent(', s)
         self.assertNotIn('IGNORE_GLOBAL_SETTING', s)

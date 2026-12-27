@@ -789,7 +789,8 @@ class MainActivity : ComponentActivity() {
     /** Dock + legal pages restorable across process death. */
     private val knownStudioPages = setOf(
         "STUDIO", "STREAM", "SCENES", "AUDIO", "TOOLS", "SETTINGS",
-        "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS", SettingsRoutes.ASI_CONTROL
+        "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS",
+        SettingsRoutes.ASI_CONTROL, SettingsRoutes.MOTION
     )
     private var sceneDeleteTargetId by mutableStateOf<String?>(null)
     private var sceneError by mutableStateOf<String?>(null)
@@ -1905,6 +1906,7 @@ class MainActivity : ComponentActivity() {
                             "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
                             SettingsRoutes.BROADCAST_MANAGER,
                             SettingsRoutes.APPEARANCE,
+                            SettingsRoutes.MOTION,
                             SettingsRoutes.ADVANCED,
                             SettingsRoutes.DIAGNOSTICS -> "SETTINGS"
                             SettingsRoutes.OUTPUT_ENGINEERING -> "STREAM"

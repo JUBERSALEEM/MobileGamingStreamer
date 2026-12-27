@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
@@ -111,6 +112,7 @@ fun AetherSettingsPage(
     onAbout: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
+    onMotion: () -> Unit = {},
     showBrandHeader: Boolean = true
 ) {
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Routing") }
@@ -512,6 +514,15 @@ fun AetherSettingsPage(
                     pigment = ClayPigment.Sky
                 )
                 NeuRowCard(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = SettingsThemeTokens.emeraldBadge,
+                    title = "Motion",
+                    subtitle = "One switch for every transition · pattern and speed.",
+                    onClick = onMotion,
+                    pigment = ClayPigment.Mint,
+                    badge = LocalMgsMotion.current.pattern.label.uppercase()
+                )
+                NeuRowCard(
                     icon = Icons.Rounded.Cast,
                     iconTint = SettingsThemeTokens.emeraldBadge,
                     title = "Broadcast Manager",
@@ -548,7 +559,14 @@ fun AetherSettingsPage(
                     title = "About Mobile Gaming Streamer",
                     subtitle = "The relay engine, build info and studio architecture.",
                     onClick = onAbout,
-                    pigment = ClayPigment.Lavender
+                    pigment = ClayPigment.Lavender,
+                    badge = "V${BuildConfig.VERSION_CODE}",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("about", "About MGS", "v${BuildConfig.VERSION_NAME} · studio details",
+                            Icons.Rounded.Info, ClayPigment.Lavender, onClick = onAbout),
+                        MgsMenuEntry("motion", "Motion", "Patterns and speed",
+                            Icons.Rounded.AutoAwesome, ClayPigment.Mint, onClick = onMotion)
+                    )
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.Lock,
@@ -556,7 +574,14 @@ fun AetherSettingsPage(
                     title = "Privacy Policy",
                     subtitle = "What the app captures, stores and shares.",
                     onClick = onPrivacy,
-                    pigment = ClayPigment.Coral
+                    pigment = ClayPigment.Coral,
+                    badge = "10 SECTIONS",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("privacy", "Read Privacy Policy", "10 numbered sections",
+                            Icons.Rounded.Lock, ClayPigment.Coral, onClick = onPrivacy),
+                        MgsMenuEntry("about", "About MGS", "v${BuildConfig.VERSION_NAME} · studio details",
+                            Icons.Rounded.Info, ClayPigment.Lavender, onClick = onAbout)
+                    )
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.VerifiedUser,
@@ -564,7 +589,14 @@ fun AetherSettingsPage(
                     title = "Terms & Conditions",
                     subtitle = "The rules that apply when you broadcast.",
                     onClick = onTerms,
-                    pigment = ClayPigment.Sky
+                    pigment = ClayPigment.Sky,
+                    badge = "10 SECTIONS",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("terms", "Read Terms & Conditions", "10 numbered sections",
+                            Icons.Rounded.VerifiedUser, ClayPigment.Sky, onClick = onTerms),
+                        MgsMenuEntry("privacy", "Privacy Policy", "What the app captures and shares",
+                            Icons.Rounded.Lock, ClayPigment.Coral, onClick = onPrivacy)
+                    )
                 )
             }
 

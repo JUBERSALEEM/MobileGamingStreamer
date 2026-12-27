@@ -49,13 +49,25 @@ internal fun Modifier.dismissOnLongDownSwipe(onDismiss: () -> Unit): Modifier = 
 /** Shared entrance only; state and validation remain with the dialog owner. */
 internal fun Modifier.studioPopupEntrance(): Modifier = composed {
     val motion = studioMotionEnabled()
+    val config = LocalMgsMotion.current
     var entered by remember { mutableStateOf(!motion) }
     LaunchedEffect(Unit) { entered = true }
     val fraction by animateFloatAsState(if (entered) 1f else 0f,
-        tween(StudioMotionPolicy.duration(motion, popup = true)), label = "studioPopupEntrance")
+        tween(config.duration(StudioMotionPolicy.duration(motion, popup = true))),
+        label = "studioPopupEntrance")
     graphicsLayer {
+        val remaining = 1f - fraction
         alpha = fraction
-        translationY = (1f - fraction) * 42.dp.toPx()
+        when (config.pattern) {
+            MgsMotionPattern.FADE -> Unit
+            MgsMotionPattern.SLIDE -> translationX = remaining * 36.dp.toPx()
+            MgsMotionPattern.SPRING, MgsMotionPattern.DEPTH -> {
+                scaleX = .94f + .06f * fraction
+                scaleY = .94f + .06f * fraction
+                translationY = remaining * 32.dp.toPx()
+            }
+            else -> translationY = remaining * 42.dp.toPx()
+        }
     }
 }
 

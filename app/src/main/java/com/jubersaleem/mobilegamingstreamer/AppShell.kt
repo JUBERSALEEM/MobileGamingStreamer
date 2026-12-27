@@ -99,6 +99,7 @@ object SettingsRoutes {
     const val ACCOUNTS = "ACCOUNTS"
     const val BROADCAST_MANAGER = "BROADCAST_MANAGER"
     const val APPEARANCE = "APPEARANCE"
+    const val MOTION = "MOTION"
     const val ADVANCED = "ADVANCED"
     const val DIAGNOSTICS = "DIAGNOSTICS"
     const val OUTPUT_ENGINEERING = "OUTPUT_ENGINEERING"
@@ -578,7 +579,9 @@ fun StudioShell(
                     },
                     onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
                     onSettings = { actions.onPageChange("SETTINGS") },
-                    onMaterial = actions.onMaterialChange
+                    onMaterial = actions.onMaterialChange,
+                    onMotion = { actions.onPageChange(SettingsRoutes.MOTION) },
+                    onAbout = { actions.onPageChange("ABOUT") }
                 )
             }
             Column(
@@ -776,6 +779,9 @@ fun StudioShell(
                         onBack = { actions.onPageChange("SETTINGS") },
                         onPreview = { actions.onPageChange("STREAM") }
                     )
+                    SettingsRoutes.MOTION -> MotionSettingsPage(
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") },
@@ -934,6 +940,7 @@ private fun AetherSettingsSlot(state: StudioUiState, actions: StudioActions) {
         onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
         onAbout = { actions.onPageChange("ABOUT") },
         onTerms = { actions.onPageChange("TERMS") },
-        onPrivacy = { actions.onPageChange("PRIVACY") }
+        onPrivacy = { actions.onPageChange("PRIVACY") },
+        onMotion = { actions.onPageChange(SettingsRoutes.MOTION) }
     )
 }

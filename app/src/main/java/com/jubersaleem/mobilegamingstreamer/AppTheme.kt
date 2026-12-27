@@ -14,6 +14,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -251,9 +256,17 @@ fun MgsTheme(
             scrim = Color(0x661E1B2E)
         )
     }
+    val motionContext = LocalContext.current
+    var currentMotion by remember(motionContext) { mutableStateOf(MgsMotionPrefs.load(motionContext)) }
+    val updateMotion: (MgsMotionConfig) -> Unit = { next ->
+        MgsMotionPrefs.save(motionContext, next)
+        currentMotion = next
+    }
     CompositionLocalProvider(
         LocalMgsPalette provides p,
-        LocalMgsStyle provides style.clamped()
+        LocalMgsStyle provides style.clamped(),
+        LocalMgsMotion provides currentMotion,
+        LocalMgsMotionUpdater provides updateMotion
     ) {
         MaterialTheme(
             colorScheme = scheme,

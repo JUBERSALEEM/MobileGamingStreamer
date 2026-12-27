@@ -73,11 +73,14 @@ class ColourfulClayDesignTest(unittest.TestCase):
 
     def test_about_and_settings_use_colourful_shared_components(self):
         about = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/ProductPages.kt").read_text()
-        self.assertIn('ClayPageHeader("About",', about)
-        self.assertIn("ClaySurface(depth = ClayDepth.Deep, pigment = ClayPigment.Coral)", about)
-        self.assertIn("ClayPigment.Coral.badgeFill(p), ClayPigment.Coral.badgeInk(p), Modifier.size(60.dp)", about)
-        self.assertIn('style = ClayButtonStyle.Filled)', about)
+        # ARCSTREAM-style About sheet, legal accordion cards and paged reader.
+        self.assertIn('eyebrow = "ABOUT"', about)
+        self.assertIn('title = "Built for mobile gamers who stream"', about)
+        self.assertIn("ClaySurface(\n            depth = ClayDepth.Deep,\n            pigment = ClayPigment.Blush,", about)
+        self.assertIn('badge = "10 SECTIONS"', about)
         self.assertIn("ClaySectionLabel(\"Documents\", tone = ClayTone.Info)", about)
+        self.assertIn("MgsAccordionCard(", about)
+        self.assertIn("parseLegalDocument(", about)
         self.assertNotIn("Developer project:", about)
         settings = (APP / "java" / "com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt").read_text()
         self.assertIn('ClaySectionLabel("Settings", tone = ClayTone.Accent)', settings)
