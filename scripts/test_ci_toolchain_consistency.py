@@ -59,11 +59,11 @@ class CiToolchainConsistency(unittest.TestCase):
         self.assertIn('applicationId = "com.jubersaleem.mobilegamingstreamer"', app)
         self.assertIn("minSdk = 29", app)
         self.assertIn("targetSdk = 36", app)
-        self.assertIn("versionCode = 98", app)
-        self.assertIn('versionName = "0.5.87"', app)
+        self.assertIn("versionCode = 99", app)
+        self.assertIn('versionName = "0.5.88"', app)
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertRegex(changelog, r"^## 0\.5\.87-dev\b", )
-        self.assertIn('const val MgsVersionName = "0.5.87"',
+        self.assertRegex(changelog, r"^## 0\.5\.88-dev\b", )
+        self.assertIn('const val MgsVersionName = "0.5.88"',
                       (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioStatus.kt").read_text())
 
     def test_robolectric_precache_is_centralized_with_timeouts_and_required_sdks(self):

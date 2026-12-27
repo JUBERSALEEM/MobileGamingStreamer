@@ -1,3 +1,7 @@
+## 0.5.88-dev
+- ARCSTREAM-style global UI redesign modeled on the 27 December 2026 reference screenshots: About and Legal bottom sheets, numbered legal accordion cards with animated open/close switches, paged N/10 section reader, shared top-right vertical three-dot ACTIONS list popup, and global motion settings (Animations switch, Calm/Spring/Depth/Slide/Rise/Fade patterns, 0.75x-1.5x speed). Legal copy unchanged.
+- Bump versionName from 0.5.87 to 0.5.88 and versionCode from 98 to 99 in lockstep.
+
 ## 0.5.87-dev
 - Bump versionName from 0.5.86 to 0.5.87 and versionCode from 97 to 98 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
 - Balanced smoothness and display-refresh enhancement (Phases 0–5 in `docs/SMOOTHNESS_AND_REFRESH_PHASED_PLAN_2026-12-15.md`): display-refresh-aware local monitor ceiling via pure `RefreshRatePolicy` + `DisplayRefreshProvider` (replaces five hardcoded 60 FPS preview caps; thermal/CPU/memory/audio caps and recovery hysteresis still win; encoded broadcast profiles unchanged at qualified 30/60 FPS).
