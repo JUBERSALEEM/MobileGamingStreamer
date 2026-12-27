@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +65,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -344,11 +344,11 @@ fun MgsOverflowMenu(
             Popup(
                 onDismissRequest = { open = false },
                 alignment = Alignment.TopEnd,
-                offset = DpOffset(0.dp, 4.dp),
                 properties = PopupProperties(focusable = true, usePlatformDefaultWidth = false)
             ) {
                 Column(
                     modifier = Modifier
+                        .padding(top = 4.dp)
                         .widthIn(min = 250.dp, max = 320.dp)
                         .mgsSurfaceEntrance(entered, motion, direction)
                         .dismissOnLongDownSwipe { open = false }
