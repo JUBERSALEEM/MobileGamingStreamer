@@ -307,8 +307,8 @@ internal class RuntimePerformanceEvidence(
         // device proxies; it must also be visible in device.thermalSeverity so
         // ThermalAdaptivePolicy does not read OK on a hot multi-stream session
         // while the overall severity and reasons already report WARNING.
-        val deviceEvidenceFresh = statusFresh || headroomFresh || batteryFresh || cpuFresh
-        val sustainedHeatNow = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh
+        val heatEvidenceFresh = statusFresh || headroomFresh || batteryFresh
+        val sustainedHeatNow = !sessionStale && device.sustainedHeatPressure && heatEvidenceFresh
         val deviceThermalSeverity = if (batteryThermalSeverity != Severity.UNKNOWN &&
             rank(batteryThermalSeverity) > rank(platformThermalSeverity))
             batteryThermalSeverity else platformThermalSeverity

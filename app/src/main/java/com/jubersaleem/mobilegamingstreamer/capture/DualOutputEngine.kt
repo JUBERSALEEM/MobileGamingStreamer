@@ -2848,12 +2848,12 @@ internal class DualOutputEngine(
                         // Refused lease / stale frame: roll back the uncommitted PTS so
                         // the retry stays on the exact constant-rate grid, and keep the
                         // producer frame pending for the next due tick.
-                        clock?.restore(clockBefore)
+                        if (clock != null && clockBefore != null) clock.restore(clockBefore)
                         outputClocks[pipeline.id]?.restorePending()
                     }
                 } catch (error: Exception) {
                     allBroadcastSubmitted = false
-                    clock?.restore(clockBefore)
+                    if (clock != null && clockBefore != null) clock.restore(clockBefore)
                     outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 } finally {
