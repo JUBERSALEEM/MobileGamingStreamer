@@ -164,7 +164,7 @@ internal class RuntimeAdaptationCoordinator(
                 Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)
                 else -> null
             },
-            optionalWorkOff = thermal.backgroundOff || memory.previewLimited || memory.overlayLimited || memory.effectsLimited || cpuGpu.backgroundOff,
+            optionalWorkOff = thermal.backgroundOff || thermal.effectsOff || memory.previewLimited || memory.overlayLimited || memory.effectsLimited || cpuGpu.backgroundOff,
             fpsSuggested = if (effectiveAction == Action.FPS_STEP_DOWN) advisoryFps(snapshot.streaming.targetFps) else null,
             resolutionSuggested = null,
             restoreEligible = restoreEligible,

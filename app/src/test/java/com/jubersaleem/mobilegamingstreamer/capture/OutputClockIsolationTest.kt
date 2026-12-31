@@ -14,7 +14,7 @@ class OutputClockIsolationTest {
         // and creating a 33 ms PTS gap. 0.5.70 discarded this notification; the
         // next poll incorrectly treated it as static content and waited 100 ms.
         assertTrue(clock.take(1_013_000_000L, true))
-        assertEquals(1_016_666_667L, clock.lastPresentedDueNs())
+        assertEquals(1_000_000_000L + OutputFramePacing.periodNsFor(60), clock.lastPresentedDueNs())
         org.junit.Assert.assertFalse(clock.take(1_017_000_000L, false))
     }
     @Test fun jitteredSixtyFpsNotificationsDoNotBecomeThirtyFpsOnIdlePolls() {
