@@ -267,6 +267,7 @@ internal class OutputPipeline(
     /** Start/reset one bounded keyframe withhold episode and issue the first request. */
     private fun beginKeyframeWait(now: Long, issueRequest: Boolean = true) {
         awaitingKeyframe = true
+        keyframeDeadlineReported = false
         keyframeRetry.onKeyframeOrResume()
         if (issueRequest && keyframeRetry.onAwaiting(now)) requestKeyframe()
     }
@@ -1202,6 +1203,8 @@ internal class OutputPipeline(
         if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
     }
 
+    /** Drain-thread only: report the bounded keyframe deadline once per withhold. */
+    private var keyframeDeadlineReported = false
     private var seenTransportGeneration = INITIAL_GENERATION
     private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo, encoderGen: Long) {
         if (encoderGen != currentEncoderGeneration()) return
@@ -1238,9 +1241,12 @@ internal class OutputPipeline(
                 // PARAMETER_KEY_REQUEST_SYNC_FRAME. This is the bounded drain
                 // failure that surfaces as DRAIN_ERROR and lets the engine
                 // recover via its normal generation fence.
-                Log.w(TAG, "[$id] keyframe withhold deadline exceeded (${keyframeRetry.awaitingDurationMs} ms)")
-                reportDrainDeath("keyframe withhold deadline exceeded", active, current)
-                break
+                if (!keyframeDeadlineReported) {
+                    keyframeDeadlineReported = true
+                    val sourceCodec = codec ?: return
+                    Log.w(TAG, "[$id] keyframe withhold deadline exceeded (${keyframeRetry.awaitingDurationMs(nowDrainMs)} ms)")
+                    reportDrainDeath("keyframe withhold deadline exceeded", sourceCodec, encoderGeneration)
+                }
             }
         } else {
             val client = synchronized(transportLock) {
@@ -1283,6 +1289,7 @@ internal class OutputPipeline(
                             buffer.limit(info.offset + info.size)
                             client.sendVideo(buffer, info)
                             awaitingKeyframe = false
+                            keyframeDeadlineReported = false
                             if (isKeyframe) keyframeRetry.onKeyframeOrResume()
                         }
                         if (submitted != EncoderFrameAdmission.Result.SUBMITTED) {

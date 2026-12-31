@@ -126,7 +126,7 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("previewSkippedForBroadcast=$previewSkippedForBroadcast", engine)
         pipeline = src("OutputPipeline.kt")
         self.assertNotIn("if (isKeyframe) keyframeRetry.onKeyframeOrResume()\n        if (!suspended", pipeline)
-        self.assertIn("awaitingKeyframe = false\n                            if (isKeyframe) keyframeRetry.onKeyframeOrResume()", pipeline)
+        self.assertIn("awaitingKeyframe = false\n                            keyframeDeadlineReported = false\n                            if (isKeyframe) keyframeRetry.onKeyframeOrResume()", pipeline)
 
     def test_phase_three_ideal_deadline_pending_restore_and_capture_age(self):
         clock = src("OutputFrameClock.kt")

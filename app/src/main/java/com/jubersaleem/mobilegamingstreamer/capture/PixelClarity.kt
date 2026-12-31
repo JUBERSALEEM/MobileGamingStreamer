@@ -53,6 +53,10 @@ object PixelClarity {
     fun texelStep(outputPixels: Int, uvSpan: Float): Float =
         texelStep(outputPixels) * uvSpan.coerceIn(0f, 1f)
 
+    /** Same conversion for fractional drawn pixel extents (scene quads). */
+    fun texelStep(outputPixels: Float, uvSpan: Float): Float =
+        if (outputPixels > 0f) RADIUS_OUTPUT_PX / outputPixels * uvSpan.coerceIn(0f, 1f) else 0f
+
     /** Symmetric, monotonic saturation of one unsharp luma delta. */
     fun clampDelta(raw: Float): Float = raw / (1f + kotlin.math.abs(raw) / LUMA_DELTA_CLAMP)
 
