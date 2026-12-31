@@ -1,3 +1,8 @@
+## 0.5.93-dev
+- Bump versionName from 0.5.92 to 0.5.93 and versionCode from 103 to 104 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Root-cause fix for delayed portrait vertical "splashing" on BOTH the phone screen and the stream: `DualOutputEngine.applyPendingCaptureSize()` called `capture.setSurface(null)` before replacing the capture `SurfaceTexture` and resizing the `VirtualDisplay`, which deliberately detached Android's mirrored producer (blinking the phone capture indicator and inserting a blank gap into every live output) whenever a real content-size or orientation change arrived minutes into a session. It now resizes the already-attached producer IN PLACE via `SurfaceTexture.setDefaultBufferSize` + `VirtualDisplay.resize`, with pre-resize buffers fenced by `CaptureResizeReadiness` and drained without presentation, and the existing 10 s freshness-deadline destructive `resizeRecovery` path retained as a bounded fallback for a genuinely blocked BufferQueue. No changes to encoding, pacing, clarity, thermal or ABR policies.
+- Local checks: 511 Python tests with 0 assertion failures (10 known JVM-wrapper/shallow-history errors), 1027 Kotlin files with 0 duplicate imports, toolchain consistency 8/8, Play signing source audit PASS. Physical-device proof of the delayed portrait splash remains PENDING.
+
 ## 0.5.92-dev
 - Bump versionName from 0.5.91 to 0.5.92 and versionCode from 102 to 103 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
 - Deep senior audit fixes (on top of 0.5.91):

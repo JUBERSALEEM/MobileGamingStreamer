@@ -182,3 +182,33 @@ the receiver's reference chain).
   missing-history errors). `check_duplicate_imports.py`: 1027 Kotlin / 0 dupes.
 - CI `android-build.yml` `verify_only` run dispatched for Kotlin compile +
   full JVM JUnit (including the previously failing continuity/heat tests).
+
+## 5. Delayed portrait splash on BOTH phone and stream (v0.5.93)
+
+Symptom reported on a single portrait vertical stream: the sudden flash/splash
+returns a few minutes into the session, visible on both the phone screen and
+the receiver. Because both surfaces flash together, the fault is the shared
+capture producer, not the encoder/transport.
+
+`DualOutputEngine.applyPendingCaptureSize()` performed
+`capture.setSurface(null)` -> `replaceCaptureSurface(...)` ->
+`capture.resize(...)` -> `capture.setSurface(newSurface)`. `CaptureSizePolicy`
+suppresses <=8% same-orientation inset jitter, but a genuine later
+content-size/orientation change (for example a game rotating or an app-window
+bounds change minutes in) still passed the policy and hit `setSurface(null)`,
+guaranteeing a producer blackout on the phone and a blank gap in the stream.
+
+Fix: resize the attached producer in place
+(`surfaceTexture.setDefaultBufferSize(newW, newH)` + `virtualDisplay.resize(...)`),
+record `captureReadiness.resizing(captureArrivals.get())` and clear
+`frameAvailable` before the resize, increment `captureGeneration`, and keep
+`hasLatchedFrame=false` / `presentation.invalidate()` so pre-resize buffers are
+drained but never presented. If no fresh post-resize frame arrives within the
+existing 10 s freshness deadline, `resizeRecovery.attempt()` still performs the
+bounded destructive rebind + new `SurfaceTexture` to abandon a blocked queue.
+
+Status: source-level root-cause fix; device reproduction and receiver recording
+remain PENDING. In-app Stream Diagnostics recording (CAPTURE_STAGE events
+`resize_begin`, `resize_applied_in_place`, `resize_surface_rebind`,
+`frame_deadline`, `producer_timestamp_stalled`) is the authoritative way to
+confirm which path fires on the phone.

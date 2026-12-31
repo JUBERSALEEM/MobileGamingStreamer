@@ -2929,21 +2929,34 @@ internal class DualOutputEngine(
             return false
         }
         val capture = virtualDisplay ?: return false
-        // A callback sequence alone cannot distinguish a delayed notification
-        // for a buffer produced before resize. Detach the old queue, retire it
-        // on the GL owner, then resize and attach a new queue to the SAME display.
-        // Abandoning that queue releases its unconsumed buffers and the listener
-        // identity fence rejects any old callbacks already in flight.
+        // Detaching with setSurface(null) guarantees a producer blackout: the
+        // phone's capture indicator blinks and every live output receives a
+        // blank gap. When a real content-size/orientation change arrives minutes
+        // into a portrait session, that appears as sudden "splashing" on BOTH
+        // the phone and the stream. Resize the already-attached producer IN
+        // PLACE instead: update the SurfaceTexture buffer size and resize the
+        // SAME VirtualDisplay without ever detaching its Surface.
+        //
+        // Pre-resize buffers are still fenced: captureReadiness records the
+        // arrival boundary BEFORE resize, pending/pre-resize callbacks are
+        // drained without presentation, and the freshness deadline still
+        // triggers the bounded destructive resizeRecovery fallback if the old
+        // BufferQueue stalls (so a genuinely blocked producer can still be
+        // abandoned and recovered).
         hasLatchedFrame = false
         synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
         captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
         try {
-            capture.setSurface(null)
-            replaceCaptureSurface(size.width, size.height)
+            val texture = surfaceTexture ?: error("capture SurfaceTexture unavailable")
+            synchronized(frameAvailableLock) {
+                captureReadiness.resizing(captureArrivals.get())
+                frameAvailable = false
+            }
+            texture.setDefaultBufferSize(size.width, size.height)
             capture.resize(size.width, size.height, densityDpi)
+            captureGeneration.incrementAndGet()
             sourceWidth = size.width
             sourceHeight = size.height
-            capture.setSurface(checkNotNull(captureSurface))
         } catch (error: Exception) {
             captureEvent("resize_surface_transition_failed", "exception=${error.javaClass.simpleName}")
             markCaptureSuspended(true)
@@ -2951,7 +2964,7 @@ internal class DualOutputEngine(
             return false
         }
         captureSizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
-        captureEvent("resize_applied")
+        captureEvent("resize_applied_in_place")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
                 pipeline.placement = (OutputTransform.resolveFor(
