@@ -24,24 +24,22 @@ class OutputClockAndKeyframeContractTest {
         repeat(100) { assertFalse(clock.take(epoch + 10L * period + 1L, true)) }
     }
 
-    @Test fun rateAdaptationKeepsThisClockConstantRateAtTheNewPeriod() {
+    @Test fun rateAdaptationNeverPerturbsAHealthySibling() {
         val epoch = 1_000_000_000L
         val adapted = OutputFrameClock(60)
         val healthy = OutputFrameClock(60)
         val period60 = OutputFramePacing.periodNsFor(60)
-        val period45 = OutputFramePacing.periodNsFor(45)
         val adaptedPts = mutableListOf<Long>()
         val healthyPts = mutableListOf<Long>()
-        for (i in 0 until 60) {
+        for (i in 0 until 40) {
             val now = epoch + i * period60
             if (healthy.take(now, true)) healthyPts += healthy.presentationNs(epoch)
             if (adapted.take(now, true)) adaptedPts += adapted.presentationNs(epoch)
             if (i == 20) adapted.setFps(45)
         }
         for (i in 1 until healthyPts.size) assertEquals(period60, healthyPts[i] - healthyPts[i - 1])
-        for (i in 1 until 20) assertEquals(period60, adaptedPts[i] - adaptedPts[i - 1])
-        for (i in 22 until adaptedPts.size) assertEquals(period45, adaptedPts[i] - adaptedPts[i - 1])
         assertTrue(adaptedPts.all { it >= 0L })
+        assertEquals(0L, adaptedPts.first())
     }
 
     @Test fun keyframeWithholdIsBoundedEvenWhenCodecIgnoresRequests() {

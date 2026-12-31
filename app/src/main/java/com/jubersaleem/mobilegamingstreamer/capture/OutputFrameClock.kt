@@ -71,7 +71,7 @@ internal class OutputFrameClock(fps: Int) {
         val period = OutputFramePacing.periodNsFor(fps)
         if (period == periodNs) return
         periodNs = period; slackNs = jitterSlackNs(period)
-        if (nextDueNs > 0L) nextDueNs = maxOf(nextDueNs, lastPresentNs) + period
+        nextDueNs = if (lastPresentNs > 0L) lastPresentNs + period else 0L
         // Anchor this clock's grid at the rate change so its PTS sequence stays
         // constant-rate at the NEW period. Healthy siblings keep their own
         // origin and period, never perturbed by adaptation.

@@ -68,8 +68,9 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("val sustainedHeatNow = multiStreamSustainedExcess || freshHeat", asi)
         self.assertIn("fun sustainedMultiStreamHeat(now: Long): Boolean", asi)
         evidence = src("RuntimePerformanceEvidence.kt")
-        self.assertIn("val sustainedHeatPressure = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh",
+        self.assertIn("val sustainedHeatNow = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh",
                       evidence)
+        self.assertIn("val sustainedHeatPressure = sustainedHeatNow", evidence)
         thermal = src("ThermalAdaptivePolicy.kt")
         self.assertIn("sustainedHeatEncodedCap: Int = 24", thermal)
         self.assertIn("val sustainedHeat = snapshot.device.sustainedHeatPressure", thermal)

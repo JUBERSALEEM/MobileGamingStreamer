@@ -2817,7 +2817,7 @@ internal class DualOutputEngine(
             while (dueIndex < duePipelines.size) {
                 val pipeline = duePipelines[dueIndex++]
                 val clock = outputClocks[pipeline.id]
-                val ptsBefore = clock?.lastPts() ?: -1L
+                val clockBefore = clock?.snapshot()
                 val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L
                 // Rolling presentation lag compares this output's session-
                 // relative media PTS to elapsed wall time on the render owner.
@@ -2848,12 +2848,12 @@ internal class DualOutputEngine(
                         // Refused lease / stale frame: roll back the uncommitted PTS so
                         // the retry stays on the exact constant-rate grid, and keep the
                         // producer frame pending for the next due tick.
-                        clock?.rollbackPresentation(ptsBefore)
+                        clock?.restore(clockBefore)
                         outputClocks[pipeline.id]?.restorePending()
                     }
                 } catch (error: Exception) {
                     allBroadcastSubmitted = false
-                    clock?.rollbackPresentation(ptsBefore)
+                    clock?.restore(clockBefore)
                     outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 } finally {

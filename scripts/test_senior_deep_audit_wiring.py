@@ -15,11 +15,14 @@ class SeniorDeepAuditWiring(unittest.TestCase):
             'val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L) +\n            periodsSinceOrigin * periodNs',
             'internal fun lastPts(): Long = lastPtsNs',
             'internal fun rollbackPresentation(previousPtsNs: Long)',
-            'if (nextDueNs > 0L) nextDueNs = maxOf(nextDueNs, lastPresentNs) + period',
+            'nextDueNs = if (lastPresentNs > 0L) lastPresentNs + period else 0L',
             'originNs = if (lastPresentNs > 0L) lastPresentNs else 0L',
             'periodsSinceOrigin = (presentedDueNs - originNs + periodNs / 2) / periodNs',
         ):
             self.assertIn(token, clock)
+        engine = (CAP / 'DualOutputEngine.kt').read_text(encoding='utf-8')
+        self.assertIn('val clockBefore = clock?.snapshot()', engine)
+        self.assertIn('clock?.restore(clockBefore)', engine)
 
     def test_sustained_heat_verdict_survives_single_dropped_sample(self):
         asi = (CAP / 'AsiCoordinator.kt').read_text(encoding='utf-8')
@@ -32,6 +35,9 @@ class SeniorDeepAuditWiring(unittest.TestCase):
         ):
             self.assertIn(token, asi)
         self.assertNotIn('aggregatePixelsPerSecond, multiStreamSustainedExcess)', asi)
+        evidence = (CAP / 'RuntimePerformanceEvidence.kt').read_text(encoding='utf-8')
+        self.assertIn('val sustainedHeatNow = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh', evidence)
+        self.assertIn('val thermalSeverity = if (sustainedHeatNow', evidence)
 
     def test_keyframe_retry_has_explicit_bounded_deadline(self):
         retry = (CAP / 'KeyframeRetryPolicy.kt').read_text(encoding='utf-8')

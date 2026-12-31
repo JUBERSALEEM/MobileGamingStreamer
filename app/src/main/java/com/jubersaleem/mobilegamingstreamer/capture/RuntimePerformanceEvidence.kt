@@ -303,9 +303,17 @@ internal class RuntimePerformanceEvidence(
         }
         // Missing battery temperature is neutral (never a cool claim): it cannot
         // degrade a known platform verdict or restore a hot one.
-        val thermalSeverity = if (batteryThermalSeverity != Severity.UNKNOWN &&
+        // Sustained aggregate multi-stream heat is computed later from fresh
+        // device proxies; it must also be visible in device.thermalSeverity so
+        // ThermalAdaptivePolicy does not read OK on a hot multi-stream session
+        // while the overall severity and reasons already report WARNING.
+        val deviceEvidenceFresh = statusFresh || headroomFresh || batteryFresh || cpuFresh
+        val sustainedHeatNow = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh
+        val deviceThermalSeverity = if (batteryThermalSeverity != Severity.UNKNOWN &&
             rank(batteryThermalSeverity) > rank(platformThermalSeverity))
             batteryThermalSeverity else platformThermalSeverity
+        val thermalSeverity = if (sustainedHeatNow && rank(deviceThermalSeverity) < rank(Severity.WARNING))
+            Severity.WARNING else deviceThermalSeverity
 
         val cpuPercent = device.cpuPercent?.takeIf { it.isFinite() && it >= 0.0 && it <= 100.0 }
         val cpuFresh = cpuPercent != null && fresh(nowMs, device.cpuAtMs)
@@ -489,8 +497,7 @@ internal class RuntimePerformanceEvidence(
         // Sustained aggregate heat is only accepted alongside fresh device evidence;
         // it can warn/actuate even when the OS thermal status has not yet escalated,
         // and never claims a Celsius temperature or a receiver/encoder measurement.
-        val deviceEvidenceFresh = statusFresh || headroomFresh || batteryFresh || cpuFresh
-        val sustainedHeatPressure = !sessionStale && device.sustainedHeatPressure && deviceEvidenceFresh
+        val sustainedHeatPressure = sustainedHeatNow
         if (sustainedHeatPressure) {
             reasons += "sustained aggregate multi-stream heat (fresh device heat proxies)"
             overall = if (rank(overall) < rank(Severity.WARNING)) Severity.WARNING else overall
