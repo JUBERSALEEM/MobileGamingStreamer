@@ -146,6 +146,24 @@ class RtmpBroadcastService : Service() {
     private var activeDualEngine: DualOutputEngine? = null
     private var pendingDualRelease: java.util.concurrent.CompletableFuture<Unit>? = null
     private var pendingSharedRelease: java.util.concurrent.CompletableFuture<Unit>? = null
+    private var cleanupGraceStartedAtMs = 0L
+    private val stuckCleanupRestart = Runnable {
+        val elapsed = android.os.SystemClock.elapsedRealtime() - cleanupGraceStartedAtMs
+        val holder = CaptureOwnership.gate.holder()
+        val activeSession = display != null || activeDualEngine != null || broadcastCaptureTicket != null
+        if (StuckCleanupRecoveryPolicy.shouldRestartProcess(
+                elapsed,
+                captureHeldAfterRelease = holder != null,
+                sessionActive = activeSession
+            )
+        ) {
+            recordDiagnostic(DiagnosticEventId.STREAM_STOPPED,
+                "hung native cleanup exceeded ${StuckCleanupRecoveryPolicy.CLEANUP_GRACE_MS}ms; " +
+                    "restarting app process to reclaim capture")
+            Log.e(TAG, "Hung native cleanup; restarting process to release capture claim")
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
     private var diagnosticSelectedProfiles = emptyList<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>()
     /** Persistent per-destination write-failure counters, owned by this service session. */
     private val diagnosticFailureLedger = com.jubersaleem.mobilegamingstreamer.diagnostics.DiagnosticEvidence
@@ -1082,6 +1100,17 @@ class RtmpBroadcastService : Service() {
     private fun handleStopRequest(intent: Intent) {
         if (!StopRequestGate.accepts(intent.hasExtra(StartupPipeline.EXTRA_ATTEMPT),
                 intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT), startupAttempt)) return
+        if (stopping && display == null && activeDualEngine == null &&
+            pendingDualRelease == null && pendingSharedRelease == null
+        ) {
+            // Zombie stopping latch left by a failed startup/stop: finish the
+            // teardown visibly instead of silently ignoring every STOP tap.
+            stopping = false
+            handler.removeCallbacks(stuckCleanupRestart)
+            publishState(false, BroadcastStatusMessages.STOPPED, 0L)
+            stopSelf()
+            return
+        }
         stopBroadcast()
     }
 
@@ -5373,12 +5402,21 @@ class RtmpBroadcastService : Service() {
         }
         pendingDualRelease = null
         pendingSharedRelease = null
-        if (pending == null) CaptureOwnership.gate.release(ticket)
-        else CaptureOwnership.gate.releaseAfter(ticket, pending).whenComplete { _, failure ->
-            if (failure != null) {
-                // Fail closed: uncertain native ownership must not admit a new
-                // projection/encoder stack beside a failed or hung old owner.
-                Log.e(TAG, "dual cleanup failed; capture claim retained: " + failure.javaClass.simpleName)
+        if (pending == null) {
+            handler.removeCallbacks(stuckCleanupRestart)
+            CaptureOwnership.gate.release(ticket)
+        } else {
+            // Fail closed while cleanup is in flight; if it never proves
+            // completion, bounded process reset reclaims the hung native
+            // worker instead of leaving the user stuck with a zombie session.
+            cleanupGraceStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            handler.removeCallbacks(stuckCleanupRestart)
+            handler.postDelayed(stuckCleanupRestart, StuckCleanupRecoveryPolicy.CLEANUP_GRACE_MS)
+            CaptureOwnership.gate.releaseAfter(ticket, pending).whenComplete { _, failure ->
+                handler.removeCallbacks(stuckCleanupRestart)
+                if (failure != null) {
+                    Log.e(TAG, "dual cleanup failed; capture claim retained: " + failure.javaClass.simpleName)
+                }
             }
         }
     }

@@ -46,6 +46,11 @@ import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
 class FloatingControlService : Service() {
+    companion object {
+        /** Bounded STOPPING… state before re-enabling the button and retrying. */
+        const val STOP_COMPLETION_TIMEOUT_MS = 6_000L
+    }
+
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var destroying = false
@@ -148,6 +153,15 @@ class FloatingControlService : Service() {
     private val stopConfirm = StopConfirmation()
     /** True only after the user confirms a stop. Cleared when the broadcast ends. */
     private var stopRequested = false
+    /** A STOP command must never leave the button disabled forever. */
+    private val stopCompletionTimeout = Runnable {
+        if (!stopRequested || (!broadcastActive && !broadcastStarting)) return@Runnable
+        stopRequested = false
+        broadcastMessage = "Stop did not complete — tap Stop again"
+        // Unscoped retry: a stale attempt extra must not discard the user's STOP.
+        RtmpBroadcastService.requestStop(this)
+        renderBroadcastState()
+    }
     // N5/N6 dashboard truth (bounded row codec plus its safe text projection).
     private var outputsLine = ""
     private var outputsCodec: String? = null
@@ -272,6 +286,7 @@ class FloatingControlService : Service() {
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
             if (!broadcastActive && !broadcastStarting) {
                 stopRequested = false
+                handler.removeCallbacks(stopCompletionTimeout)
                 // A previous session's chat must not remain visible after
                 // the broadcast ends; the next start begins with a clean tail.
                 chatController?.resetForNewSession()
@@ -974,12 +989,16 @@ class FloatingControlService : Service() {
                     broadcastActive -> {
                         isEnabled = false
                         stopRequested = true
+                        handler.removeCallbacks(stopCompletionTimeout)
+                        handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "STOPPING…"
                         RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
                     }
                     broadcastStarting -> {
                         isEnabled = false
                         stopRequested = true
+                        handler.removeCallbacks(stopCompletionTimeout)
+                        handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "CANCELLING…"
                         RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
                     }

@@ -430,6 +430,14 @@ internal class OutputPipeline(
             format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
         }
+        // Fast BGMI motion (smoke, explosions, particle effects) needs short
+        // bits-per-frame spikes well above the average target. A bounded peak
+        // ceiling gives VBR-fallback encoders headroom for those bursts without
+        // raising sustained bandwidth; strict CBR hardware ignores this key.
+        if (android.os.Build.VERSION.SDK_INT >= 29 && requestedBitrateBps > 0) {
+            format.setInteger(MediaFormat.KEY_MAX_BIT_RATE,
+                minOf(requestedBitrateBps * 3 / 2, 30_000_000))
+        }
     }
 
     /** Match RootEncoder's classic codec rate control: CBR when the selected
