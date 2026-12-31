@@ -78,7 +78,7 @@ class FpsEffectCoordinatorIntegrationTest {
         var snapshot = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { snapshot = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
         asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.evaluateThermal(0, 4, 0, .95f, 0)

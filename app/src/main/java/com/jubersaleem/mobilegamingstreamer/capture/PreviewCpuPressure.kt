@@ -35,7 +35,7 @@ internal class PreviewCpuPressure {
         }
     }
 
-    fun previewCap(): Int = if (limited) 30 else 60
+    fun previewCap(): Int = if (limited) 30 else RefreshRatePolicy.MAX_DISPLAY_FPS
 
     fun copyHistory() = PreviewCpuPressure().also {
         it.lastAt = lastAt; it.highSince = highSince; it.lowSince = lowSince; it.limited = limited

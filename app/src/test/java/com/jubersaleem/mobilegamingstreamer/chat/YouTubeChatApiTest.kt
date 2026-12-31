@@ -51,8 +51,10 @@ class YouTubeChatApiTest {
 
     @Test
     fun quotaCostsMatchDocs() {
-        // Pinned by audit against the Live Streaming API reference:
-        // list=5, insert=20, broadcasts.list=1.
+        // Pinned against Google's current Quota Calculator table
+        // (checked 2026-12-15): chat list/streamList=5, insert=20,
+        // broadcasts.list=1. An older cached v3 search result said list=1;
+        // the current canonical table is the source of truth here.
         assertEquals(5, YouTubeChatApi.COST_CHAT_LIST)
         assertEquals(20, YouTubeChatApi.COST_CHAT_INSERT)
         assertEquals(1, YouTubeChatApi.COST_BROADCAST_LIST)
@@ -254,8 +256,8 @@ class YouTubeChatApiTest {
             )
         )
         // A completed broadcast with a liveChatId is IGNORED by the
-        // strict pick — an idle dashboard must never attach to and poll
-        // an archived chat (pure quota burn at the server floor).
+        // strict pick — an idle dashboard must never attach to and REST-poll
+        // an archived chat at the local 180-second minimum.
         assertNull(
             YouTubeChatApi.pickLiveChatIdStrict(
                 json(

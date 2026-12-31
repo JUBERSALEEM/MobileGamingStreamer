@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.ClayAccent
 import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonRow
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
@@ -72,7 +73,8 @@ fun ScenesHomeScreen(
         ClayPageHeader(
             eyebrow = "Scene Studio",
             title = "Scenes",
-            subtitle = "Pick a scene to edit. The active scene goes live when you tap GO LIVE."
+            subtitle = "Pick a scene to edit. The active scene goes live when you tap GO LIVE.",
+            accent = ClayAccent.Secondary
         )
         SceneErrorBanner(sceneError = sceneError, onDismiss = onDismissSceneError)
         CollectionSelector(

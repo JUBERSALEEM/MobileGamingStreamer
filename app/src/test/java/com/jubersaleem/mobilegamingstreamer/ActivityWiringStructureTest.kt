@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Batch 2c structural pins: P1 STOP-before-service, P4 provisioning
- * settlement, and the Part E multi-output handoff — all activity-side
+ * Batch 2c structural pins: P1 STOP-before-service, conservative quota
+ * reservation, and the Part E multi-output handoff — all activity-side
  * and device-gated, so the source-tree contract pins them.
  */
 class ActivityWiringStructureTest {
@@ -49,11 +49,12 @@ class ActivityWiringStructureTest {
         assertTrue(activity.contains("onStopLive = { onStopLive() }"))
     }
 
-    @Test fun provisioningSettlesQuota() {
+    @Test fun provisioningReservesQuotaBeforeAttemptsWithoutRefundHooks() {
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("refund = ::directRefund, spend = ::directSpend"))
-        assertTrue(activity.contains("private fun directRefund(cost: Int)"))
-        assertTrue(activity.contains("DirectQuota.refund("))
+        assertTrue(activity.contains("spend = ::directSpend"))
+        assertFalse(activity.contains("refund ="))
+        assertFalse(activity.contains("directRefund"))
+        assertFalse(activity.contains("DirectQuota.refund("))
     }
 
     @Test fun handoffResolvesOrderedOutputs() {

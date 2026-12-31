@@ -53,6 +53,21 @@ fun PipelineDiagnosticsCard() {
             busy = false
         }
     }
+    val saveText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            feedback = try {
+                withContext(Dispatchers.IO) {
+                    val report = PipelineRecording.textReport()
+                    val output = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("No output stream")
+                    output.bufferedWriter().use { it.write(report) }
+                }
+                "Text report saved."
+            } catch (_: Exception) { "Could not save report. Choose another location and retry." }
+            busy = false
+        }
+    }
     ClaySurface {
         Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
             ClaySectionLabel("Pipeline recording · phone only")
@@ -69,6 +84,8 @@ fun PipelineDiagnosticsCard() {
             if (view.exportAvailable && !view.recording && !busy) {
                 ClayButton(label = "SAVE JSON REPORT", modifier = Modifier.fillMaxWidth(),
                     onClick = { save.launch("mgs-pipeline-report.json") })
+                ClayButton(label = "SAVE TEXT REPORT", modifier = Modifier.fillMaxWidth(),
+                    onClick = { saveText.launch("mgs-diagnostics-report.txt") })
                 ClayButton(label = "SHARE JSON REPORT", modifier = Modifier.fillMaxWidth(), onClick = {
                     scope.launch {
                         busy = true

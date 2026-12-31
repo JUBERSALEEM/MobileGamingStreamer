@@ -1,3 +1,7 @@
+import org.gradle.api.Action
+import org.gradle.api.execution.TaskExecutionGraph
+import java.io.File
+
 plugins {
     id("com.google.protobuf")
     id("com.android.application")
@@ -14,18 +18,30 @@ android {
         applicationId = "com.jubersaleem.mobilegamingstreamer"
         minSdk = 29
         targetSdk = 36
-        versionCode = 90
-        versionName = "0.5.79"
+        versionCode = 102
+        versionName = "0.5.91"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
+        // Unchanged development/debug identity (public repository key).
         getByName("debug") {
             storeFile = rootProject.file("debug-signing/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        // Phase 06: owner-controlled Play upload key. Supplied only through
+        // protected environment variables; never hardcoded, never committed,
+        // never falling back to signingConfigs["debug"].
+        create("production") {
+            storeFile = System.getenv("MGS_PRODUCTION_KEYSTORE")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it) }
+            storePassword = System.getenv("MGS_PRODUCTION_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("MGS_PRODUCTION_KEY_ALIAS")
+            keyPassword = System.getenv("MGS_PRODUCTION_KEY_PASSWORD")
         }
     }
 
@@ -35,10 +51,24 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            // Keep a stable signing identity for this installable development release.
-            // This uses the repository's existing debug key, not a production Play key.
+            // Existing installable development release APK: pinned repository
+            // development key, NOT a Google Play production identity. Existing
+            // development APK workflows and certificate checks are preserved.
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        create("playRelease") {
+            // Google Play upload-signed variant for AAB/APK production builds.
+            // Same applicationId and release version metadata, no .debug suffix,
+            // non-debuggable, no development-key fallback.
+            signingConfig = signingConfigs.getByName("production")
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -98,6 +128,44 @@ android {
     }
 }
 
+// Phase 06 fail-closed signing guard. Runs before any packaging task and
+// reports only variable names / generic path requirements — never values.
+val productionSigningVars = listOf(
+    "MGS_PRODUCTION_KEYSTORE",
+    "MGS_PRODUCTION_KEYSTORE_PASSWORD",
+    "MGS_PRODUCTION_KEY_ALIAS",
+    "MGS_PRODUCTION_KEY_PASSWORD",
+)
+gradle.taskGraph.whenReady(Action<TaskExecutionGraph> {
+    val paths = allTasks.map { task -> task.path }
+    if (":app:bundleRelease" in paths) {
+        throw org.gradle.api.GradleException(
+            "Refusing to build a development-signed AAB (:app:bundleRelease). " +
+                "Use :app:bundlePlayRelease with ${productionSigningVars.joinToString(", ")}; " +
+                "production signing has no fallback to the development key."
+        )
+    }
+    if (paths.any { path -> ":app:" in path && "playrelease" in path.lowercase() }) {
+        val missing = productionSigningVars.filter { name -> System.getenv(name).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw org.gradle.api.GradleException(
+                "Production signing requires these environment variables: ${missing.joinToString(", ")}. " +
+                    "No development-key fallback is permitted. No credential values are logged."
+            )
+        }
+        val keystore = File(System.getenv("MGS_PRODUCTION_KEYSTORE"))
+        val repoRoot = rootProject.projectDir.canonicalPath
+        val insideRepo = keystore.canonicalPath == repoRoot ||
+            keystore.canonicalPath.startsWith(repoRoot + File.separator)
+        if (!keystore.isAbsolute || !keystore.isFile || keystore.length() == 0L || insideRepo) {
+            throw org.gradle.api.GradleException(
+                "MGS_PRODUCTION_KEYSTORE must be an absolute path to a non-empty keystore " +
+                    "outside this repository. The path and credentials are never logged."
+            )
+        }
+    }
+})
+
 dependencies {
     implementation("io.grpc:grpc-okhttp:1.75.0")
     implementation("io.grpc:grpc-stub:1.75.0")
@@ -105,6 +173,11 @@ dependencies {
     implementation("com.google.protobuf:protobuf-javalite:4.31.1")
     implementation(project(":scene-engine"))
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    // 16 KB page-size compliance: the Compose BOM transitively resolves
+    // androidx.graphics:graphics-path:1.0.1, whose libandroidx.graphics.path.so
+    // has non-compliant GNU_RELRO on arm64-v8a and x86_64 (CI packaging attestation
+    // failure). 1.1.0 is API-compatible and satisfies the 16 KB RELRO rule.
+    implementation("androidx.graphics:graphics-path:1.1.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     // Lint gate (InvalidFragmentVersionForActivityResult): pin fragment
     // above the 1.3.0 floor the Activity-Result APIs require. Runtime-inert
@@ -142,6 +215,9 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Inline mock maker (API 28+) mocks final framework classes such as MediaCodec
+    // so BaseEncoder lifecycle instrumentation runs against deterministic codec doubles.
+    androidTestImplementation("org.mockito:mockito-android:5.25.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

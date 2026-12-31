@@ -59,7 +59,7 @@ def emit_failures(tree: ET.ElementTree, path: Path, shown: int, cap: int) -> int
             line = f"{name}: {head[:300]}"
             if stack:
                 line += f" <-- {stack[:200]}"
-            print("::warning::" + escape(path.name + " " + line))
+            print("::error::" + escape(path.name + " " + line))
             shown += 1
             if shown >= cap:
                 return shown

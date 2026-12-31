@@ -165,6 +165,7 @@ class YouTubeDualStreamTest {
         assertEquals(YouTubeIngest.Kind.OTHER_YOUTUBE, YouTubeIngest.classify("rtmp://c.rtmp.youtube.com/live2/$directKey"))
         assertEquals(YouTubeIngest.Kind.NOT_YOUTUBE, YouTubeIngest.classify("rtmp://example.invalid/live/$directKey"))
         assertEquals(YouTubeIngest.Kind.INVALID, YouTubeIngest.classify("https://a.rtmp.youtube.com/live2"))
+        assertEquals(YouTubeIngest.Kind.INVALID, YouTubeIngest.classify("rtmp://a.rtmp.youtube.com/live2%2fkey"))
         assertEquals(YouTubeIngest.Kind.INVALID, YouTubeIngest.classify(""))
         assertEquals(YouTubeIngest.Kind.INVALID, YouTubeIngest.classify(null))
     }
@@ -173,6 +174,8 @@ class YouTubeDualStreamTest {
     @Test
     fun streamKeyComesFromPathSegment() {
         assertEquals(verticalKey, YouTubeIngest.streamKeyOf("$rtmpsHost/$verticalKey"))
+        assertEquals("fake key?#", YouTubeIngest.streamKeyOf("$rtmpsHost/fake%20key%3F%23"))
+        assertEquals("fake%2Fkey", YouTubeIngest.streamKeyOf("$rtmpsHost/fake%252Fkey"))
         assertNull(YouTubeIngest.streamKeyOf(primaryHost))
         assertNull(YouTubeIngest.streamKeyOf(null))
     }

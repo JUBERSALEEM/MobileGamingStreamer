@@ -1,6 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.direct
 
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -62,6 +65,42 @@ class DirectQuotaReserveTest {
         assertNull(
             DirectQuota.spend(control, now, YouTubeDirectApi.COST_TRANSITION, DirectQuota.CONTROL_CAP)
         )
+    }
+
+    @Test
+    fun sharedReservationLockPreventsConcurrentReadModifyWriteOverspend() {
+        var stored: String? = null
+        val winners = AtomicInteger()
+        val ready = CountDownLatch(16)
+        val go = CountDownLatch(1)
+        val done = CountDownLatch(16)
+        repeat(16) {
+            Thread {
+                ready.countDown()
+                go.await()
+                DirectQuota.withReservationLock {
+                    val next = DirectQuota.spend(stored, now, 1, cap = 1)
+                    if (next != null) {
+                        Thread.yield()
+                        stored = next.second
+                        winners.incrementAndGet()
+                    }
+                }
+                done.countDown()
+            }.start()
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS))
+        go.countDown()
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(1, winners.get())
+        assertEquals(1, DirectQuota.spentToday(stored, now))
+    }
+
+    @Test
+    fun corruptStoredLedgersFailClosedInsteadOfResettingTheAllowance() {
+        assertNull(DirectQuota.spend("not-a-ledger", now, 1, DirectQuota.CONTROL_CAP))
+        assertNull(DirectQuota.spend("", now, 1, DirectQuota.CONTROL_CAP))
+        assertNull(DirectQuota.spend("${com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger.dayKey(now)}:2147483647", now, 1, Int.MAX_VALUE))
     }
 
     @Test

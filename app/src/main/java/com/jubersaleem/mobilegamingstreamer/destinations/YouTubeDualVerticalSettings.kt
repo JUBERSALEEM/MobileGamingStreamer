@@ -67,7 +67,8 @@ object YouTubeDualVerticalSettings {
         }
         val key = secondKey.trim()
         if (key.isNotEmpty()) {
-            if (key.any { it.isWhitespace() || it == '/' || it == '?' || it == '#' }) {
+            if (key.any { it.isWhitespace() || it == '/' || it == '?' || it == '#' } ||
+                com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.publishUrl(server, key) == null) {
                 return "The second stream key contains characters that are not allowed."
             }
             StreamKeyVault.saveSecret(context, SLOT_KEY, key)
@@ -96,6 +97,6 @@ object YouTubeDualVerticalSettings {
         if (server.isEmpty()) return null
         val key = StreamKeyVault.loadSecret(context, SLOT_KEY)?.trim()
         if (key.isNullOrEmpty()) return null
-        return server.trimEnd('/') + "/" + key
+        return com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.publishUrl(server, key)
     }
 }

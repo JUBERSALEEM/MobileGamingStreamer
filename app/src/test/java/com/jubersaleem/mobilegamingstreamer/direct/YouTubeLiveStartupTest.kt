@@ -47,7 +47,7 @@ class YouTubeLiveStartupTest {
         }
     }
     private fun poll(controller: YouTubeLiveStartup, server: Server, now: Long = 0L, owns: () -> Boolean = { true }) =
-        controller.poll(server, "secret-not-for-diagnostics", now, owns, { true }, { _, _ -> })
+        controller.poll(server, "secret-not-for-diagnostics", now, owns, { true })
 
     @Test fun inProgressPollsOnlyBroadcastAtEquivalentReadQuotaRate() {
         for (lifecycle in listOf("testStarting", "liveStarting")) {
@@ -158,7 +158,7 @@ class YouTubeLiveStartupTest {
     }
     @Test fun noQuotaMeansNoNetworkWrites() {
         val server = Server()
-        val result = YouTubeLiveStartup("exact-broadcast").poll(server, "token", 0, { true }, { false }, { _, _ -> })
+        val result = YouTubeLiveStartup("exact-broadcast").poll(server, "token", 0, { true }, { false })
         assertEquals(YouTubeLiveStartup.State.FAILED, result.state)
         assertEquals(0, server.reads)
         assertEquals(0, server.writes)

@@ -5,7 +5,8 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * Kotlin with no Android dependencies.
  *
  * Modes:
- * - STANDARD: no image processing at all (byte-identical legacy path).
+ * - STANDARD: no extra color grade; only the compositor's single-pass
+ *   [PixelClarity] kernel for crisp output pixels.
  * - ENHANCED: one GPU grade pass with fixed, conservative defaults.
  * - CUSTOM: the same single pass with user-adjustable parameters.
  *
@@ -60,11 +61,11 @@ object VisualQualityPolicy {
     /** Fixed Enhanced defaults: visible but conservative. */
     val ENHANCED = VisualQualitySettings(
         brightness = 0.02f,
-        contrast = 1.07f,
-        saturation = 1.08f,
-        vibrance = 0.25f,
+        contrast = 1.10f,
+        saturation = 1.10f,
+        vibrance = 0.28f,
         gamma = 1f,
-        sharpness = 0.25f
+        sharpness = 0.35f
     )
 
     /** Custom starts neutral (matches Standard until touched). */
@@ -151,7 +152,7 @@ object VisualQualityPolicy {
     /** One-line mode description for the UI. */
     fun describe(mode: VisualQualityMode): String {
         return when (mode) {
-            VisualQualityMode.STANDARD -> "Standard SDR — original capture, no processing."
+            VisualQualityMode.STANDARD -> "Standard SDR — original color, crisp compositor pixels."
             VisualQualityMode.ENHANCED -> "Enhanced SDR — balanced GPU grade."
             VisualQualityMode.CUSTOM -> "Custom — your grade settings."
         }

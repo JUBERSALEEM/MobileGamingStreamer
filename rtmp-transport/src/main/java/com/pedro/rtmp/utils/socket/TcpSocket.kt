@@ -34,7 +34,14 @@ class TcpSocket(
   certificates: TrustManager?
 ): RtmpSocket() {
 
-  private val socket = StreamSocket.createTcpSocket(type, host, port, secured, timeout, hostVerification, certificates)
+  private val socket = if (secured) {
+    // Both socket-type settings use the same verified implementation. The
+    // Ktor backend's serverName is SNI input, not sufficient hostname proof.
+    VerifiedTlsTcpStreamSocket(host, port, timeout, certificates)
+  } else {
+    StreamSocket.createTcpSocket(type, host, port, false, timeout,
+      hostVerification = hostVerification, certificates = certificates)
+  }
 
   override suspend fun flush(isPacket: Boolean) {
     socket.flush()

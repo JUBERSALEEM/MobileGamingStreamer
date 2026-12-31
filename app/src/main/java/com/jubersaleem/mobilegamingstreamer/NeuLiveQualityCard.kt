@@ -29,7 +29,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> Unit,
     quality: String, fps: String, onCustomize: () -> Unit) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(32.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(32.compactCorner), pigment = ClayPigment.forCard(0)) {
         Column(Modifier.fillMaxWidth().padding(20.compactSpace), verticalArrangement = Arrangement.spacedBy(18.compactSpace)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                 ClaySectionLabel("Stream clarity")
@@ -37,28 +37,38 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
             }
             Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(26.compactCorner)))
                 .selectableGroup().padding(8.compactSpace), verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
-                StreamingMode.entries.forEach { option ->
+                StreamingMode.entries.forEachIndexed { index, option ->
                     val chosen = mode == option
+                    val optionPigment = ClayPigment.forCard(index + 1)
+                    val optionPalette = p.forPigment(optionPigment)
                     val shape = RoundedCornerShape(22.compactCorner)
-                    Row(Modifier.fillMaxWidth().then(if (chosen) Modifier.clayMaterial(p, shape,
-                        p.elevated, rank = ClayRank.Control) else Modifier)
+                    Row(Modifier.fillMaxWidth().then(
+                        if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(p, shape,
+                            if (chosen) optionPigment.stops(p)[1]
+                            else mixColor(p.surface, optionPigment.stops(p)[1], .45f),
+                            rank = if (chosen) ClayRank.Control else ClayRank.Chip,
+                            drop = chosen, pigment = optionPigment)
+                        else if (chosen) Modifier.clayMaterial(p, shape,
+                            p.elevated, rank = ClayRank.Control) else Modifier)
                         .clip(shape).selectable(selected = chosen, role = Role.RadioButton) { onMode(option) }
                         .padding(horizontal = 16.compactSpace, vertical = 18.compactSpace),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.compactSpace)) {
-                        Text(option.label, color = if (chosen) p.primaryInk else p.text,
+                        Text(option.label, color = if (chosen) optionPalette.primaryInk else optionPalette.text,
                             fontSize = 13.compactSp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.25f))
                         Text(when (option) {
-                            StreamingMode.AUTO -> "Checks encoder support"
+                            StreamingMode.AUTO -> "Selects a starting profile"
                             StreamingMode.HIGH_QUALITY -> "Prioritizes detail"
                             StreamingMode.PERFORMANCE -> "Prioritizes stability"
                             StreamingMode.CUSTOM -> "$quality · $fps FPS"
-                        }, color = p.muted, fontSize = 11.compactSp, modifier = Modifier.weight(.75f))
+                        }, color = optionPalette.muted, fontSize = 11.compactSp, modifier = Modifier.weight(.75f))
                     }
                 }
             }
-            Text("Quality follows the selected mode, encoder support and network conditions. " +
-                "Each platform keeps its reviewed output profile.", color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
+            Text(if (mode == StreamingMode.AUTO)
+                "Smart Auto searches the full profile ladder against encoder evidence and safety limits. On GO LIVE, a short upload sample on the validated default network may inform the aggregate bitrate budget, including on metered mobile data where your carrier may charge. It is not destination-specific or sustained and does not verify receiver playback. Unknown capacity keeps a stated 720p30 policy target, not a measurement. Each platform keeps its saved profile."
+                else "Quality follows the selected mode and encoder support. Network reachability is not upload capacity, and receiver playback is not verified here. Each platform keeps its reviewed profile.",
+                color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
             ClayButton("CUSTOMIZE ORIENTATION, RESOLUTION & FRAME RATE", onCustomize,
                 style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
         }

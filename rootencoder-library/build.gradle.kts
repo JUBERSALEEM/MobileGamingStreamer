@@ -12,6 +12,9 @@ android {
 dependencies {
     api(project(":rootencoder-encoder"))
     api(project(":rtmp-transport"))
+    // StreamBase/DisplayBase owner-scoped diagnostic codec evidence resolves
+    // VideoPipelineProbe from :scene-engine.
+    api(project(":scene-engine"))
     api("com.github.pedroSG94.RootEncoder:rtsp:2.8.1")
     api("com.github.pedroSG94.RootEncoder:srt:2.8.1")
     api("com.github.pedroSG94.RootEncoder:udp:2.8.1")

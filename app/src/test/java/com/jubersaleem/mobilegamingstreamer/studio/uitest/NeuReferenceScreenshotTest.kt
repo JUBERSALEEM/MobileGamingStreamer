@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,9 +36,9 @@ class NeuReferenceScreenshotTest {
                     floatingControlsAvailable = overlayReady,
                     broadcastMetadata = BroadcastMetadata(title = "BGMI Ranked Push Live", gameName = "BGMI"),
                     outputLayoutDestinations = listOf(
-                        OutputLayoutDestination("youtube", "YouTube", "YT", "Fixture · account configured", "ON", ClayTone.Idle,
+                        OutputLayoutDestination("youtube", "YouTube", RtmpProviderIdentity.YOUTUBE, "Fixture · account configured", "ON", ClayTone.Idle,
                             true, true, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile()),
-                        OutputLayoutDestination("twitch", "Twitch", "TW", "Fixture · RTMP configured", "OFF", ClayTone.Idle,
+                        OutputLayoutDestination("twitch", "Twitch", RtmpProviderIdentity.TWITCH, "Fixture · RTMP configured", "OFF", ClayTone.Idle,
                             false, true, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile())
                     )), StudioActions())
             }

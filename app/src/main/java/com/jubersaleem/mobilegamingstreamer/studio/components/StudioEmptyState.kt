@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 
@@ -34,7 +35,7 @@ fun StudioEmptyState(
     onAction: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(0)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

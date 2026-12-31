@@ -39,3 +39,50 @@ This is an implementation change, not visual approval. The attached matte-black 
 7. Observe thermal worsening safely under normal gameplay; do not override Android protection. Record sensor availability, observation timestamps, changes and recovery. If an unsafe condition occurs, stop and cool the device; never manufacture a thermal state to claim acceptance.
 8. Exercise manual overrides, both orientations and repeated start/stop, and any implemented reconfiguration. Verify no duplicated/lost audio, PTS regression, sustained drift, leaks, stale video, false LIVE or unexplained interruption. Compare receiver recordings and timestamps; unit tests alone are not proof of A/V continuity.
 9. Document pass/fail, raw evidence, unavailable measurements, interruptions and repeatability. Store private recordings locally or explicitly user-exported; do not commit capture files, device identifiers, URLs or keys.
+
+## Phase 09 — unified runtime evidence and adaptation (not device-verified)
+
+Added as additive, session-fenced components that do NOT replace the existing `AsiCoordinator`,
+`ThermalWorkloadPolicy`, `PreviewCpuPressure` or `EncodedWorkloadGovernor`:
+
+- `RuntimePerformanceEvidence` — one bounded as-of snapshot the arbitration and runtime managers read:
+  device (thermal/CPU/memory/battery + severity), streaming (measured/target FPS + backpressure),
+  network (kbps + pressure + staleness), audio, preview, multistream (fresh/unmeasured/reservation),
+  transaction. UNKNOWN and stale evidence are never published as healthy; session fence demotes the
+  whole snapshot.
+- `ThermalAdaptivePolicy` — sustained-trend four-level ladder (NORMAL/WARNING/CONSTRAINED/CRITICAL),
+  10 s sustained-pressure detection, 30 s change cooldown, 120 s recovery, immediate emergency action
+  for critical thermal status. Adaptation order: background → preview → effects/scene → CPU/GPU →
+  FPS → bitrate only when the stream itself cannot hold pressure.
+- `MemoryPressurePolicy` — sustained/emergency memory management with optional-work-first reduction;
+  never releases live resources, never tears down codecs/EGL.
+- `CpuGpuPressurePolicy` — sustained CPU ladder; GPU is honestly STRUCTURALLY UNKNOWN (no direct GPU
+  telemetry exists on the supported Android surface).
+- `RuntimeAdaptationCoordinator` — one coherent Smart Auto decision layer composed over the evidence
+  stack (EMERGENCY / FPS_STEP_DOWN / OPTIONAL_WORK_OFF / PREVIEW_LIMIT / HOLD / RECOVER), carrying a
+  structured reason and the exact evidence it was built from; last-known-good preservation; hysteresis
+  and cooldown; stale-fenced sessions hold safe.
+- `RuntimeAdaptationBridge` + `AsiCoordinator.runtimeAdaptation(now, inputs)` — advisory-only
+  session-scoped integration point (fresh per `nextSession()`); never an actuator and never writes
+  live config directly.
+- `SmartAutoLoop` (`AsiCoordinator.smartAuto(nowMs, inputs)`) — THE ONE owned Smart Auto evaluation
+  loop per session: bounded cadence (≥3 s between full evaluations), depth-aware (a full
+  streaming/multistream/transaction request never reuses a shallow cached decision), session-fenced
+  (retires on `nextSession()`/`retire()`); the heartbeat in `RtmpBroadcastService` calls it for BOTH
+  paths every tick (cadence-bounded inside). `SmartAutoAdvisory` applies the decision strictly as a
+  clamp — preview FPS, published encoded caps, optional-work (scene effects, overlay refresh), and a
+  step-down gate that refuses stale advisory evidence. Entry producers:
+  `DualOutputEngine.smartAutoInputs` (dual path: multistream counts/measured px/s, transaction
+  in-flight, retained audio state, reserved slots) and the service classic-path builder (vitals +
+  preview + the last real watchdog window; never fabricated). Decision observability: changed
+  actions emit a bounded capped capped diagnostic (`component=smart_auto ...`).
+  **Source-level wiring is implemented; no Android build is available in this sandbox, so the tick
+  sites and actuators are NOT compiled or device-verified.**
+- `TransactionalQualityRecovery` — bounded state machine for one quality step per transaction
+  (prepare → apply → verify downstream → commit / rollback). Rollback is never a commit.
+
+All nine components are JVM-tested; 861 green total (86 new tests). NOT device-verified: nothing above
+claims battery, GPU, thermal-trip or codec/receiver evidence on a physical device. The production
+tick sites actuate through the existing `AsiCoordinator.Plan` → actuator path; the Smart Auto advisory
+clamps optional work (preview FPS, scene effects, overlay refresh, published encoded caps) and is
+session-gated, but no Android build is available in this sandbox to validate the live tick sites.

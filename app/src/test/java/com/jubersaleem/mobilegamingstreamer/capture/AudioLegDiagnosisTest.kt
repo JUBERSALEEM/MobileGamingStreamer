@@ -13,7 +13,7 @@ class AudioLegDiagnosisTest {
         var view = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { view = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         asi.evaluateWorkload(1_000, sample, true, AudioEncodedProgress.State.STALLED,
             AsiCoordinator.AudioLegs(1_000, AudioCaptureProgress.State.STALLED, AudioEncodedProgress.State.LOCAL_PROGRESS))
         var rows = AsiControlModel.render(view, 1_001, true).signals.associate { it.label to it.value }
@@ -49,12 +49,12 @@ class AudioLegDiagnosisTest {
         var view = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { view = it }
         val oldTicket = feed.begin(true)
-        val old = AsiCoordinator { feed.publish(oldTicket, it) }
+        val old = AsiCoordinator(onDecision = { feed.publish(oldTicket, it) })
         old.evaluateWorkload(1_000, sample, true, AudioEncodedProgress.State.LOCAL_PROGRESS,
             AsiCoordinator.AudioLegs(1_000, AudioCaptureProgress.State.LOCAL_PROGRESS, AudioEncodedProgress.State.LOCAL_PROGRESS))
         assertTrue(AsiControlModel.render(view, 1_000, true).signals.any { it.label == "PCM input" && it.value.contains("progressing") })
         val newTicket = feed.begin(true)
-        val current = AsiCoordinator { feed.publish(newTicket, it) }
+        val current = AsiCoordinator(onDecision = { feed.publish(newTicket, it) })
         current.evaluateWorkload(2_000, sample, true, AudioEncodedProgress.State.UNKNOWN,
             AsiCoordinator.AudioLegs(2_000, null, AudioEncodedProgress.State.UNKNOWN))
         old.evaluateWorkload(3_000, sample, true, AudioEncodedProgress.State.LOCAL_PROGRESS,

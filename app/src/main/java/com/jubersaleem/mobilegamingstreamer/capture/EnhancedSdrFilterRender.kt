@@ -11,10 +11,16 @@ import java.nio.ByteOrder
 
 /**
  * Enhanced SDR grade: ONE GPU pass (brightness → contrast →
- * saturation/vibrance → gamma → luminance micro-sharpness) installed
+ * saturation/vibrance → gamma → optional luminance micro-sharpness) installed
  * at position 0 of the RootEncoder filter chain. A single combined
  * shader — not stacked library filters — so enhancement can never
  * apply twice and costs one fullscreen pass.
+ *
+ * Sharpness is set to 0 by the service on ReferenceSceneSource /
+ * DirectSceneGlRenderer paths (and dual OutputGlProgram paths): the
+ * compositor already applied the single [PixelClarity] unsharp pass
+ * on captured game pixels. Only legacy SceneSource / ScreenSource
+ * (SceneCompositorGL, without compositor clarity) use the floor.
  *
  * Position trade-off (documented, not hidden): the library chain
  * runs AFTER the app's scene compositor output, so the grade sees
@@ -61,7 +67,11 @@ class EnhancedSdrFilterRender : BaseFilterRender() {
                 "}\n"
 
         private const val FRAGMENT_SHADER =
-            "precision mediump float;\n" +
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
+                "precision highp float;\n" +
+                "#else\n" +
+                "precision mediump float;\n" +
+                "#endif\n" +
                 "varying vec2 vTextureCoord;\n" +
                 "uniform sampler2D uSampler;\n" +
                 "uniform float uBrightness;\n" +
@@ -73,9 +83,21 @@ class EnhancedSdrFilterRender : BaseFilterRender() {
                 "uniform vec2 uTexel;\n" +
                 "void main() {\n" +
                 "  vec3 c = texture2D(uSampler, vTextureCoord).rgb;\n" +
+                "  vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);\n" +
+                "  if (uSharpness > 0.0) {\n" +
+                "    // Unsharp runs on the UNGRADED sample before the color curve so the\n" +
+                "    // halo never mixes graded center luma with raw neighbour luma.\n" +
+                "    float l0 = dot(c, lumaW);\n" +
+                "    float lx1 = dot(texture2D(uSampler, vTextureCoord - vec2(uTexel.x, 0.0)).rgb, lumaW);\n" +
+                "    float lx2 = dot(texture2D(uSampler, vTextureCoord + vec2(uTexel.x, 0.0)).rgb, lumaW);\n" +
+                "    float ly1 = dot(texture2D(uSampler, vTextureCoord - vec2(0.0, uTexel.y)).rgb, lumaW);\n" +
+                "    float ly2 = dot(texture2D(uSampler, vTextureCoord + vec2(0.0, uTexel.y)).rgb, lumaW);\n" +
+                "    float raw = (l0 - (lx1 + lx2 + ly1 + ly2) * 0.25) * uSharpness;\n" +
+                "    float delta = raw / (1.0 + abs(raw) / 0.06);\n" +
+                "    c = clamp(c + delta, 0.0, 1.0);\n" +
+                "  }\n" +
                 "  c += uBrightness;\n" +
                 "  c = (c - 0.5) * uContrast + 0.5;\n" +
-                "  vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);\n" +
                 "  float luma = dot(clamp(c, 0.0, 1.0), lumaW);\n" +
                 "  float cmax = max(max(c.r, c.g), c.b);\n" +
                 "  float cmin = min(min(c.r, c.g), c.b);\n" +
@@ -83,16 +105,6 @@ class EnhancedSdrFilterRender : BaseFilterRender() {
                 "  float amt = uSaturation + uVibrance * (1.0 - clamp(sat, 0.0, 1.0));\n" +
                 "  c = mix(vec3(luma), c, amt);\n" +
                 "  c = pow(clamp(c, 0.0, 1.0), vec3(uGamma));\n" +
-                "  if (uSharpness > 0.0) {\n" +
-                "    float l0 = dot(c, lumaW);\n" +
-                "    float lx1 = dot(texture2D(uSampler, vTextureCoord - vec2(uTexel.x, 0.0)).rgb, lumaW);\n" +
-                "    float lx2 = dot(texture2D(uSampler, vTextureCoord + vec2(uTexel.x, 0.0)).rgb, lumaW);\n" +
-                "    float ly1 = dot(texture2D(uSampler, vTextureCoord - vec2(0.0, uTexel.y)).rgb, lumaW);\n" +
-                "    float ly2 = dot(texture2D(uSampler, vTextureCoord + vec2(0.0, uTexel.y)).rgb, lumaW);\n" +
-                "    float avg = (lx1 + lx2 + ly1 + ly2) * 0.25;\n" +
-                "    float delta = clamp(l0 - avg, -0.08, 0.08) * uSharpness;\n" +
-                "    c += delta;\n" +
-                "  }\n" +
                 "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n" +
                 "}\n"
     }
@@ -183,7 +195,11 @@ class EnhancedSdrFilterRender : BaseFilterRender() {
         val w = getWidth()
         val h = getHeight()
         if (w > 0 && h > 0) {
-            GLES20.glUniform2f(uTexelHandle, 1f / w, 1f / h)
+            GLES20.glUniform2f(
+                uTexelHandle,
+                PixelClarity.texelStep(w),
+                PixelClarity.texelStep(h)
+            )
         } else {
             GLES20.glUniform2f(uTexelHandle, 0f, 0f)
         }

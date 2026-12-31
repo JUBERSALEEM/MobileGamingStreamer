@@ -65,7 +65,8 @@ internal fun SceneStudioHome(
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(
         fontFamily = StudioInter, letterSpacing = 0.sp, lineHeight = 18.compactLineSp)) {
     val backdropStyle = LocalMgsStyle.current
-    Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, backdropStyle) }
+    val backdropBrush = rememberStudioBackdropBrush(p, backdropStyle)
+    Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, backdropStyle, backdropBrush) }
         .safeDrawingPadding().testTag("reference_scenes_home")) {
         val liquidGlass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
         Box(Modifier.fillMaxWidth().padding(horizontal = if (liquidGlass) 16.dp else 16.compactSpace,

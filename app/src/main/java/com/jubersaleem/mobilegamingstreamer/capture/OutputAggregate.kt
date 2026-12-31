@@ -1,40 +1,12 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
-/**
- * N4 per-output state + aggregate session truth (pure).
- *
- * One session owns one capture, one encoder, and up to two RTMP
- * outputs. Each output moves through [OutputState] on its own
- * connection callbacks and its own retry budget; the aggregate
- * answers the two questions the UI, overlay, and notification ask:
- * is ANYTHING live, and what is each output doing.
- *
- * Failure isolation is explicit: a FAILED output never drags the
- * session down while the other output is CONNECTING, LIVE, or
- * RECONNECTING. The session ends only when the user stops it, when
- * the single output exhausts (single-output behavior, unchanged),
- * or when the LAST live-capable output exhausts in dual mode.
- *
- * Pure Kotlin with no Android dependencies.
- */
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
+
+/** Per-output connection truth plus aggregate session truth (pure Kotlin). */
 object OutputAggregate {
-    /** One output's connection truth. */
-    enum class OutputState {
-        /** No URL configured (or never started). */
-        IDLE,
-        /** Socket handshake in flight. */
-        CONNECTING,
-        /** Frames flowing (first positive bitrate seen). */
-        LIVE,
-        /** Publishing accepted but video delivery is unhealthy; not disconnected. */
-        DEGRADED,
-        /** Inside a bounded retry episode. */
-        RECONNECTING,
-        /** Budget exhausted or auth refused; needs a fresh session. */
-        FAILED,
-        /** Cleanly stopped with the session. */
-        STOPPED
-    }
+    private const val MAX_DESCRIPTION_DETAIL_CHARS = 240
+
+    enum class OutputState { IDLE, CONNECTING, LIVE, DEGRADED, RECONNECTING, FAILED, STOPPED }
 
     data class OutputStatus(
         val label: String,
@@ -44,79 +16,81 @@ object OutputAggregate {
         val health: StreamHealth = StreamHealth.UNKNOWN,
         /** Retry attempts consumed by this output's driver. */
         val reconnects: Int = 0,
-        /** Short honest tail ("auth refused", "retry 2/5", …). */
-        val detail: String = ""
-    )
+        /** Short honest tail, sanitized before display or transport. */
+        val detail: String = "",
+        /** Derived from the owning endpoint host; unknown destinations stay generic RTMP. */
+        val providerIdentity: RtmpProviderIdentity = RtmpProviderIdentity.GENERIC_RTMP
+    ) {
+        override fun toString(): String = OutputStatusCodec.safeSummary(this)
+    }
 
     data class Aggregate(
-        /** True when at least one output is LIVE. */
         val live: Boolean,
-        /** True while at least one output can still go live. */
         val alive: Boolean,
-        /** One dashboard line describing every configured output. */
-        val outputsLine: String
+        val outputsLine: String,
+        /** Bounded status transport for Activity and overlay consumers. */
+        val outputsCodec: String = ""
     )
 
-    /** Combine the primary with the optional secondary. */
-    fun combine(primary: OutputStatus, secondary: OutputStatus?): Aggregate {
-        val outputs = listOfNotNull(primary, secondary?.takeIf { it.state != OutputState.IDLE })
-        val live = outputs.any { it.state == OutputState.LIVE }
-        val alive = outputs.any {
-            it.state == OutputState.CONNECTING ||
-                it.state == OutputState.LIVE || it.state == OutputState.DEGRADED ||
-                it.state == OutputState.RECONNECTING
-        }
-        return Aggregate(
-            live = live,
-            alive = alive,
-            outputsLine = outputs.joinToString("  •  ") { describe(it) }
-        )
-    }
+    fun combine(primary: OutputStatus, secondary: OutputStatus?): Aggregate =
+        combineAll(primary, listOfNotNull(secondary?.takeIf { it.state != OutputState.IDLE }))
 
-    /** True when the session must end: nothing live-capable remains. */
-    fun sessionExhausted(primary: OutputStatus, secondary: OutputStatus?): Boolean {
-        return !combine(primary, secondary).alive
-    }
+    fun sessionExhausted(primary: OutputStatus, secondary: OutputStatus?): Boolean =
+        !combine(primary, secondary).alive
 
-    /**
-     * N-output combine: the primary plus any number of extra outputs
-     * (the secondary is `extras[0]` when present). Same questions as
-     * [combine]: is ANYTHING live, and can anything still go live.
-     * IDLE extras (unconfigured slots) never join the line.
-     */
+    /** Bound output count and row fields before constructing any status transport. */
     fun combineAll(primary: OutputStatus, extras: List<OutputStatus>): Aggregate {
-        val outputs = listOf(primary) + extras.filter { it.state != OutputState.IDLE }
-        val live = outputs.any { it.state == OutputState.LIVE }
-        val alive = outputs.any {
-            it.state == OutputState.CONNECTING ||
-                it.state == OutputState.LIVE || it.state == OutputState.DEGRADED ||
-                it.state == OutputState.RECONNECTING
+        val rows = ArrayList<OutputStatus>(OutputStatusCodec.MAX_ROWS)
+        rows += OutputStatusCodec.bounded(primary)
+        var live = primary.state == OutputState.LIVE
+        var alive = isAlive(primary.state)
+        var omitted = 0
+        for (extra in extras) {
+            if (extra.state == OutputState.IDLE) continue
+            live = live || extra.state == OutputState.LIVE
+            alive = alive || isAlive(extra.state)
+            if (rows.size < OutputStatusCodec.MAX_ROWS) rows += OutputStatusCodec.bounded(extra)
+            else omitted++
         }
-        return Aggregate(
-            live = live,
-            alive = alive,
-            outputsLine = outputs.joinToString("  •  ") { describe(it) }
-        )
+        if (omitted > 0) {
+            val omittedRows = omitted + if (rows.size == OutputStatusCodec.MAX_ROWS) 1 else 0
+            if (rows.size == OutputStatusCodec.MAX_ROWS) rows.removeAt(rows.lastIndex)
+            rows += OutputStatusCodec.bounded(OutputStatus(
+                label = "Additional outputs",
+                state = OutputState.FAILED,
+                detail = "$omittedRows output status row(s) omitted by the ${OutputStatusCodec.MAX_ROWS}-row safety limit"
+            ))
+        }
+        val line = rows.joinToString("  •  ") { describe(it) }
+        val wire = OutputStatusCodec.encode(rows) ?: ""
+        return Aggregate(live, alive, line, wire)
     }
 
-    /** N-output exhaustion: no live-capable output remains anywhere. */
-    fun sessionExhaustedAll(primary: OutputStatus, extras: List<OutputStatus>): Boolean {
-        return !combineAll(primary, extras).alive
+    fun sessionExhaustedAll(primary: OutputStatus, extras: List<OutputStatus>): Boolean =
+        !combineAll(primary, extras).alive
+
+    private fun isAlive(state: OutputState): Boolean = when (state) {
+        OutputState.CONNECTING, OutputState.LIVE, OutputState.DEGRADED, OutputState.RECONNECTING -> true
+        OutputState.IDLE, OutputState.FAILED, OutputState.STOPPED -> false
     }
 
     internal fun describe(output: OutputStatus): String {
-        val head = output.label + " " + when (output.state) {
+        val safe = OutputStatusCodec.bounded(output)
+        val detail = safe.detail.let { raw ->
+            if (raw.length <= MAX_DESCRIPTION_DETAIL_CHARS) raw
+            else raw.take(MAX_DESCRIPTION_DETAIL_CHARS - 1) + "…"
+        }
+        return safe.label + " " + when (safe.state) {
             OutputState.IDLE -> "idle"
             OutputState.CONNECTING -> "connecting…"
             OutputState.LIVE -> "live" +
-                (if (output.bitrateBps > 0L) " " + (output.bitrateBps / 1000) + " kbps" else "")
-            OutputState.DEGRADED -> "degraded" + (if (output.detail.isNotBlank()) " (${output.detail})" else "")
+                (if (safe.bitrateBps > 0L) " " + (safe.bitrateBps / 1000) + " kbps" else "")
+            OutputState.DEGRADED -> "degraded" + (if (detail.isNotBlank()) " ($detail)" else "")
             OutputState.RECONNECTING -> "retrying" +
-                (if (output.detail.isNotBlank()) " (" + output.detail + ")" else "")
+                (if (detail.isNotBlank()) " ($detail)" else "")
             OutputState.FAILED -> "failed" +
-                (if (output.detail.isNotBlank()) " (" + output.detail + ")" else "")
+                (if (detail.isNotBlank()) " ($detail)" else "")
             OutputState.STOPPED -> "stopped"
         }
-        return head
     }
 }

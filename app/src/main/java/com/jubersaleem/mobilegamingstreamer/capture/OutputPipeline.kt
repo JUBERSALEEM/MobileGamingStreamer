@@ -9,6 +9,8 @@ import android.util.Log
 import android.view.Surface
 import com.pedro.common.ConnectChecker
 import com.pedro.common.VideoCodec
+import com.pedro.encoder.utils.CodecUtil
+import com.pedro.encoder.utils.SpsColorPatcher
 import com.pedro.rtmp.rtmp.RtmpClient
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,7 +55,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * never re-uses another pipeline's buffers, and it reports its own real
  * configured size so the transport advertises the truth.
  */
-class OutputPipeline(
+internal class OutputPipeline(
     val id: String,
     val label: String,
     val width: Int,
@@ -65,9 +67,11 @@ class OutputPipeline(
     /**
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
+     * The category is whatever the drain loop's honest failure source claims:
+     * a drain death is DRAIN_ERROR, a destination write failure is NETWORK.
      */
-    private val onFatal: ((String) -> Unit)? = null,
-    private val onEncoderFatal: ((OutputPipeline, Long, String) -> Unit)? = null,
+    private val onFatal: ((String, EncoderFailureCategory) -> Unit)? = null,
+    private val onEncoderFatal: ((OutputPipeline, Long, String, EncoderFailureCategory) -> Unit)? = null,
     /**
      * Called on the drain thread when the transport reports that a video frame
      * has actually been written to the socket, with the generation that did
@@ -107,12 +111,28 @@ class OutputPipeline(
     @Volatile private var activeBitrateBps: Int = bitrateBps
     @Volatile private var activeEncoderName: String = encoderName
     @Volatile private var encoderGeneration: Long = 1L
+    /** Owner-scoped codec evidence identity: one group owner, never a global current codec. */
+    internal val codecOwnerId: String = "dual-$id-" + System.identityHashCode(this)
+    @Volatile private var diagnosticCodecGeneration: Long = 0L
+    internal fun diagnosticCodecEvidence(): Probe.CodecIdentityEvidence? =
+        Probe.ownerCodecEvidence(codecOwnerId, diagnosticCodecGeneration)
+    private fun beginCodecEvidence() {
+        diagnosticCodecGeneration = Probe.beginOwnerCodecGeneration(codecOwnerId)
+    }
+    private fun clearCodecEvidence() {
+        diagnosticCodecGeneration = 0L
+        Probe.clearOwnerCodecEvidence(codecOwnerId)
+    }
+    /** Engine teardown clears only this pipeline's owner evidence. */
+    internal fun clearDiagnosticOwnerEvidence() = clearCodecEvidence()
 
-    private val codecRetirementBarrier = CodecRetirementBarrier()
+    /** Covers codec transfer, drain handoff and presentation-owner transfer as one operation.
+     * Serialized against whole-pipeline retirement ([releaseWith]) so the active
+     * generation is either swapped atomically or retired atomically — never released
+     * mid-transfer. */
+    private val ownershipLock = Any()
 
-    /** Covers codec transfer AND presentation-owner transfer as one operation. */
-    internal fun <T> withCodecReplacement(action: () -> T): T =
-        codecRetirementBarrier.withReplacement(action)
+    internal fun <T> withOwnershipTransfer(action: () -> T): T = synchronized(ownershipLock, action)
 
     internal data class PreparedCodecCandidate(
         val codec: MediaCodec,
@@ -120,6 +140,26 @@ class OutputPipeline(
         val encoderName: String,
         val spec: MediaGraphTransaction.Spec
     )
+
+    /** An active generation given up for retirement. Returned to the engine only —
+     * the caller hands it to the retirement coordinator; the old drain is never
+     * awaited here. */
+    internal class DetachedGenerationReceipt(
+        val label: String,
+        val generation: Long,
+        val codec: MediaCodec,
+        val surface: Surface,
+        val drainThread: Thread?,
+        /** Records the old drain's exceptional termination; null when it exited normally. */
+        val drainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
+    )
+
+    /**
+     * The exact config key the encoder is currently working at — the live "WxH@fps"
+     * this pipeline represents. Used to fence health windows to the live configuration.
+     */
+    internal fun currentEncoderConfigKey(): String =
+        com.jubersaleem.mobilegamingstreamer.capture.DeviceCapabilityQualification.configKey(currentWidth(), currentHeight(), currentFps())
 
     internal fun currentEncoderGeneration(): Long =
         encoderParent?.currentEncoderGeneration() ?: encoderGeneration
@@ -158,7 +198,22 @@ class OutputPipeline(
     @Volatile private var encoderParent: OutputPipeline? = null
     private val groupLock = Any()
     private val destinationReleaseCompletion = ResourceCompletion()
+    /** Set once retirement is handed off; the same future is returned to every caller. */
+    private var retirementFuture: java.util.concurrent.CompletableFuture<Unit>? = null
     private var actualFormat: Triple<Int, Int, String?>? = null
+    /** Verified canvas and generation from INFO_OUTPUT_FORMAT_CHANGED, never a requested profile. */
+    fun verifiedCanvas(): Pair<Int, Int>? {
+        encoderParent?.let { return it.verifiedCanvas() }
+        val (gen, format) = synchronized(codecControlLock) { synchronized(groupLock) {
+            encoderGeneration to actualFormat
+        } }
+        return format?.takeIf { it.third == null && gen > 0L }?.let { it.first to it.second }
+    }
+    fun activeEncoderGeneration(): Long? {
+        val parent = encoderParent
+        val gen = synchronized(codecControlLock) { (parent ?: this).encoderGeneration }
+        return gen.takeIf { it > 0L }
+    }
     /** Only a format reported by the currently active codec generation is evidence. */
     internal fun hasVerifiedVideoFormat(expectedGeneration: Long, width: Int, height: Int): Boolean {
         encoderParent?.let { return it.hasVerifiedVideoFormat(expectedGeneration, width, height) }
@@ -202,6 +257,19 @@ class OutputPipeline(
     private val backlog = VideoBacklogPolicy.forOutput(fps)
     private val frameAdmission = EncoderFrameAdmission()
     private val keyframeCadence = KeyframeCadence()
+    private val keyframeRetry = KeyframeRetryPolicy()
+    private var lastKeyframeRequestError: String? = null
+    private var lastKeyframeRequestLogMs = 0L
+    /** Explicit ADB-dumps-only continuity snapshot; drain-thread-owned. */
+    internal val keyframeRequestError: String? get() = lastKeyframeRequestError
+    internal fun keyframeWithheldMs(now: Long): Long = keyframeRetry.awaitingDurationMs(now)
+
+    /** Start/reset one bounded keyframe withhold episode and issue the first request. */
+    private fun beginKeyframeWait(now: Long, issueRequest: Boolean = true) {
+        awaitingKeyframe = true
+        keyframeRetry.onKeyframeOrResume()
+        if (issueRequest && keyframeRetry.onAwaiting(now)) requestKeyframe()
+    }
 
     @Volatile private var codec: MediaCodec? = null
     // Setter/codec teardown linearize without holding any socket or engine lock.
@@ -210,8 +278,9 @@ class OutputPipeline(
     private var pausedVideoTransition: VideoPublicationBatch<PausedVideoMember>? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
+    /** Per-drain exceptional-termination records, keyed by drain thread identity. */
+    private val drainFailures = java.util.concurrent.ConcurrentHashMap<Thread, java.util.concurrent.atomic.AtomicReference<Throwable>>()
     private val running = AtomicBoolean(false)
-    private val releaseCompletion = ResourceCompletion()
     private val info = MediaCodec.BufferInfo()
 
     /** Serialises generation changes, the client swap and the release. */
@@ -343,6 +412,44 @@ class OutputPipeline(
         return frameCount * 1000.0 / elapsed
     }
 
+    private val spsColorPatcher = SpsColorPatcher()
+
+    /** Shared AVC MediaFormat for initial and switched codecs. BT.709 colour
+     * keys are required on API 24+ so the codec emits an SPS VUI matching the
+     * SDR signal; hardware otherwise defaults to BT.601/SMPTE170M on 720p/1080p
+     * and receivers decode with the wrong colour matrix. */
+    private fun configureVideoFormat(format: MediaFormat, requestedBitrateBps: Int,
+        requestedFps: Int, iframeSeconds: Int) {
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, requestedBitrateBps)
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, requestedFps)
+        format.setInteger(MediaFormat.KEY_ROTATION, 0)
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        }
+    }
+
+    /** Match RootEncoder's classic codec rate control: CBR when the selected
+     * hardware encoder advertises it, VBR otherwise. VBR leaves static-then-motion
+     * gameplay starved and macroblocked on codecs that conserve bits too eagerly. */
+    private fun applyBitrateMode(format: MediaFormat, codecInfo: MediaCodecInfo) {
+        // KEY_BITRATE_MODE and CodecUtil.isCBRModeSupported are available from
+        // API 21 (matching RootEncoder's VideoEncoder). Guarding at 29 used to
+        // leave API 21-28 devices on default VBR even when CBR was advertised.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP) return
+        val cbr = try {
+            CodecUtil.isCBRModeSupported(codecInfo, MediaFormat.MIMETYPE_VIDEO_AVC)
+        } catch (_: Exception) { false }
+        format.setInteger(
+            MediaFormat.KEY_BITRATE_MODE,
+            if (cbr) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+            else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+        )
+    }
+
     /**
      * Create and start this pipeline's encoder.
      *
@@ -354,24 +461,8 @@ class OutputPipeline(
     fun startEncoder(): Surface? {
         if (codec != null) return inputSurface
         Log.i(TAG, "[$id] encoder I-frame interval configured: ${iframeSeconds}s")
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-            )
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_ROTATION, 0)
-            // Requested per pipeline from the workspace setting. Whether the
-            // hardware honours it is device-verified only, not assumed here.
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                setInteger(
-                    MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                )
-            }
-        }
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        configureVideoFormat(format, bitrateBps, fps, iframeSeconds)
         val candidates = try {
             // A generic MIME lookup can choose software despite hardware preflight.
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
@@ -391,19 +482,33 @@ class OutputPipeline(
             }
             matched
         } catch (error: Exception) {
-            lastError = "encoder create failed: " + (error.message ?: "unknown")
+            lastError = sanitizeDiagnosticText("encoder create failed: ${error.message ?: "unknown"}")
             return null
         }
         for (hardware in candidates) {
+            val initAttempt = EncoderInitConfigurationContext.forEncoder(
+                hardware.name, bitrateBps, iframeSeconds
+            )?.let { formatContext ->
+                EncoderCapabilityProbe.beginInitAttempt(lineageSessionId, width, height, fps, formatContext)
+            }
+            var initAttemptCompleted = false
+            var configureAttempted = false
             var active: MediaCodec? = null
             var createdSurface: Surface? = null
             try {
                 val created = MediaCodec.createByCodecName(hardware.name)
                 active = created
+                configureAttempted = true
+                applyBitrateMode(format, hardware)
                 created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = created.createInputSurface()
                 createdSurface = surface
+                // Establish this group owner's identity BEFORE the codec starts
+                // so its first format/parameter-set callback has a live generation.
+                beginCodecEvidence()
                 created.start()
+                EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
+                initAttemptCompleted = true
                 codec = created
                 inputSurface = surface
                 activeEncoderName = hardware.name
@@ -411,21 +516,23 @@ class OutputPipeline(
                 startedAtMs = android.os.SystemClock.elapsedRealtime()
                 frameCount = 0
                 sentSpsPps = false
-                EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.SUPPORTED)
-                drainThread = Thread({ drain(created) }, "MGS-pipeline-$id").apply {
-                    isDaemon = true
-                    start()
-                }
+                drainThread = startDrain(created, threadName = "MGS-pipeline-$id")
                 Log.i(TAG, "[$id] encoder started (${hardware.name}): ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
                 return surface
             } catch (error: Exception) {
-                lastError = "encoder configure failed: " + (error.message ?: "unknown")
+                clearCodecEvidence()
+                lastError = sanitizeDiagnosticText("encoder configure failed: ${error.message ?: "unknown"}")
+                EncoderCapabilityProbe.completeInitAttempt(
+                    initAttempt, if (configureAttempted) CapabilityState.UNSUPPORTED else CapabilityState.UNKNOWN
+                )
+                initAttemptCompleted = true
                 try { active?.stop() } catch (_: Exception) { }
                 try { active?.release() } catch (_: Exception) { }
                 try { createdSurface?.release() } catch (_: Exception) { }
+            } finally {
+                if (!initAttemptCompleted) EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
             }
         }
-        EncoderCapabilityProbe.recordInitResult(width, height, fps, CapabilityState.UNSUPPORTED)
         return null
     }
 
@@ -560,8 +667,14 @@ class OutputPipeline(
     }
 
     /** Snapshot belongs to one transport generation; never blocks on network I/O. */
-    fun transportProgress(): Pair<Long, Long>? = synchronized(transportLock) {
-        if (closed || suspended) null else generation to activeClient.bytesSend
+    /** Video-specific delivery progress: authoritative DeliveryStats generation
+     * plus the last successful video/audio socket-write timestamps. */
+    fun videoDeliveryProgress(): Triple<Long, Long?, Long?>? = synchronized(transportLock) {
+        if (closed || suspended) null else {
+            val stats = activeClient.deliveryStats
+            val ready = stats.readinessSnapshot()
+            Triple(stats.generation(), ready.lastVideoMs, ready.lastAudioMs)
+        }
     }
 
     /** One generation's non-blocking transport counters; no socket I/O. */
@@ -575,6 +688,10 @@ class OutputPipeline(
     /** Avoid returning the previous client's diagnostics if a transport swap
      * races the bounded rate-window scan. No socket I/O under transportLock. */
     fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(true)
+    /** Authoritative current owner transport generation; null when no transport is active. */
+    fun diagnosticTransportGeneration(): Long? = synchronized(transportLock) {
+        generation.takeIf { !closed && !suspended && it > 0L }
+    }
     internal fun deliveryReadinessSnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(false)
     private fun currentDeliverySnapshot(includeRates: Boolean): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         return TransportSnapshotFence.capture(
@@ -617,6 +734,9 @@ class OutputPipeline(
 
     /** Video frames withheld by the backlog policy (diagnostics). */
     val droppedVideoFrames: Long get() = backlog.droppedFrames
+    /** Explicit ADB-dumps-only continuity snapshot; drain-thread-owned, never actuation. */
+    internal val keyframeGapUs: Long? get() = keyframeCadence.lastGapUs
+    internal val awaitingKeyframeNow: Boolean get() = awaitingKeyframe
 
     fun disconnect() {
         try {
@@ -649,22 +769,8 @@ class OutputPipeline(
 
     internal fun prepareCandidateCodec(requested: MediaGraphTransaction.Spec): PreparedCodecCandidate? {
         if (encoderParent != null || closed || !running.get()) return null
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, requested.width, requested.height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-            )
-            setInteger(MediaFormat.KEY_BIT_RATE, requested.bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, requested.fps)
-            setInteger(MediaFormat.KEY_ROTATION, 0)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                setInteger(
-                    MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                )
-            }
-        }
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, requested.width, requested.height)
+        configureVideoFormat(format, requested.bitrateBps, requested.fps, iframeSeconds)
         val candidates = try {
             val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
             val requestedName = requested.encoderName.ifBlank { activeEncoderName }
@@ -687,20 +793,32 @@ class OutputPipeline(
             }
             matched
         } catch (error: Exception) {
-            lastError = "candidate encoder create failed: " + (error.message ?: "unknown")
+            lastError = sanitizeDiagnosticText("candidate encoder create failed: ${error.message ?: "unknown"}")
             return null
         }
         for (hardware in candidates) {
+            val initAttempt = EncoderInitConfigurationContext.forEncoder(
+                hardware.name, requested.bitrateBps, iframeSeconds
+            )?.let { formatContext ->
+                EncoderCapabilityProbe.beginInitAttempt(
+                    lineageSessionId, requested.width, requested.height, requested.fps, formatContext
+                )
+            }
+            var initAttemptCompleted = false
+            var configureAttempted = false
             var candidateCodec: MediaCodec? = null
             var createdSurface: Surface? = null
             try {
                 val created = MediaCodec.createByCodecName(hardware.name)
                 candidateCodec = created
+                configureAttempted = true
+                applyBitrateMode(format, hardware)
                 created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = created.createInputSurface()
                 createdSurface = surface
                 created.start()
-                EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.SUPPORTED)
+                EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
+                initAttemptCompleted = true
                 return PreparedCodecCandidate(
                     codec = created,
                     surface = surface,
@@ -708,13 +826,18 @@ class OutputPipeline(
                     spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else hardware.name)
                 )
             } catch (error: Exception) {
-                lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
+                lastError = sanitizeDiagnosticText("candidate encoder configure failed: ${error.message ?: "unknown"}")
+                EncoderCapabilityProbe.completeInitAttempt(
+                    initAttempt, if (configureAttempted) CapabilityState.UNSUPPORTED else CapabilityState.UNKNOWN
+                )
+                initAttemptCompleted = true
                 try { candidateCodec?.stop() } catch (_: Exception) { }
                 try { candidateCodec?.release() } catch (_: Exception) { }
                 try { createdSurface?.release() } catch (_: Exception) { }
+            } finally {
+                if (!initAttemptCompleted) EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
             }
         }
-        EncoderCapabilityProbe.recordInitResult(requested.width, requested.height, requested.fps, CapabilityState.UNSUPPORTED)
         return null
     }
 
@@ -736,7 +859,8 @@ class OutputPipeline(
                     val batch = VideoPublicationBatch.acquire(entries,
                         pause = { entry ->
                             entry.client.pauseVideoPublication().also { paused ->
-                                if (paused) entry.member.awaitingKeyframe = true
+                                if (paused) entry.member.beginKeyframeWait(
+                                    android.os.SystemClock.elapsedRealtime(), issueRequest = false)
                             }
                         },
                         idle = { it.client.videoPublicationIdle() },
@@ -761,35 +885,25 @@ class OutputPipeline(
         if (cancelled) requestKeyframe()
     }
 
-    internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): PreparedCodecCandidate? {
+    /**
+     * Atomically swaps in the candidate generation and returns the detached
+     * receipt for the previous one. Never waits for the old drain, old presenter
+     * or GPU completion: the old drain is free to exit on its own, the old
+     * codec/drain/presenter are handed to the retirement coordinator by the
+     * caller. The caller must also have paused the shared publication batch.
+     *
+     * Returns null when the active generation cannot be detached; in that case
+     * the switch has NO side effects and the active stream keeps running.
+     */
+    internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): DetachedGenerationReceipt? {
         if (encoderParent != null) return null
-        val previousCodec: MediaCodec?
-        val previousSurface: Surface?
-        val previousSpec: MediaGraphTransaction.Spec
-        val previousName: String
-        val priorDrain: Thread?
-        val nextGen: Long
-        synchronized(codecControlLock) {
+        var nextGen = 0L
+        var receipt: DetachedGenerationReceipt? = null
+        synchronized(ownershipLock) {
             val currentCodec = codec
             val currentSurface = inputSurface
             if (!running.get() || closed || currentCodec == null || currentSurface == null) return null
-            val memberIds = synchronized(groupLock) { consumers.map { it.id }.toSet() }
-            previousCodec = currentCodec
-            previousSurface = currentSurface
-            previousName = activeEncoderName
-            previousSpec = MediaGraphTransaction.Spec(
-                groupId = id,
-                width = activeWidth,
-                height = activeHeight,
-                fps = activeFps,
-                bitrateBps = activeBitrateBps,
-                videoCodec = "H264",
-                encoderName = activeEncoderName,
-                audioSampleRate = audioSampleRate,
-                audioStereo = audioStereo,
-                destinationIds = memberIds
-            )
-            priorDrain = drainThread
+            val priorDrain = drainThread
             val paused = pausedVideoTransition ?: return null
             val liveMembers = synchronized(groupLock) { consumers.toList() }
             if (liveMembers.size != paused.entries.size || !paused.commit { entry ->
@@ -809,6 +923,9 @@ class OutputPipeline(
             activeEncoderName = candidate.spec.encoderName.ifBlank { candidate.encoderName }
             encoderGeneration += 1L
             nextGen = encoderGeneration
+            // Replacement codec ownership is established before its drain starts;
+            // only this group's evidence is retired/reissued.
+            beginCodecEvidence()
             sentSpsPps = false
             synchronized(groupLock) {
                 actualFormat = null
@@ -820,39 +937,21 @@ class OutputPipeline(
                     member.activeEncoderName = activeEncoderName
                     member.sentSpsPps = false
                     member.cachedVideoConfig = null
-                    member.awaitingKeyframe = true
+                    member.beginKeyframeWait(android.os.SystemClock.elapsedRealtime(), issueRequest = false)
                     try {
                         member.activeClient.setVideoResolution(activeWidth, activeHeight)
                         member.activeClient.setFps(activeFps)
                     } catch (_: RuntimeException) { }
                 }
             }
-        }
-        awaitWorkerExit(priorDrain)
-        synchronized(codecControlLock) {
-            // A destination may retire while its shared codec is changing, but
-            // that does not undo ownership already transferred to candidate.
-            // Whole-codec retirement is serialized by codecRetirementBarrier.
             check(running.get() && codec === candidate.codec)
             lineage().advanceEncoderGeneration(nextGen)
-            drainThread = Thread({ drain(candidate.codec, nextGen) }, "MGS-pipeline-$id-$nextGen").apply {
-                isDaemon = true
-                start()
-            }
+            drainThread = startDrain(candidate.codec, nextGen, threadName = "MGS-pipeline-$id-$nextGen")
+            receipt = DetachedGenerationReceipt(label = id, generation = nextGen - 1L, codec = currentCodec,
+                surface = currentSurface, drainThread = priorDrain,
+                drainFailure = priorDrain?.let { drainFailures.remove(it) })
         }
-        return PreparedCodecCandidate(
-            codec = checkNotNull(previousCodec),
-            surface = checkNotNull(previousSurface),
-            encoderName = previousName,
-            spec = previousSpec
-        )
-    }
-
-    internal fun releaseCandidateCodec(candidate: PreparedCodecCandidate?) {
-        if (candidate == null) return
-        try { candidate.codec.stop() } catch (_: Exception) { }
-        try { candidate.codec.release() } catch (_: Exception) { }
-        try { candidate.surface.release() } catch (_: Exception) { }
+        return receipt
     }
 
     /** Ask the codec for a keyframe (used when a transport reconnects). */
@@ -862,7 +961,14 @@ class OutputPipeline(
             codec?.setParameters(android.os.Bundle().apply {
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
             })
-        } catch (_: Exception) {
+            lastKeyframeRequestError = null
+        } catch (error: Exception) {
+            lastKeyframeRequestError = error.javaClass.simpleName
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastKeyframeRequestLogMs >= 1_000L) {
+                lastKeyframeRequestLogMs = now
+                Log.w(TAG, "[$id] sync-frame request failed: ${error.javaClass.simpleName}")
+            }
         }
     }
 
@@ -882,9 +988,10 @@ class OutputPipeline(
         }
 
         override fun onConnectionFailed(reason: String) {
-            Log.w(TAG, "[$id] connection failed (transport $gen): ${sanitizeDiagnosticText(reason)}")
+            val classified = FailureReason.fromRtmpConnectionFailure(reason)
+            Log.w(TAG, "[$id] connection failed (transport $gen): ${classified.name}")
             if (isCurrent(gen)) {
-                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connection failed")
+                transport.onTransportLost(gen, classified, classified.name)
             }
         }
 
@@ -912,6 +1019,20 @@ class OutputPipeline(
     }
 
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
+
+    /** Starts the drain worker and records its exceptional termination. Normal
+     *  completion (a break out of the loop or a full exit) leaves the failure
+     *  record null; an uncaught throwable leaves it set and is NOT rethrown. */
+    private fun startDrain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration(), threadName: String? = null): Thread {
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val name = threadName ?: "MGS-pipeline-$id"
+        val thread = Thread({
+            try { drain(active, activeGeneration) }
+            catch (error: Throwable) { failure.set(error) }
+        }, name).apply { isDaemon = true; start() }
+        drainFailures[thread] = failure
+        return thread
+    }
 
     private fun drain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration()) {
         val info = MediaCodec.BufferInfo()
@@ -974,19 +1095,35 @@ class OutputPipeline(
                         val width = activeWidth
                         val height = activeHeight
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+                        var evidenceGen = 0L
                         val formatConsumers = synchronized(codecControlLock) {
                             if (codec !== active || activeGeneration != encoderGeneration) null
-                            else synchronized(groupLock) {
-                                actualFormat = Triple(actualWidth, actualHeight, geometryError)
-                                consumers.toList()
+                            else {
+                                evidenceGen = diagnosticCodecGeneration
+                                synchronized(groupLock) {
+                                    actualFormat = Triple(actualWidth, actualHeight, geometryError)
+                                    consumers.toList()
+                                }
                             }
                         } ?: continue
+                        // Diagnostics-only codec identity from the real output format,
+                        // fenced inside the SAME lock as format consumers.
+                        try {
+                            format?.getString(MediaFormat.KEY_MIME)?.let { mime ->
+                                Probe.recordOwnerVideoFormat(
+                                    codecOwnerId, evidenceGen, mime, actualWidth, actualHeight, null)
+                            }
+                        } catch (_: Exception) { }
                         fanout(activeGeneration, formatConsumers) { member -> member.onVideoFormat?.invoke(activeGeneration, actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
                             reportDrainDeath(geometryError, active, activeGeneration)
                             break
                         }
+                        // Hardware encoders often ignore KEY_COLOR_* when building the
+                        // SPS VUI; patch colour_primaries/transfer/matrix to BT.709
+                        // before the AVCC sequence header reaches any receiver.
                         val sps = format?.getByteBuffer("csd-0")
+                            ?.let { spsColorPatcher.patchSpsNalColorToBt709(it.duplicate(), false) }
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
                             // Cache this encoder's own SPS/PPS for every later transport.
@@ -1010,6 +1147,21 @@ class OutputPipeline(
                                         if (!member.closed && config != null) {
                                             member.activeClient.setVideoInfo(ByteBuffer.wrap(config.sps), ByteBuffer.wrap(config.pps), null)
                                             member.sentSpsPps = true
+                                            // Actual parameter-set syntax confirms AVC/HEVC identity
+                                            // only when the NAL header is unambiguous.
+                                            val sps = config.sps
+                                            if (sps.isNotEmpty()) {
+                                                if ((sps[0].toInt() and 0x7E) == 0x40) {
+                                                    Probe.recordOwnerParameterSetCodec(
+                                                        codecOwnerId, diagnosticCodecGeneration, "hevc")
+                                                } else if (sps.size >= 4 && sps[0] == 0x00.toByte() &&
+                                                    sps[1] == 0x00.toByte() &&
+                                                    (sps[2] == 0x00.toByte() || sps[2] == 0x01.toByte()) &&
+                                                    (sps[3].toInt() and 0x1F) == 7) {
+                                                    Probe.recordOwnerParameterSetCodec(
+                                                        codecOwnerId, diagnosticCodecGeneration, "avc")
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1038,12 +1190,13 @@ class OutputPipeline(
             { member -> if (!member.closed) send(member) },
             { member, error ->
                 val message = "destination delivery failed: ${error.javaClass.simpleName}"
+                val category = EncoderFailureCategory.NETWORK
                 val current = EncoderGenerationFence.applyIfCurrent(codecControlLock, sourceGeneration,
                     { encoderGeneration }, { running.get() && !member.closed }) { member.lastError = message }
                 if (current) {
                     val callback = member.onEncoderFatal
-                    if (callback != null) callback(member, sourceGeneration, message)
-                    else member.onFatal?.invoke(message)
+                    if (callback != null) callback(member, sourceGeneration, message, category)
+                    else member.onFatal?.invoke(message, category)
                 }
             })
         if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
@@ -1054,11 +1207,18 @@ class OutputPipeline(
         if (encoderGen != currentEncoderGeneration()) return
         val current = generation
         if (current != seenTransportGeneration) {
-            seenTransportGeneration = current; mediaReported = false; awaitingKeyframe = true
+            seenTransportGeneration = current; mediaReported = false
+            beginKeyframeWait(android.os.SystemClock.elapsedRealtime())
         }
         frameCount++
+        val nowDrainMs = android.os.SystemClock.elapsedRealtime()
         Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
         val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+        // The retry timer is intentionally NOT reset here: an encoded IDR can be
+        // dropped by VideoBacklogPolicy while the transport is still awaiting a
+        // sync frame. Resetting the escalation timer on that dropped IDR pauses
+        // bounded keyframe retries for another 500ms-1s and creates multi-second
+        // freeze-then-pop cycles. See onKeyframeOrResume() on SUBMITTED below.
         if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
         if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
             Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
@@ -1068,7 +1228,20 @@ class OutputPipeline(
             // Withheld during an outage. Nothing is queued for a dead socket.
         } else if (awaitingKeyframe && !isKeyframe) {
             Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-            // A new transport starts only on a keyframe.
+            // A new transport starts only on a keyframe; bounded escalation
+            // avoids an unbounded freeze if the codec misses the first request.
+            if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()
+            if (keyframeRetry.expired(nowDrainMs)) {
+                // Honest terminal evidence: never silently send a delta into a
+                // fresh transport (which would corrupt the receiver's reference
+                // chain) and never loop forever on a codec that ignores
+                // PARAMETER_KEY_REQUEST_SYNC_FRAME. This is the bounded drain
+                // failure that surfaces as DRAIN_ERROR and lets the engine
+                // recover via its normal generation fence.
+                Log.w(TAG, "[$id] keyframe withhold deadline exceeded (${keyframeRetry.awaitingDurationMs} ms)")
+                reportDrainDeath("keyframe withhold deadline exceeded", active, current)
+                break
+            }
         } else {
             val client = synchronized(transportLock) {
                 if (closed || suspended || generation != current) null else activeClient
@@ -1110,12 +1283,12 @@ class OutputPipeline(
                             buffer.limit(info.offset + info.size)
                             client.sendVideo(buffer, info)
                             awaitingKeyframe = false
+                            if (isKeyframe) keyframeRetry.onKeyframeOrResume()
                         }
                         if (submitted != EncoderFrameAdmission.Result.SUBMITTED) {
                             Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
                             if (submitted == EncoderFrameAdmission.Result.NON_MONOTONIC) {
-                                awaitingKeyframe = true
-                                requestKeyframe()
+                                beginKeyframeWait(nowDrainMs)
                             }
                             return
                         }
@@ -1124,7 +1297,7 @@ class OutputPipeline(
                     VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
                     VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
                         Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                        requestKeyframe()
+                        beginKeyframeWait(nowDrainMs)
                         Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
                     }
                 }
@@ -1148,61 +1321,92 @@ class OutputPipeline(
     private fun reportDrainDeath(message: String, sourceCodec: MediaCodec, sourceGeneration: Long) {
         val members = synchronized(codecControlLock) {
             if (!running.get() || codec !== sourceCodec || encoderGeneration != sourceGeneration) return
-            lastError = message
+            lastError = sanitizeDiagnosticText(message)
             synchronized(groupLock) { consumers.toList() }
         }
         // No external callbacks while holding codecControlLock. The engine
         // validates this identity again on its render owner before failing an
         // output, since replacement may start after the lock is released.
+        // A drain death is the honest DRAIN_ERROR classification, never a generic INTERNAL.
+        val category = EncoderFailureCategory.DRAIN_ERROR
         for (member in members) if (!member.closed) {
             val callback = member.onEncoderFatal
-            if (callback != null) callback(member, sourceGeneration, message)
-            else member.onFatal?.invoke(message)
+            if (callback != null) callback(member, sourceGeneration, message, category)
+            else member.onFatal?.invoke(message, category)
         }
     }
 
     /**
-     * Stop the transport and release the encoder. Safe to call twice.
+     * Marks this pipeline retired and hands the ACTIVE generation to the
+     * retirement coordinator. Never blocks the caller on old drain workers,
+     * presenter workers or GPU completion; join the returned future where the
+     * caller needs to destroy shared EGL resources. Safe to call repeatedly:
+     * the same future is returned.
      *
-     * Order: close the transport generation first, so no late callback from
-     * any client can reach the engine; then stop the drain; then release the
-     * codec and surface.
+     * Order (enforced by the coordinator): await the drain worker, await the
+     * presenter worker, then stop/release the codec and surface and release
+     * the destination. The caller merely closes the transport generation first
+     * (no late callback from any client can reach the engine) and hands the
+     * active generation to the coordinator — it never waits on workers here.
      */
-    fun release() {
-        encoderParent?.let { parent ->
-            releaseDestination(); running.set(false); parent.consumers.remove(this); return
-        }
-        check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
-        releaseCompletion.runOnce {
-          codecRetirementBarrier.withRetirement {
+    internal fun releaseWith(coordinator: RetirementCoordinator, presenter: IsolatedEncoderSurface? = null): java.util.concurrent.CompletableFuture<Unit> {
+        synchronized(ownershipLock) {
+            val existing = retirementFuture
+            if (existing != null) return existing
+            check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
+            encoderParent?.let { parent ->
+                running.set(false)
+                parent.consumers.remove(this)
+                val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                    label = id, generation = 0L, drainThread = null,
+                    cleanup = { steps -> steps.attempt { releaseDestination() } }))
+                retirementFuture = future
+                return future
+            }
             synchronized(transportLock) {
                 closed = true
                 generation += 1
                 suspended = true
             }
             running.set(false)
-            // Called by engine teardown/retirement workers, not the main looper.
-            // A slow native operation leaves completion pending; never free a
-            // codec underneath its live drain after an arbitrary one-second join.
-            awaitWorkerExit(drainThread)
-            drainThread = null
-            val steps = CleanupSteps()
+            clearCodecEvidence()
+            // Capture and drop the active generation without touching the drain.
+            var capturedCodec: MediaCodec? = null
+            var capturedSurface: Surface? = null
+            var capturedDrain: Thread? = null
+            var capturedDrainFailure: java.util.concurrent.atomic.AtomicReference<Throwable>? = null
+            var capturedGeneration: Long = 0L
             synchronized(codecControlLock) {
-                val active = codec
+                capturedCodec = codec
+                capturedSurface = inputSurface
+                capturedDrain = drainThread
+                capturedDrainFailure = capturedDrain?.let { drainFailures.remove(it) }
+                capturedGeneration = encoderGeneration
                 codec = null
-                if (active != null) {
-                    steps.attempt { active.stop() }
-                    steps.attempt { active.release() }
-                }
+                inputSurface = null
+                drainThread = null
             }
-            val surface = inputSurface
-            inputSurface = null
-            steps.attempt { surface?.release() }
-            steps.attempt { releaseDestination() }
-            steps.finish()
-            Log.i(TAG, "[$id] pipeline released after $frameCount frames")
-          }
-        }.join()
+            val future = coordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                label = id,
+                generation = capturedGeneration,
+                drainThread = capturedDrain,
+                drainFailure = capturedDrainFailure,
+                presenter = presenter,
+                cleanup = { steps ->
+                    // Caller guarantees: drain exited and presenter completed before
+                    // this body runs (coordinator ordering). Nothing here may touch
+                    // the codec or surface before those signals are proven.
+                    if (capturedCodec != null) {
+                        steps.attempt { capturedCodec!!.stop() }
+                        steps.attempt { capturedCodec!!.release() }
+                    }
+                    steps.attempt { capturedSurface?.release() }
+                    steps.attempt { releaseDestination() }
+                    Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+                }))
+            retirementFuture = future
+            return future
+        }
     }
 
     companion object {

@@ -75,6 +75,29 @@ object CaptureSessionPolicy {
     const val CAPTURE_RECOVERING_MESSAGE =
         "Capture reconnecting • Waiting for video frames"
 
+    /**
+     * Honest, user-facing explanation for the live HUD when Android ends a
+     * screen-capture session. `MediaProjection.Callback.onStop()` carries NO
+     * reason code: revocation, "Stop sharing" in the system banner, another
+     * capture app, or a locked/closed game are indistinguishable here. Never
+     * assert one of those as the proven cause, and never claim a temperature
+     * or thermal cause from this callback.
+     */
+    fun captureInterruptionExplanation(phase: CapturePhase, source: String? = null): String = when (phase) {
+        CapturePhase.RECOVERING ->
+            "Capture reconnecting • Waiting for a fresh producer frame. RTMP and audio are retained."
+        CapturePhase.REAUTHORIZATION_REQUIRED ->
+            "Screen-capture permission was not granted. Video cannot resume until you reconnect capture. " +
+                "RTMP and audio are retained."
+        else -> buildString {
+            append("Android ended screen sharing. The OS supplies no reason code, so the exact cause cannot be confirmed here. ")
+            append("Common causes: Stop in Android's sharing banner, another app taking screen capture, or a locked/closed screen. ")
+            append("Video is paused; RTMP connections, encoders and audio are retained. ")
+            val safe = source?.take(48)?.filter { it.isLetterOrDigit() || it in "_-.:" }
+            if (!safe.isNullOrBlank()) append("Diagnostic source: $safe.")
+        }
+    }
+
     /** Published when the user denies/cancels reauthorization. */
     const val CAPTURE_REAUTH_DENIED_MESSAGE =
         "Screen-capture permission was not granted. " +

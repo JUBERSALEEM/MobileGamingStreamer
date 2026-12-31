@@ -30,8 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayDepth
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
+import com.jubersaleem.mobilegamingstreamer.forPigment
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
 import com.jubersaleem.mobilegamingstreamer.clayMaterial
 import com.jubersaleem.mobilegamingstreamer.ClayRank
@@ -76,29 +78,32 @@ fun OrientationLanesCard(
         )
 
         if (conflict != null) {
-            ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium) {
+            val warningPigment = ClayPigment.forCard(5)
+            val warningPalette = p.forPigment(warningPigment)
+            ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium, pigment = ClayPigment.forCard(0)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clayMaterial(
                             palette = p,
                             shape = RoundedCornerShape(20.compactCorner),
-                            fill = p.warningSoft,
+                            fill = warningPigment.stops(p)[1],
                             rank = ClayRank.Control,
-                            drop = false
+                            drop = false,
+                            pigment = warningPigment
                         )
                         .clip(RoundedCornerShape(20.compactCorner))
                         .padding(12.compactSpace)
                 ) {
                     Text(
                         text = "Cannot start like this",
-                        color = p.warningDeep,
+                        color = warningPalette.dangerDeep,
                         fontSize = 12.compactSp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = conflict,
-                        color = p.warningDeep,
+                        color = warningPalette.warningDeep,
                         fontSize = 11.compactSp
                     )
                 }
@@ -153,7 +158,7 @@ private fun LaneBlock(
     onMove: (String, OrientationAssignment.Lane) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(22.compactCorner), depth = ClayDepth.Medium) {
+    ClaySurface(shape = RoundedCornerShape(22.compactCorner), depth = ClayDepth.Medium, pigment = ClayPigment.forCard(1)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

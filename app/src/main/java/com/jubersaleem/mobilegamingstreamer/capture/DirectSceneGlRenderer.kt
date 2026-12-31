@@ -18,9 +18,22 @@ import java.nio.ByteOrder
  */
 internal class DirectSceneGlRenderer {
     private data class ImageTexture(val bitmap: Bitmap, val generation: Int, val name: Int)
-    private data class BackgroundKey(val background: SceneBackground, val width: Int, val height: Int,
-        val image: Bitmap?, val generation: Int)
-    private data class BackgroundTexture(val key: BackgroundKey, val bitmap: Bitmap)
+    /** Pre-resolved layer in one cached plan: the rendered layer plus its
+     * geometry (quad + scissor), invalidated with the plan. */
+    private data class PlannedLayer(val layer: RenderedLayer, val geometry: PlannedLayerGeometry) {
+        val left get() = geometry.left
+        val top get() = geometry.top
+        val right get() = geometry.right
+        val bottom get() = geometry.bottom
+        val rotation get() = layer.rotation
+        val centreX get() = layer.centreX
+        val centreY get() = layer.centreY
+        val clipW get() = geometry.clipW
+        val clipH get() = geometry.clipH
+        val skipScissor get() = geometry.skipScissor
+    }
+    private data class BackgroundTexture(val background: SceneBackground, val width: Int, val height: Int,
+        val image: Bitmap?, val generation: Int, val bitmap: Bitmap)
     private class Target(val width: Int, val height: Int, val texture: Int, val framebuffer: Int)
     private val images = java.util.IdentityHashMap<Bitmap, ImageTexture>()
     private val used = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
@@ -30,7 +43,8 @@ internal class DirectSceneGlRenderer {
     private val buffers = RenderTargetCache<Target>(::dispose)
     private val transitioning = HashSet<String>()
     private data class CachedPlan(val scene: SceneState, val width: Int, val height: Int,
-        val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan)
+        val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan,
+        val layers: List<PlannedLayer>)
     private val plans = mutableMapOf<String, CachedPlan>()
     private data class CachedStrategy(val scene: SceneState, val mode: SceneRenderStrategy.Mode)
     private val strategies = mutableMapOf<String, CachedStrategy>()
@@ -47,17 +61,28 @@ internal class DirectSceneGlRenderer {
         }
         return true
     }
-    private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): SceneRenderPlan {
+    private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): CachedPlan {
         val old = plans[id]
         if (old != null && old.scene === scene && old.width == width && old.height == height &&
-            old.screenAspect == aspect && aspectsMatch(old, scene, aspect)) return old.plan
+            old.screenAspect == aspect && aspectsMatch(old, scene, aspect)) return old
         val resolved = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
         val aspects = IntArray(scene.sources.size) { index ->
             val layer = scene.sources[index]
             if (!layer.visible) Int.MIN_VALUE else resolved.layers.first { it.layer === layer }.contentAspect.toBits()
         }
-        plans[id] = CachedPlan(scene, width, height, aspect, aspects, resolved)
-        return resolved
+        // Resolve every per-layer rectangle once per plan, not once per frame.
+        // skipScissor is set by the pure helper: it is a no-op scissor when the box
+        // covers the full canvas and the geometry is axis-aligned (rotated/clipped
+        // layers keep their scissor for byte-identical output).
+        val planned = resolved.layers.map { layer ->
+            val placement = FitMath.place(layer.width, layer.height, layer.contentAspect, layer.layer.fit)
+            PlannedLayer(layer, PlannedLayerGeometry.of(
+                layer.left, layer.top, layer.right, layer.bottom, width, height,
+                placement.left, placement.top, placement.width, placement.height,
+                layer.rotation))
+        }
+        plans[id] = CachedPlan(scene, width, height, aspect, aspects, resolved, planned)
+        return plans[id]!!
     }
 
     private class Locations(val program: Int) {
@@ -69,6 +94,8 @@ internal class DirectSceneGlRenderer {
         val dim = GL.glGetUniformLocation(program, "dimming")
         val wash = GL.glGetUniformLocation(program, "wash")
         val source = GL.glGetUniformLocation(program, "source")
+        val texel = GL.glGetUniformLocation(program, "texel")
+        val clarity = GL.glGetUniformLocation(program, "clarity")
     }
     private val locations = mutableMapOf<Int, Locations>()
     private var oesProgram = 0
@@ -81,6 +108,17 @@ internal class DirectSceneGlRenderer {
     /** Render-owner only: true when this draw actually sampled the screen texture. */
     var sampledScreen = false
         private set
+
+    /** Actual geometry used by the most recent draw for one output, never a hypothetical transform. */
+    data class ActualOutputGeometry(
+        val outputWidth: Int, val outputHeight: Int,
+        val screenLeft: Float, val screenTop: Float, val screenRight: Float, val screenBottom: Float,
+        val basis: String
+    )
+    private val lastActualGeometry = mutableMapOf<String, ActualOutputGeometry>()
+    fun diagnosticActualGeometry(outputId: String): ActualOutputGeometry? = synchronized(lastActualGeometry) {
+        lastActualGeometry[outputId]
+    }
 
     fun build(): Boolean {
         oesProgram = program(true)
@@ -104,6 +142,10 @@ internal class DirectSceneGlRenderer {
             sampledScreen = true
             quad(screenTexture, true, true, screenMatrix, width, height,
                 0f, 0f, width.toFloat(), height.toFloat())
+            synchronized(lastActualGeometry) {
+                lastActualGeometry[id] = ActualOutputGeometry(
+                    width, height, 0f, 0f, width.toFloat(), height.toFloat(), "DIRECT_SCREEN_ACTUAL")
+            }
             check(GL.glGetError() == GL.GL_NO_ERROR)
             // Retire complex-scene caches on a live transition to the cheap path.
             if (usedByOutput.containsKey(id) || plans.containsKey(id)) releaseOutput(id)
@@ -156,7 +198,17 @@ internal class DirectSceneGlRenderer {
     private fun render(id: String, scene: SceneState, width: Int, height: Int, framebuffer: Int,
         screen: Int, matrix: FloatArray, sw: Int, sh: Int) {
         val aspect = sw.toFloat() / sh.coerceAtLeast(1)
-        val plan = plan(id, scene, width, height, aspect)
+        val cached = plan(id, scene, width, height, aspect)
+        val plan = cached.plan
+        // Record the screen layer's ACTUAL drawn pixels; not a hypothetical transform.
+        val screenLayer = cached.layers.firstOrNull { it.layer.layer.kind == SceneSourceKind.SCREEN }
+        if (screenLayer != null) {
+            synchronized(lastActualGeometry) {
+                lastActualGeometry[id] = ActualOutputGeometry(
+                    width, height, screenLayer.left, screenLayer.top,
+                    screenLayer.right, screenLayer.bottom, "SCENE_PLAN_ACTUAL")
+            }
+        }
         bind(framebuffer, width, height)
         clear(plan.background.fallback.toInt())
         if (plan.background.mode != BackgroundMode.BLUR) buffers.remove("$id:blur")
@@ -171,17 +223,22 @@ internal class DirectSceneGlRenderer {
             val bg = plan.background
             val cover = FitMath.place(width.toFloat(), height.toFloat(), aspect, LayerFit.FILL)
             val blur = target("$id:blur", width, height)
+            val radiusPx = DirectSceneBlur.radiusPixels(bg.blurRadiusFraction, width, height)
             bind(blur.framebuffer, width, height)
             clear(0xff000000.toInt())
             // Separable GPU blur at the requested output size, not a reduced-resolution stream.
+            // Both passes must produce the same radius in OUTPUT pixels: pass 1 stretches
+            // one unit of source UV across cover.width FBO pixels, pass 2 samples the
+            // full-width FBO across height pixels. Dividing pass 1 by the capture width
+            // instead over-blurred landscape captures on a portrait canvas.
             sampledScreen = true
             quad(screen, true, true, matrix, width, height, cover.left, cover.top,
                 cover.left + cover.width, cover.top + cover.height,
-                blurX = bg.blurRadiusFraction * minOf(width, height) / sw.coerceAtLeast(1) / 4f)
+                blurX = DirectSceneBlur.stepUv(radiusPx, cover.width))
             bind(framebuffer, width, height)
             clear(bg.fallback.toInt())
             quad(blur.texture, false, true, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat(),
-                blurY = bg.blurRadiusFraction * minOf(width, height) / height / 4f,
+                blurY = DirectSceneBlur.stepUv(radiusPx, height.toFloat()),
                 dim = bg.effectiveDim, tint = bg.tint?.toInt() ?: 0, tintAlpha = bg.effectiveTintAlpha)
         } else if (plan.background.mode == BackgroundMode.SOLID && (plan.background.color ushr 24 and 255) == 255L) {
             clear(plan.background.color.toInt())
@@ -189,34 +246,35 @@ internal class DirectSceneGlRenderer {
             val bitmap = background(id, plan)
             quad(texture(bitmap), false, false, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat())
         }
-        for (layer in plan.layers) {
+        for (planned in cached.layers) {
+            val layer = planned.layer
             if (layer.width <= 0f || layer.height <= 0f) continue
             val isScreen = layer.layer.kind == SceneSourceKind.SCREEN
             val bitmap = if (isScreen) null else BroadcastSceneHolder.layerBitmap(layer)
             if (!isScreen && (bitmap == null || bitmap.isRecycled)) continue
-            val placement = FitMath.place(layer.width, layer.height, layer.contentAspect, layer.layer.fit)
-            val clip = DirectSceneGeometry.clip(layer.left, layer.top, layer.right, layer.bottom, width, height)
-            if (clip.width <= 0 || clip.height <= 0) continue
-            GL.glEnable(GL.GL_SCISSOR_TEST)
-            GL.glScissor(clip.x, clip.y, clip.width, clip.height)
+            if (planned.clipW <= 0 || planned.clipH <= 0) continue
+            if (!planned.skipScissor) {
+                GL.glEnable(GL.GL_SCISSOR_TEST)
+                GL.glScissor(planned.geometry.clipX, planned.geometry.clipY, planned.clipW, planned.clipH)
+            }
             val crop = layer.crop
             if (isScreen) sampledScreen = true
             quad(if (isScreen) screen else texture(checkNotNull(bitmap)), isScreen, isScreen,
                 if (isScreen) matrix else identity, width, height,
-                layer.left + placement.left, layer.top + placement.top,
-                layer.left + placement.left + placement.width, layer.top + placement.top + placement.height,
+                planned.left, planned.top, planned.right, planned.bottom,
                 crop.left, crop.top, crop.right, crop.bottom,
-                rotation = layer.rotation, centreX = layer.centreX, centreY = layer.centreY)
-            GL.glDisable(GL.GL_SCISSOR_TEST)
+                rotation = planned.rotation, centreX = planned.centreX, centreY = planned.centreY)
+            if (!planned.skipScissor) GL.glDisable(GL.GL_SCISSOR_TEST)
         }
     }
 
     /** Non-capture backgrounds are rasterised only when their configuration/media changes. */
     private fun background(id: String, plan: SceneRenderPlan): Bitmap {
         val image = BroadcastSceneHolder.background(plan.background)
-        val key = BackgroundKey(plan.background, plan.width, plan.height, image,
-            image?.takeUnless { it.isRecycled }?.generationId ?: -1)
-        backgrounds[id]?.let { if (it.key == key) return it.bitmap }
+        val generation = image?.takeUnless { it.isRecycled }?.generationId ?: -1
+        // No per-frame key construction: compare dimensions and generation directly.
+        backgrounds[id]?.let { if (it.background == plan.background && it.width == plan.width &&
+                it.height == plan.height && it.image === image && it.generation == generation) return it.bitmap }
         val bitmap = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
         val compositor = SceneCompositor(object : SourceImageProvider {
             override fun imageFor(layer: RenderedLayer): Bitmap? = null
@@ -224,7 +282,7 @@ internal class DirectSceneGlRenderer {
         })
         try { compositor.render(Canvas(bitmap), plan.copy(layers = emptyList())) }
         finally { compositor.release() }
-        backgrounds.put(id, BackgroundTexture(key, bitmap))?.bitmap?.let { previous ->
+        backgrounds.put(id, BackgroundTexture(plan.background, plan.width, plan.height, image, generation, bitmap))?.bitmap?.let { previous ->
             images.remove(previous)?.let { deleteTexture(it.name) }
             previous.recycle()
         }
@@ -287,6 +345,26 @@ internal class DirectSceneGlRenderer {
         GL.glUniformMatrix4fv(handles.transform, 1, false, matrix, 0)
         GL.glUniform1f(handles.opacity, alpha.coerceIn(0f, 1f))
         GL.glUniform2f(handles.step, blurX, blurY)
+        // Only the screen (OES) draw is sharpened: overlays, imported media,
+        // blurred backgrounds and transitions stay byte-identical. Blurred
+        // screen draws skip crispness so the blur radius is never sharpened.
+        if (oes) {
+            val crisp = if (blurX == 0f && blurY == 0f) PixelClarity.UNSHARP_STRENGTH else 0f
+            // The OES shader samples in producer-texture UV. A portrait scene
+            // drawing a landscape capture covers only part of that UV range, so
+            // scale the output-pixel radius by the real UV span on each axis.
+            // The quad spans (right - left) output pixels across (u1 - u0)
+            // producer-texture UV; the 1.5 px kernel must be expressed in the
+            // same UV space as `uv`, including flip and crop.
+            val drawnWidth = (right - left).coerceAtLeast(1f)
+            val drawnHeight = (bottom - top).coerceAtLeast(1f)
+            val uvWidth = kotlin.math.abs(u1 - u0)
+            val uvHeight = kotlin.math.abs(b - a)
+            GL.glUniform2f(handles.texel,
+                PixelClarity.texelStep(drawnWidth, uvWidth),
+                PixelClarity.texelStep(drawnHeight, uvHeight))
+            GL.glUniform1f(handles.clarity, crisp)
+        }
         GL.glUniform1f(handles.dim, dim)
         GL.glUniform4f(handles.wash,
             (tint ushr 16 and 255) / 255f, (tint ushr 8 and 255) / 255f, (tint and 255) / 255f, tintAlpha)
@@ -311,10 +389,28 @@ internal class DirectSceneGlRenderer {
         """.trimIndent())
         val header = if (oes) "#extension GL_OES_EGL_image_external : require\n" else ""
         val sampler = if (oes) "samplerExternalOES" else "sampler2D"
+        val clarityUniforms = if (oes) "uniform vec2 texel; uniform float clarity;" else ""
+        val clarityPass = if (oes) """
+                if (clarity > 0.0) {
+                    vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+                    float l0 = dot(c.rgb, lumaW);
+                    float l1 = dot(texture2D(source, uv + vec2(texel.x, 0.0)).rgb, lumaW);
+                    float l2 = dot(texture2D(source, uv - vec2(texel.x, 0.0)).rgb, lumaW);
+                    float l3 = dot(texture2D(source, uv + vec2(0.0, texel.y)).rgb, lumaW);
+                    float l4 = dot(texture2D(source, uv - vec2(0.0, texel.y)).rgb, lumaW);
+                    float raw = (l0 - (l1 + l2 + l3 + l4) * 0.25) * clarity;
+                    float delta = raw / (1.0 + abs(raw) / 0.06);
+                    c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
+                }
+        """.trimIndent() else ""
         val fragment = shader(GL.GL_FRAGMENT_SHADER, header + """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform $sampler source; uniform float opacity; uniform vec2 stepUV;
-            uniform float dimming; uniform vec4 wash; varying vec2 uv;
+            uniform float dimming; uniform vec4 wash; $clarityUniforms varying vec2 uv;
             void main() {
                 vec4 c=texture2D(source,uv);
                 if (stepUV.x != 0.0 || stepUV.y != 0.0) {
@@ -324,6 +420,7 @@ internal class DirectSceneGlRenderer {
                 c+=(texture2D(source,uv+stepUV*3.0)+texture2D(source,uv-stepUV*3.0))*0.054054;
                 c+=(texture2D(source,uv+stepUV*4.0)+texture2D(source,uv-stepUV*4.0))*0.016216;
                 }
+                $clarityPass
                 c.rgb=c.rgb*(1.0-dimming); c.rgb=mix(c.rgb,wash.rgb*c.a,wash.a);
                 gl_FragColor=c*opacity;
             }
@@ -358,6 +455,7 @@ internal class DirectSceneGlRenderer {
         GL.glDeleteFramebuffers(1, intArrayOf(target.framebuffer), 0); deleteTexture(target.texture)
     }
     fun releaseOutput(id: String) {
+        synchronized(lastActualGeometry) { lastActualGeometry.remove(id) }
         usedByOutput.remove(id)
         strategies.remove(id)
         transitioning.remove(id)
@@ -385,4 +483,15 @@ internal class DirectSceneGlRenderer {
         if (imageProgram != 0) GL.glDeleteProgram(imageProgram)
         oesProgram = 0; imageProgram = 0; locations.clear()
     }
+}
+
+/** Pure UV-step for the 9-tap separable background blur (4 taps per side).
+ * Radius is defined in output pixels from the frame's short edge, so pass 1
+ * uses the width of the stretched cover quad and pass 2 uses the FBO height. */
+internal object DirectSceneBlur {
+    const val TAPS_PER_SIDE = 4f
+    fun radiusPixels(radiusFraction: Float, width: Int, height: Int): Float =
+        radiusFraction * minOf(width, height).toFloat()
+    fun stepUv(radiusPx: Float, sampledSpanPx: Float): Float =
+        if (sampledSpanPx <= 0f) 0f else radiusPx / sampledSpanPx / TAPS_PER_SIDE
 }

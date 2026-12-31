@@ -20,12 +20,19 @@ import java.nio.FloatBuffer
  * one captured frame can be sampled twice with different crops without
  * copying it — no readback, no second capture, no bitmap.
  */
-internal class OutputGlProgram(private val externalTexture: Boolean = true) {
+internal class OutputGlProgram(
+    private val externalTexture: Boolean = true,
+    /** True for the compositor draw; false for the encoder-surface 1:1 blit
+     * so the single clarity pass is never applied twice. */
+    private val applyClarity: Boolean = true
+) {
 
     private var program = 0
     private var aPosition = 0
     private var aTexCoord = 0
     private var uSTMatrix = 0
+    private var uTexel = 0
+    private var uClarity = 0
 
     private val quad = floatBufferOf(
         -1f, -1f,
@@ -54,11 +61,29 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
 
     private val fragmentShader = """
         #extension GL_OES_EGL_image_external : require
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
         varying vec2 vTextureCoord;
         uniform samplerExternalOES sTexture;
+        uniform vec2 uTexel;
+        uniform float uClarity;
         void main() {
-            gl_FragColor = texture2D(sTexture, vTextureCoord);
+            vec4 c = texture2D(sTexture, vTextureCoord);
+            if (uClarity > 0.0) {
+                vec3 w = vec3(0.2126, 0.7152, 0.0722);
+                float l0 = dot(c.rgb, w);
+                float l1 = dot(texture2D(sTexture, vTextureCoord + vec2(uTexel.x, 0.0)).rgb, w);
+                float l2 = dot(texture2D(sTexture, vTextureCoord - vec2(uTexel.x, 0.0)).rgb, w);
+                float l3 = dot(texture2D(sTexture, vTextureCoord + vec2(0.0, uTexel.y)).rgb, w);
+                float l4 = dot(texture2D(sTexture, vTextureCoord - vec2(0.0, uTexel.y)).rgb, w);
+                float raw = (l0 - (l1 + l2 + l3 + l4) * 0.25) * uClarity;
+                float delta = raw / (1.0 + abs(raw) / 0.06);
+                c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
+            }
+            gl_FragColor = c;
         }
     """.trimIndent()
 
@@ -85,6 +110,8 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         aPosition = GLES20.glGetAttribLocation(program, "aPosition")
         aTexCoord = GLES20.glGetAttribLocation(program, "aTextureCoord")
         uSTMatrix = GLES20.glGetUniformLocation(program, "uSTMatrix")
+        uTexel = GLES20.glGetUniformLocation(program, "uTexel")
+        uClarity = GLES20.glGetUniformLocation(program, "uClarity")
         return true
     }
 
@@ -122,6 +149,14 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
             cropBottom - cropTop
         )
         GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, stMatrix, 0)
+        // The quad spans destWidth/destHeight output pixels across the drawn
+        // crop's UV range (after the producer transform). Express the 1.5 px
+        // kernel in that same UV space so portrait/landscape crops stay sharp.
+        GLES20.glUniform2f(uTexel,
+            PixelClarity.texelStep(destWidth, cropRight - cropLeft),
+            PixelClarity.texelStep(destHeight, cropBottom - cropTop))
+        GLES20.glUniform1f(uClarity,
+            if (applyClarity && destWidth > 0 && destHeight > 0) PixelClarity.UNSHARP_STRENGTH else 0f)
 
         // Clear the ENTIRE canvas first (full-output viewport), otherwise
         // letterbox bars would keep whatever the previous frame left there.
@@ -130,7 +165,12 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         // Then draw the picture into its own destination rectangle.
-        GLES20.glViewport(destLeft, destTop, destWidth, destHeight)
+        // Placement is top-left pixels; GL's viewport origin is bottom-left.
+        val glViewport = OutputTransform.bottomLeftViewport(
+            outputWidth, outputHeight,
+            OutputTransform.Rect(destLeft, destTop, destWidth, destHeight)
+        )
+        GLES20.glViewport(glViewport.left, glViewport.top, glViewport.width, glViewport.height)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(if (externalTexture) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D, oesTextureId)

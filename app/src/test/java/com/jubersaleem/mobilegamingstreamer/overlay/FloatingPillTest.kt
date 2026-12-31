@@ -45,7 +45,7 @@ class FloatingPillTest {
 
     @Test
     fun thePillNeverShowsAStopButton() {
-        // The compact pill's only controls are the icon and the expand target.
+        // The compact pill's only control is the expand target beside the status and vitals.
         // Stop is in the card, behind confirmation. This reads the view source.
         val view = mainSource("overlay/LiveDashboardView.kt")
         assertFalse(view.contains("\"STOP"))

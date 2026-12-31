@@ -13,7 +13,7 @@ import org.junit.Test
  *  - external-end detection rides the combined videos.list response
  *    (actualEndTime) — the dedicated per-cycle lifecycle poll is
  *    retired;
- *  - every successful Direct spend is counted for the per-session report.
+ *  - every accepted Direct reservation is counted for the local per-session estimate.
  */
 class DirectSpendReserveSourceTest {
 
@@ -34,11 +34,16 @@ class DirectSpendReserveSourceTest {
 
     @Test
     fun statsPollSpendsFromTheStatsPartition() {
-        val poll = body(service(), "private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {")
+        val source = service()
+        val poll = body(source, "private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {")
         assertTrue(poll.contains("if (!directStatsGate.accepts(workerToken)) return false"))
         assertTrue(poll.contains("spend = { cost ->"))
-        assertTrue(poll.contains("reserved = directStatsSpend(cost)"))
+        assertTrue(poll.contains("reserved = directStatsSpend(cost, sessionUnits, workerToken)"))
         assertFalse("no control-ledger spend in the stats poll", poll.contains("::directSpend\n"))
+        val statsSpend = body(source, "private fun directStatsSpend(")
+        assertTrue(statsSpend.contains("DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER"))
+        assertTrue(statsSpend.contains("sessionUnits"))
+        assertTrue(statsSpend.contains("directStatsGate.accepts(workerToken)"))
     }
 
     @Test
@@ -54,6 +59,6 @@ class DirectSpendReserveSourceTest {
     @Test
     fun everySuccessfulDirectSpendIsCounted() {
         val spend = body(service(), "private fun directSpendCapped(")
-        assertTrue(spend.contains("directSessionUnits.addAndGet(cost)"))
+        assertTrue(spend.contains("if (accepted) (sessionUnits ?: directSessionUnits).addAndGet(cost)"))
     }
 }

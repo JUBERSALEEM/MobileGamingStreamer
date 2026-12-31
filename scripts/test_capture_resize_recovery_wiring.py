@@ -51,7 +51,7 @@ class ResizeRecoveryWiring(unittest.TestCase):
         self.assertIn('app cleanup requested; broadcast retained', service)
     def test_hidden_chat_panel_does_not_retain_focus(self):
         overlay = (ROOT / 'overlay/FloatingControlService.kt').read_text()
-        self.assertIn('activeTab == "CHAT" && panel?.visibility == View.VISIBLE', overlay)
+        self.assertIn('activeTab == FloatingDeckTabs.Tab.CHAT.title && panel?.visibility == View.VISIBLE', overlay)
         for name in ('showBubble', 'showCompact'):
             body = overlay.split('private fun ' + name + '()', 1)[1].split('\n    }', 1)[0]
             self.assertIn('panel?.visibility = View.GONE\n        applyPanelLayout()', body)

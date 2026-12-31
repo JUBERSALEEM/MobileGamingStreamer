@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
 
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +49,34 @@ class YouTubeBroadcastResolveTest {
         override fun authorizeSilently(): SilentAuth = auth
         override fun dropCached(accessToken: String) {
             drops++
+        }
+    }
+
+    private class RepeatedChatNotFoundStream : YouTubeChatStream {
+        @Volatile override var open = false
+        val starts = AtomicInteger()
+
+        override fun start(token: String, chatId: String, pageToken: String?) {
+            starts.incrementAndGet()
+            open = true
+        }
+
+        override fun next(wallMs: Long): YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>? =
+            if (open) {
+                YouTubeChatApi.ApiOutcome.Error(
+                    YouTubeChatApi.ApiError(
+                        404,
+                        "liveChatNotFound",
+                        "Live chat not found.",
+                        "liveChatMessages.streamList"
+                    )
+                )
+            } else {
+                null
+            }
+
+        override fun close() {
+            open = false
         }
     }
 
@@ -135,7 +164,7 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun providerNamesParamsErrorsAndKeepsRetrying() {
+    fun providerStopsOnParameterErrorsWithoutRelink() {
         val transport = FakeTransport(handler = { _, url ->
             when {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer\"}}]}")
@@ -147,16 +176,13 @@ class YouTubeBroadcastResolveTest {
         val host = FakeHost()
         try {
             provider.start(host)
-            val event = host.events.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("worker never posted")
-            // First post is CONNECTING; the params error follows it.
-            var reason = event.second ?: ""
-            if (!reason.contains("parameter error")) {
-                val second = host.events.poll(5, TimeUnit.SECONDS)
-                    ?: throw AssertionError("no params-error post")
-                assertEquals(ChatConnectionState.RECONNECTING, second.first)
-                reason = second.second ?: ""
-            }
+            val connecting = host.events.poll(5, TimeUnit.SECONDS)
+                ?: throw AssertionError("worker never posted CONNECTING")
+            assertEquals(ChatConnectionState.CONNECTING, connecting.first)
+            val error = host.events.poll(5, TimeUnit.SECONDS)
+                ?: throw AssertionError("no terminal params-error post")
+            assertEquals(ChatConnectionState.ERROR, error.first)
+            val reason = error.second ?: ""
             assertTrue("must name the request-shape problem, got: $reason", reason.contains("parameter error"))
             assertFalse("must not ask for a re-link", reason.contains("relink", ignoreCase = true))
         } finally {
@@ -217,8 +243,17 @@ class YouTubeBroadcastResolveTest {
         val host = FakeHost()
         try {
             provider.start(host)
-            val note = host.notes.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("no channel_title note posted")
+            // Request-ledger telemetry is emitted before the identity response;
+            // wait for the specific note rather than asserting queue order.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var channelTitle: Triple<ChatProviderId, String, String>? = null
+            while (channelTitle == null) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0L) break
+                val note = host.notes.poll(remaining, TimeUnit.NANOSECONDS) ?: break
+                if (note.second == "channel_title") channelTitle = note
+            }
+            val note = channelTitle ?: throw AssertionError("no channel_title note posted")
             assertEquals(ChatProviderId.YOUTUBE, note.first)
             assertEquals("channel_title", note.second)
             assertEquals("Gamer One", note.third)
@@ -275,21 +310,17 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun poll404LiveChatNotFoundIsReResolvedBoundedThenTerminal() {
+    fun streamLiveChatNotFoundIsReResolvedBoundedThenTerminal() {
         val transport = FakeTransport(handler = { _, url ->
             when {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
-                    HttpTransport.Result(
-                        404,
-                        "{\"error\":{\"code\":404,\"message\":\"Live chat not found.\",\"errors\":[{\"reason\":\"liveChatNotFound\",\"domain\":\"youtube.liveChat\"}]}}"
-                    )
                 else -> HttpTransport.Result(404, "{}")
             }
         })
-        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        val stream = RepeatedChatNotFoundStream()
+        val provider = YouTubeChatProvider(transport, FakeSupplier(), stream = stream)
         val host = FakeHost()
         try {
             provider.start(host)
@@ -315,6 +346,9 @@ class YouTubeBroadcastResolveTest {
             assertTrue("after bounded re-resolution the chat must end in ERROR, got: $errorReason", sawError)
             assertTrue("must explain chat not found, got: $errorReason", errorReason.contains("not found", ignoreCase = true))
             assertFalse("must not ask for relink, got: $errorReason", errorReason.contains("relink", ignoreCase = true))
+            assertEquals("initial attempt plus three bounded re-resolutions", 4, stream.starts.get())
+            assertEquals("initial resolution plus three re-resolutions", 4,
+                transport.calls.count { it.contains("liveBroadcasts") })
             // Give it a moment; it must not post RECONNECTING after terminal ERROR.
             val after = host.events.poll(800, TimeUnit.MILLISECONDS)
             if (after != null) {

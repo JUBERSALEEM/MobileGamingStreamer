@@ -10,7 +10,7 @@ class CodecObservationIntegrationTest {
         var published = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { published = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         asi.updateGroups(1_000, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
         val counter = EncoderOutputCounter()
         val window = EncoderOutputEvidence()

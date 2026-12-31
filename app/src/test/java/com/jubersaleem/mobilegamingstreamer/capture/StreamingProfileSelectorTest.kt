@@ -43,8 +43,15 @@ class StreamingProfileSelectorTest {
     private fun one(
         requested: DestinationProfile,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
-    ): StreamingSelection = StreamingProfileSelector.selectOne("dest", "Dest", requested, mode, evidence)
+        evidence: DeviceEncoderEvidence,
+        automaticLimits: AutomaticSelectionLimits? = null
+    ): StreamingSelection = StreamingProfileSelector.selectOne("dest", "Dest", requested, mode, evidence,
+        automaticLimits = automaticLimits ?: if (mode == StreamingMode.AUTO)
+            AutomaticSelectionLimits(maxQuality = requested.quality, maxFps = requested.fps)
+        else AutomaticSelectionLimits())
+
+    private fun explicitLimits(requests: List<StreamRequest>): Map<String, AutomaticSelectionLimits> =
+        requests.associate { it.destinationId to AutomaticSelectionLimits(it.profile.quality, it.profile.fps) }
 
     @Test
     fun adaptiveResolutionLadderNeverInventsAnUnsupported480pRung() {
@@ -154,6 +161,79 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun formatScopedInitEvidenceMatchesOnlyTheCodecBitrateAndKeyframeCadenceTested() {
+        val width = 1920
+        val height = 1080
+        val fps = 30
+        val firstCodec = AvcEncoderFacts("codec.one", SizeRateQuery { _, _, _ -> true }, 2)
+        val secondCodec = AvcEncoderFacts("codec.two", SizeRateQuery { _, _, _ -> true }, 2)
+        fun key(codec: String, bitrate: Int, iframe: Int) = checkNotNull(
+            EncoderInitConfigurationContext.evidenceKey(width, height, fps, codec, bitrate, iframe)
+        )
+        val firstAtSixMbps = key("codec.one", 6_000_000, 2)
+        val secondAtSixMbps = key("codec.two", 6_000_000, 2)
+        val evidence = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(firstCodec, secondCodec),
+            initResults = mapOf(
+                firstAtSixMbps to CapabilityState.UNSUPPORTED,
+                secondAtSixMbps to CapabilityState.SUPPORTED
+            )
+        )
+
+        assertEquals(CapabilityState.UNSUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 6_000_000, 2))
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.two", 6_000_000, 2))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 8_000_000, 2))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            evidence, width, height, fps, "codec.one", 6_000_000, 3))
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.initState(
+            evidence, width, height, fps, null, 6_000_000, 2))
+        val onlyOtherCodecPositive = evidence.copy(initResults = mapOf(
+            secondAtSixMbps to CapabilityState.SUPPORTED
+        ))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            onlyOtherCodecPositive, width, height, fps, "codec.one", 6_000_000, 2))
+        val legacyNegative = evidence.copy(initResults = mapOf(
+            "${width}x${height}@$fps" to CapabilityState.UNSUPPORTED
+        ))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            legacyNegative, width, height, fps, "codec.one"))
+
+        val onlyOneNegative = evidence.copy(initResults = mapOf(firstAtSixMbps to CapabilityState.UNSUPPORTED))
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.initState(
+            onlyOneNegative, width, height, fps, null, 6_000_000, 2))
+        val allNegative = onlyOneNegative.copy(initResults = mapOf(
+            firstAtSixMbps to CapabilityState.UNSUPPORTED,
+            secondAtSixMbps to CapabilityState.UNSUPPORTED
+        ))
+        assertEquals(CapabilityState.UNSUPPORTED, CapabilityRules.initState(
+            allNegative, width, height, fps, null, 6_000_000, 2))
+    }
+
+    @Test
+    fun selectorUsesExactFormatFailureButDoesNotReuseItForChangedBitrateOrIFrameCadence() {
+        val requested = profile("1080p", 30, bitrate = 6_000)
+        val facts = AvcEncoderFacts("test.avc.encoder", SizeRateQuery { _, _, _ -> true }, 2)
+        fun evidence(bitrate: Int, iframe: Int): DeviceEncoderEvidence {
+            val key = checkNotNull(EncoderInitConfigurationContext.evidenceKey(
+                1920, 1080, 30, facts.name, bitrate, iframe))
+            return DeviceEncoderEvidence(true, listOf(facts), initResults = mapOf(
+                key to CapabilityState.UNSUPPORTED
+            ))
+        }
+        fun select(ev: DeviceEncoderEvidence, iframe: Int) = StreamingProfileSelector.selectOne(
+            "dest", "Dest", requested, StreamingMode.HIGH_QUALITY, ev, iframeSeconds = iframe)
+
+        assertEquals("720p", select(evidence(6_000_000, 2), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(8_000_000, 2), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(6_000_000, 3), 2).selected!!.quality)
+        assertEquals("1080p", select(evidence(6_000_000, 2), 3).selected!!.quality)
+    }
+
+    @Test
     fun singleOutputHasNoConcurrencyVerdict() {
         assertNull(CapabilityRules.concurrency(device(encoder(budget(px2k, 60))), 1))
     }
@@ -202,7 +282,7 @@ class StreamingProfileSelectorTest {
         assertTrue(s.adjusted)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertEquals(
-            "Requested 2K60 landscape 2560x1440 · 18000 kbps · Selected 1080p60 landscape 1920x1080 · 12000 kbps",
+            "Requested 2K60 landscape 2560x1440 · 22000 kbps · Selected 1080p60 landscape 1920x1080 · 16000 kbps",
             s.summaryLine()
         )
     }
@@ -216,11 +296,24 @@ class StreamingProfileSelectorTest {
 
     @Test
     fun autoKeepsFrameRateBeforeResolution() {
-        // 2K30 and 1080p60 are encodable, 2K60 is not.
+        // 2K30 and 1080p60 are encodable, 2K60 is not; AUTO keeps 60 FPS.
         val evidence = device(encoder({ w, h, f -> (f == 30 && w * h <= px2k) || (f == 60 && w * h <= px1080) }))
         val s = one(profile("1440p", 60), StreamingMode.AUTO, evidence)
         assertEquals("1080p", s.selected?.quality)
         assertEquals(60, s.selected?.fps)
+    }
+
+    @Test
+    fun highQualityPreservesReal2KClarityWhen2K60IsUnavailable() {
+        // HIGH QUALITY is the clarity-first mode: a device that can encode
+        // 2560x1440@30 but not @60 must keep real 2K pixels instead of
+        // substituting 1080p60 (which looks like 1080p on a 2K display).
+        val evidence = device(encoder({ w, h, f -> (f == 30 && w * h <= px2k) || (f == 60 && w * h <= px1080) }))
+        val s = one(profile("1440p", 60), StreamingMode.HIGH_QUALITY, evidence)
+        assertEquals("1440p", s.selected?.quality)
+        assertEquals(30, s.selected?.fps)
+        assertTrue(s.adjusted)
+        assertTrue(s.reason, s.reason.contains("Your saved 2K60 is unchanged."))
     }
 
     @Test
@@ -271,7 +364,25 @@ class StreamingProfileSelectorTest {
     @Test
     fun autoUsesThePolicyDefaultBitrateForTheSelectedRung() {
         val s = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, s.selected?.videoBitrateKbps)
+        assertEquals(16_000, s.selected?.videoBitrateKbps)
+    }
+
+    @Test
+    fun autoUsesTheFullAdvertisedLadderUnlessAnExplicitLimitApplies() {
+        val saved = profile("720p", 30)
+        val evidence = device(encoder(budget(px2k, 60)))
+        val unconstrained = StreamingProfileSelector.selectOne("dest", "Dest", saved, StreamingMode.AUTO,
+            evidence, StartupPreflightConditions(estimatedUploadBps = 100_000_000))
+        assertEquals("1440p", unconstrained.selected!!.quality)
+        assertEquals(60, unconstrained.selected!!.fps)
+        assertTrue(unconstrained.reason.contains("preference, not a resolution or frame-rate ceiling"))
+        assertEquals(saved, unconstrained.requested)
+
+        val limited = StreamingProfileSelector.selectOne("dest", "Dest", saved, StreamingMode.AUTO,
+            evidence, StartupPreflightConditions(estimatedUploadBps = 100_000_000),
+            automaticLimits = AutomaticSelectionLimits(maxQuality = "1080p", maxFps = 30))
+        assertEquals("1080p", limited.selected!!.quality)
+        assertEquals(30, limited.selected!!.fps)
     }
 
     @Test
@@ -290,9 +401,9 @@ class StreamingProfileSelectorTest {
     @Test
     fun highQualityUsesTheRungMaximumBitrate() {
         val s = one(profile("1080p", 60), StreamingMode.HIGH_QUALITY, device(encoder(budget(px2k, 60))))
-        assertEquals(16_000, s.selected?.videoBitrateKbps)
+        assertEquals(22_000, s.selected?.videoBitrateKbps)
         val auto = one(profile("1080p", 60), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
-        assertEquals(12_000, auto.selected?.videoBitrateKbps)
+        assertEquals(16_000, auto.selected?.videoBitrateKbps)
     }
 
     @Test
@@ -337,7 +448,7 @@ class StreamingProfileSelectorTest {
     @Test
     fun performanceUsesTheSustainable1080p30Bitrate() {
         val s = one(profile("1440p", 60), StreamingMode.PERFORMANCE, device(encoder(budget(px2k, 60))))
-        assertEquals(8_000, s.selected?.videoBitrateKbps)
+        assertEquals(10_000, s.selected?.videoBitrateKbps)
     }
 
     // ---- CUSTOM ------------------------------------------------------------
@@ -356,10 +467,17 @@ class StreamingProfileSelectorTest {
     fun customUnsupportedResolutionIsRejectedWithAnAlternative() {
         val saved = profile("1440p", 60)
         val s = one(saved, StreamingMode.CUSTOM, device(encoder(budget(px1080, 60))))
-        assertTrue(s.blocked)
+        assertTrue("blocked profile must not produce a selection", s.blocked)
         assertTrue(s.reason, s.reason.contains("2K60 is not advertised"))
         assertTrue(s.reason, s.reason.contains("Closest compatible setting: 1080p60."))
+        // The saved profile must be preserved verbatim — the selector must never
+        // silently rewrite resolution/fps/orientation/bitrate into the selection.
         assertEquals(saved, s.requested)
+        assertEquals(saved.quality, s.requested.quality)
+        assertEquals(saved.fps, s.requested.fps)
+        assertEquals(saved.orientation, s.requested.orientation)
+        assertFalse("a blocked CUSTOM request must not adopt any selection", s.adjusted)
+        assertNull("a blocked CUSTOM request must not publish a selection", s.selected)
     }
 
     @Test
@@ -374,7 +492,7 @@ class StreamingProfileSelectorTest {
     fun customBitrateOutsideTheRungIsRejectedWithTheClosestValue() {
         val s = one(profile("720p", 30, bitrate = 20_000), StreamingMode.CUSTOM, device(encoder(budget(px2k, 60))))
         assertTrue(s.blocked)
-        assertTrue(s.reason, s.reason.contains("Closest allowed: 6000 kbps"))
+        assertTrue(s.reason, s.reason.contains("Closest allowed: 10000 kbps"))
     }
 
     @Test
@@ -455,7 +573,7 @@ class StreamingProfileSelectorTest {
         val lower = profile("720p", 30)
         val requests = listOf(StreamRequest("a", "A", high), StreamRequest("b", "B", lower))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 1)))
+            device(encoder(budget(px2k, 60), max = 1)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertNull(report.concurrency)
         assertEquals(listOf("a", "b"), report.selections.map { it.destinationId })
@@ -476,7 +594,7 @@ class StreamingProfileSelectorTest {
         val requests = listOf(StreamRequest("a", "A", profile("1440p", 30)),
             StreamRequest("b", "B", profile("1080p", 30)), StreamRequest("c", "C", profile("720p", 30)))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 2)))
+            device(encoder(budget(px2k, 60), max = 2)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertEquals(1, report.resourceEstimate!!.videoEncoderGroups)
         assertTrue(report.selections.all { it.reason.contains("exceed") && !it.reason.contains("only one") })
@@ -488,7 +606,7 @@ class StreamingProfileSelectorTest {
             StreamRequest("b", "B", profile("720p", 30, bitrate = 2500)),
             StreamRequest("c", "C", profile("1080p", 30, bitrate = 6000)))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 1)))
+            device(encoder(budget(px2k, 60), max = 1)), automaticLimits = explicitLimits(requests))
         assertTrue(report.startable)
         assertEquals(requests.map { it.destinationId }, report.selections.map { it.destinationId })
         assertTrue(report.selections.all { it.selected!!.quality == "720p" && it.selected!!.videoBitrateKbps == 2500 })
@@ -503,7 +621,7 @@ class StreamingProfileSelectorTest {
         val requests = listOf(StreamRequest("a", "A", shared), StreamRequest("b", "B", shared),
             StreamRequest("c", "C", separate))
         val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
-            device(encoder(budget(px2k, 60), max = 2)))
+            device(encoder(budget(px2k, 60), max = 2)), automaticLimits = explicitLimits(requests))
         val demand = report.resourceEstimate!!
         assertEquals(3, demand.destinations)
         assertEquals(2, demand.videoEncoderGroups)
@@ -524,13 +642,24 @@ class StreamingProfileSelectorTest {
         val dev = device(encoder(budget(px2k, 60), max = 1))
         val a = profile("1080p", 30)
         val b = profile("720p", 30)
-        for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"),
-            b.copy(audioBitrateKbps = a.audioBitrateKbps + 32), b.copy(encoderName = "named"))) {
+        for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"))) {
             val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", different)), StreamingMode.AUTO, dev)
             assertFalse(report.startable)
             assertEquals(CapabilityState.UNSUPPORTED, report.concurrency)
             assertEquals(different, report.selections[1].requested)
         }
+        val audioMismatch = b.copy(audioBitrateKbps = a.audioBitrateKbps + 32)
+        val audioReport = StreamingProfileSelector.selectAll(
+            listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", audioMismatch)),
+            StreamingMode.AUTO,
+            dev
+        )
+        assertFalse(audioReport.startable)
+        assertNull(audioReport.concurrency)
+        assertEquals("Output configuration", audioReport.refusal()?.first)
+        assertEquals("Output configuration", audioReport.configurationRefusal?.first)
+        assertTrue(audioReport.configurationRefusal?.second?.contains("audio settings differ") == true)
+        assertEquals(audioMismatch, audioReport.selections[1].requested)
         val custom = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", b)), StreamingMode.CUSTOM, dev)
         assertFalse(custom.startable)
         assertEquals(a, custom.selections[0].requested)
@@ -634,7 +763,7 @@ class StreamingProfileSelectorTest {
         val selection = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
             StreamingMode.AUTO, evidence, StartupPreflightConditions(lowRamDevice = true)).selections.single()
         assertEquals(60, selection.selected!!.fps)
-        assertEquals("1080p", selection.selected!!.quality)
+        assertEquals("1440p", selection.selected!!.quality)
         assertEquals(60, selection.requested.fps)
         assertTrue(selection.reason.contains("not yet measured"))
         // Actual low-memory pressure remains a separate safety signal.
@@ -692,7 +821,8 @@ class StreamingProfileSelectorTest {
         assertEquals("720p", uploadLimited.selected!!.quality)
         assertEquals(30, uploadLimited.selected.fps)
         assertEquals(2_872, uploadLimited.selected.videoBitrateKbps)
-        assertTrue(uploadLimited.reason.contains("75% upload safety margin"))
+        assertTrue(uploadLimited.reason.contains("75% of the short upload sample"))
+        assertTrue(uploadLimited.reason.contains("aggregate session budget"))
 
         // Critical battery temp >= 45.0°C (455 deci-C) caps AUTO at 720p30
         val hotBattery = StreamingProfileSelector.selectAll(
@@ -805,6 +935,55 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun smartAutoDoesNotMislabelSizeRateRejectionAsPerformancePointLimit() {
+        val original = DestinationProfile(quality = "1440p", fps = 60)
+        val sizeRateLimited = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 30),
+                    maxInstances = 4,
+                    performancePoint = budget(px1080, 30)
+                )
+            )
+        )
+
+        val selected = StreamingProfileSelector.selectOne(
+            "a", "A", original, StreamingMode.AUTO, sizeRateLimited)
+
+        assertEquals("1080p", selected.selected?.quality)
+        assertEquals(30, selected.selected?.fps)
+        assertTrue(selected.reason.contains("2K60 is not advertised"))
+        assertFalse(selected.reason.contains("performance points"))
+    }
+
+    @Test
+    fun smartAutoDoesNotMislabelFailedInitializationAsPerformancePointLimit() {
+        val original = DestinationProfile(quality = "1080p", fps = 60)
+        val failedInit = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = budget(px1080, 30)
+                )
+            ),
+            initResults = mapOf("1920x1080@60" to CapabilityState.UNSUPPORTED)
+        )
+
+        val selected = StreamingProfileSelector.selectOne(
+            "a", "A", original, StreamingMode.AUTO, failedInit)
+
+        assertEquals("1080p", selected.selected?.quality)
+        assertEquals(30, selected.selected?.fps)
+        assertTrue(selected.reason.contains("initialization failed"))
+        assertFalse(selected.reason.contains("performance points"))
+    }
+
+    @Test
     fun smartAutoCapsConcurrentIndependentEncodersWhenAggregateExceedsSustainableBudget() {
         val single1080p60PerfPoint = DeviceEncoderEvidence(
             codecListReadable = true,
@@ -826,6 +1005,44 @@ class StreamingProfileSelectorTest {
         assertEquals(30, report.selections[0].selected!!.fps)
         assertEquals(30, report.selections[1].selected!!.fps)
         assertTrue(report.selections[0].reason.contains("aggregate pixel-rate heuristic"))
+    }
+
+    @Test
+    fun smartAutoCarriesRuntimeAndSustainedEvidenceIntoTheMultiEncoderThirtyFpsReselect() {
+        val evidence = DeviceEncoderEvidence(
+            codecListReadable = true,
+            hardwareAvcEncoders = listOf(
+                AvcEncoderFacts(
+                    name = "c2.qti.avc.encoder",
+                    sizeRate = budget(px1080, 60),
+                    maxInstances = 4,
+                    performancePoint = SizeRateQuery { w, h, f -> w * h <= px1080 && f <= 60 }
+                )
+            )
+        )
+        val runtime = mapOf(
+            "1920x1080@60" to RuntimeFrameEvidence("1920x1080@60", 5_000L, 300L),
+            "1080x1920@60" to RuntimeFrameEvidence("1080x1920@60", 5_000L, 300L)
+        )
+        val sustained = mapOf(
+            "1280x720@30" to DeviceCapabilityQualification.SUSTAINED_WINDOW_MS,
+            "720x1280@30" to DeviceCapabilityQualification.SUSTAINED_WINDOW_MS
+        )
+        val requests = listOf(
+            StreamRequest("a", "Landscape", DestinationProfile(quality = "1080p", fps = 60)),
+            StreamRequest("b", "Portrait", DestinationProfile(
+                quality = "1080p", fps = 60, orientation = OutputOrientation.PORTRAIT))
+        )
+
+        val report = StreamingProfileSelector.selectAll(
+            requests, StreamingMode.AUTO, evidence, runtime = runtime, sustained = sustained
+        )
+
+        assertTrue(report.startable)
+        assertEquals(listOf("720p" to 30, "720p" to 30), report.selections.map {
+            it.selected!!.quality to it.selected.fps
+        })
+        assertTrue(report.selections.all { it.reason.contains("aggregate pixel-rate heuristic") })
     }
 
     @Test

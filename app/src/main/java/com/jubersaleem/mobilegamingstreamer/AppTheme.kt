@@ -14,6 +14,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -120,9 +125,9 @@ val ClayPalette = MgsPalette(
  * ProGlass Claymorphism Dark, reworked for a true-black root with designed, readable
  * dark cards — not a dimmed light UI. The root background is a true-black cool near-black
  * (0x060608), and every card/control surface is a designed dark step clearly above it so
- * clay bevels and shadows read in 3D. The default dark identity is Lavender Clay: a rich
- * lavender primary instead of the previous warm coral, matching the requested sculpted
- * pastel Clay look. All inks stay light enough to clear WCAG 4.5:1 on every surface
+ * clay bevels and shadows read in 3D. The explicitly selected `DEFAULT` family remains
+ * Lavender Clay; fresh installs use the separate Matte Black graphite family with a
+ * restrained blue-to-indigo action gradient. All inks stay light enough to clear WCAG 4.5:1 on every surface
  * (asserted by ClayContrastTest). Status hues remain semantically distinct.
  */
 val ClayDarkPalette = MgsPalette(
@@ -176,7 +181,7 @@ enum class ClayDepth { Subtle, Medium, Deep }
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     material: MgsMaterial = MgsMaterial.CLAY,
-    studio: StudioPalette = StudioPalette.DEFAULT,
+    studio: StudioPalette = StudioPalette.MATTE_BLACK,
     style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {
@@ -251,9 +256,17 @@ fun MgsTheme(
             scrim = Color(0x661E1B2E)
         )
     }
+    val motionContext = LocalContext.current
+    var currentMotion by remember(motionContext) { mutableStateOf(MgsMotionPrefs.load(motionContext)) }
+    val updateMotion: (MgsMotionConfig) -> Unit = { next ->
+        MgsMotionPrefs.save(motionContext, next)
+        currentMotion = next
+    }
     CompositionLocalProvider(
         LocalMgsPalette provides p,
-        LocalMgsStyle provides style.clamped()
+        LocalMgsStyle provides style.clamped(),
+        LocalMgsMotion provides currentMotion,
+        LocalMgsMotionUpdater provides updateMotion
     ) {
         MaterialTheme(
             colorScheme = scheme,
@@ -320,14 +333,24 @@ fun ClaySurface(
     shape: RoundedCornerShape = RoundedCornerShape(28.compactCorner),
     depth: ClayDepth = ClayDepth.Medium,
     subtone: ClaySubtone = ClaySubtone.LAVENDER,
+    accent: ClayAccent? = null,
+    /** Distinct per-card pastel/jewel clay pigment; overrides [accent] and [subtone]. */
+    pigment: ClayPigment? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalMgsPalette.current
     val surfaceShape = if (depth != ClayDepth.Subtle) RoundedCornerShape(32.dp) else shape
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val fill = if (usePigment) pigment!!.stops(p)[1] else accent?.cardTint(p) ?: claySubtoneFill(p, subtone)
     val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
-        palette = p, shape = surfaceShape, fill = claySubtoneFill(p, subtone),
+        palette = p, shape = surfaceShape, fill = fill,
         rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
-        lift = depth == ClayDepth.Deep
+        lift = depth == ClayDepth.Deep, neutralFill = accent == null && !usePigment,
+        pigment = pigment
     ).clip(surfaceShape) else clayRaisedModifier(surfaceShape, depth)
-    Column(modifier = modifier.then(surface), content = content)
+    // Clamp every descendant ink to WCAG AA across all three gradient stops.
+    val contentPalette = if (usePigment) p.forPigment(pigment!!) else p
+    CompositionLocalProvider(LocalMgsPalette provides contentPalette) {
+        Column(modifier = modifier.then(surface), content = content)
+    }
 }

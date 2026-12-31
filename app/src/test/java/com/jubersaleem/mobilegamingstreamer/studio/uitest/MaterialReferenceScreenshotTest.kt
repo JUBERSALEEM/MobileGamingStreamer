@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,8 +29,9 @@ import org.robolectric.annotation.GraphicsMode
 class MaterialReferenceScreenshotTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false,
-        page: String = "AUDIO", dark: Boolean = false, wallpaper: MgsWallpaper = MgsWallpaper.AMBIENT) {
-        val palette = if (rose) StudioPalette.OBSIDIAN else StudioPalette.DEFAULT
+        page: String = "AUDIO", dark: Boolean = false, wallpaper: MgsWallpaper = MgsWallpaper.AMBIENT,
+        paletteOverride: StudioPalette? = null) {
+        val palette = paletteOverride ?: if (rose) StudioPalette.OBSIDIAN else StudioPalette.DEFAULT
         compose.setContent {
             MgsTheme(darkTheme = dark, material = material, studio = palette,
                 style = MgsStyleSettings(wallpaper = wallpaper)) {
@@ -42,19 +44,30 @@ class MaterialReferenceScreenshotTest {
                     canGoLive = true,
                     // Synthetic configuration fixtures only: never used by the production controller.
                     outputLayoutDestinations = if (page == "STREAM") listOf(
-                        OutputLayoutDestination("youtube", "YouTube", "YT", "Fixture · account configured", "ON", ClayTone.Idle, true, true,
+                        OutputLayoutDestination("youtube", "YouTube", RtmpProviderIdentity.YOUTUBE, "Fixture · account configured", "ON", ClayTone.Idle, true, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile()),
-                        OutputLayoutDestination("twitch", "Twitch", "TW", "Fixture · RTMP configured", "ON", ClayTone.Idle, true, true,
+                        OutputLayoutDestination("twitch", "Twitch", RtmpProviderIdentity.TWITCH, "Fixture · RTMP configured", "ON", ClayTone.Idle, true, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile()),
-                        OutputLayoutDestination("tiktok", "TikTok Live", "TT", "Fixture · portrait output", "OFF", ClayTone.Idle, false, true,
+                        OutputLayoutDestination("tiktok", "TikTok Live", RtmpProviderIdentity.TIKTOK, "Fixture · portrait output", "OFF", ClayTone.Idle, false, true,
                             com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile())
                     ) else emptyList()), StudioActions())
             }
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}${if (wallpaper == MgsWallpaper.SOFT_MATTE) "_soft_matte" else ""}.png")
+        val paletteLabel = when (palette) {
+            StudioPalette.MATTE_BLACK -> "graphite"
+            StudioPalette.OBSIDIAN -> "rose"
+            else -> "lavender"
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${paletteLabel}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}${if (wallpaper == MgsWallpaper.SOFT_MATTE) "_soft_matte" else ""}.png")
     }
     // Exercise the actual dark Clay host routes, not just the light reference pages.
     @Test fun clayDarkLive() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true)
+    @Test fun graphiteDefaultDarkLive() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true,
+        paletteOverride = StudioPalette.MATTE_BLACK)
+    @Test fun graphiteDefaultDarkStudio() = show(MgsMaterial.CLAY, false, page = "SCENES", dark = true,
+        paletteOverride = StudioPalette.MATTE_BLACK)
+    @Test fun graphiteDefaultLightAppearance() = show(MgsMaterial.CLAY, true, dark = false,
+        paletteOverride = StudioPalette.MATTE_BLACK)
     @Test fun clayDarkStudio() = show(MgsMaterial.CLAY, false, page = "SCENES", dark = true)
     @Test fun clayDarkAccount() = show(MgsMaterial.CLAY, false, page = "SETTINGS", dark = true)
     @Test fun clayDarkEncoder() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.OUTPUT_ENGINEERING, dark = true)

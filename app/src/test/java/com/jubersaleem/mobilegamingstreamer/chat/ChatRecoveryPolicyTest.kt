@@ -53,10 +53,11 @@ class ChatRecoveryPolicyTest {
     }
 
     @Test
-    fun serverRateLimitAndTransientErrorsBackOff() {
+    fun transientErrorsBackOffAndPermanentRequestErrorsHalt() {
         assertEquals(Action.BACKOFF, ChatRecoveryPolicy.forMessagesError(err(500, "backendError"), 0))
         assertEquals(Action.BACKOFF, ChatRecoveryPolicy.forMessagesError(err(429, "rateLimitExceeded"), 0))
-        assertEquals(Action.BACKOFF, ChatRecoveryPolicy.forMessagesError(err(400, "invalidParameter"), 0))
+        assertEquals(Action.PERMANENT_API_ERROR, ChatRecoveryPolicy.forMessagesError(err(400, "invalidParameter"), 0))
+        assertEquals(Action.PERMANENT_API_ERROR, ChatRecoveryPolicy.forMessagesError(err(403, "forbidden"), 0))
     }
 
     @Test

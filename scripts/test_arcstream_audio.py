@@ -12,8 +12,9 @@ class ArcstreamAudio(unittest.TestCase):
         self.assertIn('finishMix(Pcm16AudioMixer.mix',mix)
     def test_native_ns_ownership_and_no_double_suppression(self):
         dsp=(R/'capture/MicrophoneAudioDsp.kt').read_text()
-        self.assertIn('s.noiseReduction && !nativeNs',dsp)
-        self.assertIn('if (!s.microphone) return input.copyOfRange',dsp)
+        self.assertIn('val noiseReduction = settings.noiseReduction', dsp)
+        self.assertIn('if (noiseReduction && !nativeNs)', dsp)
+        self.assertIn('if (!settings.microphone) return input.copyOfRange', dsp)
     def test_pcm_threads_do_not_read_preferences(self):
         for f in ['capture/AudioStudioEngine.kt','capture/GameStreamAudioEffect.kt','capture/ProcessedMixAudioSource.kt']:
             self.assertNotIn('getSharedPreferences', (R/f).read_text())
@@ -29,11 +30,11 @@ class ArcstreamAudio(unittest.TestCase):
     def test_overlay_new_surface_and_real_shortcut(self):
         overlay=(R/'overlay/FloatingControlService.kt').read_text()
         pill=(R/'overlay/LiveDashboardView.kt').read_text()
-        self.assertIn('background = panelSurfaceBackground()',overlay)
+        self.assertIn('background = FloatingGlassDrawable(',overlay)
         self.assertIn('tabContainers["AUDIO"] = audioSection',overlay)
         self.assertIn('FloatingAudioPanel(this,',overlay)
         self.assertNotIn('AudioStudioActivity::class.java',overlay)
-        self.assertIn('background = ClayCapsuleDrawable(metrics.surfaceColor',pill)
+        self.assertIn('background = FloatingGlassDrawable(',pill)
         self.assertIn('stopConfirm',overlay)
     def test_floating_audio_edits_have_no_lifecycle_or_activity_commands(self):
         panel=(R/'overlay/FloatingAudioPanel.kt').read_text()

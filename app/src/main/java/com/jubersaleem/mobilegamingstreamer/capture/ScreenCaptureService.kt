@@ -87,8 +87,8 @@ class ScreenCaptureService : Service() {
             val (sourceWidth, sourceHeight, density) = displaySize()
             val (width, height) = H264SurfaceEncoder.scaledSize(sourceWidth, sourceHeight)
             val encoder = H264SurfaceEncoder(width, height)
-            val encoderSurface = encoder.start()
             videoEncoder = encoder
+            val encoderSurface = encoder.start()
 
             virtualDisplay = projection?.createVirtualDisplay(
                 "MobileGamingStreamer-H264",

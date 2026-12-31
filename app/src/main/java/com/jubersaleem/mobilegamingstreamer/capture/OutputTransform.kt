@@ -312,6 +312,33 @@ object OutputTransform {
     }
 
     /**
+     * Convert a top-left [destination] rectangle into the bottom-left
+     * origin rectangle `glViewport` expects.
+     *
+     * All placement geometry is top-left pixels; OpenGL's viewport Y is
+     * measured from the bottom edge of the framebuffer. Full-canvas and
+     * symmetrically centred placements happen to be invariant under this
+     * conversion, which hid the missing conversion for odd letterbox
+     * totals (a one-pixel vertical shift) and would invert any
+     * intentionally asymmetric placement.
+     */
+    fun bottomLeftViewport(outputWidth: Int, outputHeight: Int, destination: Rect): Rect {
+        require(outputWidth > 0 && outputHeight > 0) { "canvas must be positive" }
+        require(destination.left >= 0 && destination.top >= 0 &&
+            destination.width >= 0 && destination.height >= 0 &&
+            destination.left + destination.width <= outputWidth &&
+            destination.top + destination.height <= outputHeight) {
+            "destination $destination is outside ${outputWidth}x$outputHeight canvas"
+        }
+        return Rect(
+            left = destination.left,
+            top = outputHeight - destination.top - destination.height,
+            width = destination.width,
+            height = destination.height
+        )
+    }
+
+    /**
      * The uncovered band of the canvas, or [Rect.ZERO] when covered.
      *
      * FIT centres the source, so when the aspect ratios differ there

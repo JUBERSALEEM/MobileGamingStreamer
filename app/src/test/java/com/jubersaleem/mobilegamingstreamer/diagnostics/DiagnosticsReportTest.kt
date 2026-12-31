@@ -67,4 +67,89 @@ class DiagnosticsReportTest {
         assertTrue(report.contains("<url-redacted>"))
         assertTrue(report.contains("<redacted>"))
     }
+
+    private fun evidence() = DiagnosticsReport.Evidence(
+        device = DiagnosticsReport.DeviceEvidence(
+            versionName = "0.5.83", versionCode = 94L, androidApi = 35,
+            deviceModel = "TestDevice", abi = "arm64-v8a",
+            encoderIdentity = "c2.qti.avc.encoder", codec = "avc",
+            selectedWidth = 1080, selectedHeight = 1920, selectedFps = 30
+        ),
+        framing = DiagnosticsReport.FramingEvidence(
+            sourceWidth = 1920, sourceHeight = 1080,
+            canvasWidth = 1080, canvasHeight = 1920,
+            scaling = "FIT", rotationDegrees = 0,
+            cropRect = "(0,0,1920,1080)", destinationRect = "(0,656,1080,608)",
+            encoderWidth = 1080, encoderHeight = 1920, frameSizeMismatch = false
+        ),
+        rendering = DiagnosticsReport.RenderingEvidence(
+            renderedFrames = 420L, localRenderCadenceFps = 29.8,
+            gpuTimingMs = null, eglContextLossCount = 0,
+            stageEventCounts = listOf("ENCODED_VIDEO lane 0: 150 events (30.0/s, local stage only)")
+        ),
+        encoder = DiagnosticsReport.EncoderEvidence(
+            encodedFrames = 420L, localEncodedFps = 30.0,
+            configuredBitrateBps = 6_000_000L, encodedBitrateBps = 5_700_000L
+        ),
+        transport = listOf(DiagnosticsReport.TransportEvidence(
+            slot = 1, state = "LIVE", videoBytesWritten = 1024L,
+            confirmedVideoProgress = true, reconnectAttempts = 1,
+            deliveredBitrateBps = 5_600_000L
+        )),
+        audio = DiagnosticsReport.AudioEvidence(source = "shared audio encode", encodingStatus = "active session"),
+        health = DiagnosticsReport.HealthEvidence(cpuMs = 900L, pssKb = 300_000, thermalStatus = "NONE")
+    )
+
+    @Test fun evidenceSectionsRenderWithHonestBoundaries() {
+        val report = DiagnosticsReport.render(input().copy(evidence = evidence()))
+        for (needle in listOf(
+            "Build and device:", "0.5.83", "arm64-v8a", "c2.qti.avc.encoder",
+            "Video framing (top-left pixels):", "(0,656,1080,608)", "frame-size mismatch false",
+            "Rendering (local stage evidence):", "GPU timing NOT AVAILABLE",
+            "Encoder (local):", "configured bitrate 6000000 bps", "encoded bitrate 5700000 bps",
+            "Transport (per destination, socket-level only):", "delivered bitrate 5600000 bps",
+            "Audio:", "Health:", "local render/encoder FPS are NOT receiver playback FPS",
+            "receiver FPS NOT AVAILABLE"
+        )) assertTrue("missing: $needle", report.contains(needle))
+        assertFalse(report.contains("receiver playback FPS 30"))
+    }
+
+    @Test fun unavailableMetricsPrintNotAvailableInsteadOfZeros() {
+        val report = DiagnosticsReport.render(
+            DiagnosticsReport.Input("", "", "", "", "", evidence = DiagnosticsReport.Evidence(
+                framing = DiagnosticsReport.FramingEvidence(),
+                rendering = DiagnosticsReport.RenderingEvidence(),
+                encoder = DiagnosticsReport.EncoderEvidence(),
+                transport = listOf(DiagnosticsReport.TransportEvidence(slot = 1)),
+                audio = DiagnosticsReport.AudioEvidence(),
+                health = DiagnosticsReport.HealthEvidence()
+            ))
+        )
+        assertTrue(report.contains("source NOT AVAILABLE"))
+        assertTrue(report.contains("GPU timing NOT AVAILABLE"))
+        assertTrue(report.contains("configured bitrate NOT AVAILABLE"))
+        assertTrue(report.contains("write failures NOT AVAILABLE"))
+        assertTrue(report.contains("A/V sync evidence NOT AVAILABLE"))
+        assertTrue(report.contains("thermal NOT AVAILABLE"))
+    }
+
+    @Test fun everyNewFreeTextEvidenceFieldIsRedacted() {
+        val dirty = "dial rtmp://host/live/SECRETKEY?token=SECRET_TOKEN key=abc123"
+        val report = DiagnosticsReport.render(input().copy(evidence = DiagnosticsReport.Evidence(
+            device = DiagnosticsReport.DeviceEvidence(
+                versionName = dirty, deviceModel = dirty, abi = dirty, encoderIdentity = dirty, codec = dirty),
+            framing = DiagnosticsReport.FramingEvidence(scaling = dirty, cropRect = dirty, destinationRect = dirty),
+            rendering = DiagnosticsReport.RenderingEvidence(stageEventCounts = listOf(dirty)),
+            encoder = DiagnosticsReport.EncoderEvidence(ptsProgression = dirty),
+            transport = listOf(DiagnosticsReport.TransportEvidence(slot = 1, state = dirty, recoveryResult = dirty)),
+            audio = DiagnosticsReport.AudioEvidence(source = dirty, route = dirty,
+                encodingStatus = dirty, avSyncEvidence = dirty),
+            health = DiagnosticsReport.HealthEvidence(thermalStatus = dirty)
+        )))
+        for (secret in listOf("SECRETKEY", "SECRET_TOKEN", "abc123", "rtmp://host")) {
+            assertFalse("leaked $secret", report.contains(secret))
+        }
+        assertTrue(report.contains("<url-redacted>"))
+        assertTrue(report.contains("<redacted>"))
+    }
 }

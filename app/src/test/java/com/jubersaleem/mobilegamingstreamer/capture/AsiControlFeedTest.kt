@@ -28,7 +28,7 @@ class AsiControlFeedTest {
         var snapshot = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { snapshot = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         asi.observeMemory(0, false)
         asi.evaluateThermal(0, 0, 0, .2f, 0)
         asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("private-destination-id", 30, 30, 2, false)), true)
@@ -62,7 +62,7 @@ class AsiControlFeedTest {
         var snapshot = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { snapshot = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         asi.observeIndependentTransport("a", 5_000, true, true)
         var view = AsiControlModel.render(snapshot, 5_000, true)
         assertTrue(view.signals.single { it.label == "Transport" }.value.contains("1 of 1"))
@@ -80,7 +80,7 @@ class AsiControlFeedTest {
         var snapshot = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { snapshot = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         asi.observeMemory(0, false); asi.evaluateThermal(0, 0, 0, .2f, 0)
         asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
         asi.evaluateThermal(20_000, null, 20_000, null, null)

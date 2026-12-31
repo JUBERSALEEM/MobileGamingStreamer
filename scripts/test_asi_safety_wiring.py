@@ -25,7 +25,7 @@ class AsiSafetyWiring(unittest.TestCase):
         sample = text.split('fun sample()', 1)[1].split('fun stop()', 1)[0]
         self.assertIn('power?.currentThermalStatus', sample)
         self.assertIn('catch (_: RuntimeException) { null }', sample)
-        self.assertIn('asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)', sample)
+        self.assertIn('asi.evaluateThermal(now, observedStatus, statusAtMs, headroom, observation.headroomAtMs)', sample)
         coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
         self.assertIn('previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))', coordinator)
 
@@ -56,7 +56,7 @@ class AsiSafetyWiring(unittest.TestCase):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         guard = service.index('coordinator.executeSharedForceRender(publishedCaps.sessionId')
         self.assertGreater(service.index('forceRenderRetry.tryStart(', guard), guard)
-        self.assertGreater(service.index('setForceRender(true, admittedCap)', guard), guard)
+        self.assertGreater(service.index('setRuntimeEncodedFpsCap(admittedCap)', guard), guard)
         self.assertIn('exhausted = forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap)', service)
         monitor = (SRC / 'capture/ThermalWorkloadMonitor.kt').read_text()
         begin = monitor.split('internal fun beginSession(', 1)[1].split('fun sample()', 1)[0]

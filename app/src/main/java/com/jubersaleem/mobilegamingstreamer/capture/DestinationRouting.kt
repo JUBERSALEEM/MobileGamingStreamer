@@ -75,6 +75,24 @@ object DestinationRouting {
                 "$label is selected but has no stream URL configured."
         }
 
+        /** A nonblank endpoint failed strict RTMP(S) validation. */
+        data class InvalidEndpoint(val label: String) : Refusal {
+            override fun describe(): String =
+                "$label has an invalid RTMP endpoint. Review its server URL and stream key."
+        }
+
+        /** A repeated id would make a complete plan ambiguous. */
+        data object DuplicateDestination : Refusal {
+            override fun describe(): String =
+                "A destination was selected more than once. Review the output list and try again."
+        }
+
+        /** The bounded service handoff could not be represented safely. */
+        data object InvalidPlan : Refusal {
+            override fun describe(): String =
+                "The selected outputs exceed a handoff safety limit or contain invalid fields. Review the destinations and try again."
+        }
+
         /** A profile the encoder gate would reject. */
         data class InvalidProfile(val label: String, val reason: String) : Refusal {
             override fun describe(): String = "$label: $reason"
@@ -167,10 +185,14 @@ object DestinationRouting {
      */
     fun route(
         requested: List<Requested>,
-        capabilityProbe: (DestinationProfile) -> Boolean? = { true }
+        capabilityProbe: (DestinationProfile) -> Boolean? = { true },
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     ): Routed {
         if (requested.isEmpty()) {
             return Routed(emptyList(), Refusal.NoDestinations)
+        }
+        if (requested.map { it.destinationId }.distinct().size != requested.size) {
+            return Routed(emptyList(), Refusal.DuplicateDestination)
         }
 
         // A selected destination without an endpoint is a hard refusal: a
@@ -191,14 +213,18 @@ object DestinationRouting {
             return Routed(emptyList(), Refusal.InvalidProfile("Output configuration", it))
         }
 
-        // Group by the profile that would actually be encoded.
-        val groups = mutableListOf<MutableList<Requested>>()
+        // Group by the exact video-encoder contract the service will apply,
+        // including the reviewed keyframe cadence. Linked insertion order is
+        // intentional: destination publication order must survive handoff.
+        val iframeInterval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        val grouped = linkedMapOf<EncoderGroupPlan.Key, MutableList<Requested>>()
         for (item in requested) {
-            val match = groups.firstOrNull { group ->
-                DualOutputPlan.sameRendering(group.first().profile, item.profile)
-            }
-            if (match != null) match.add(item) else groups.add(mutableListOf(item))
+            val key = EncoderGroupPlan.key(
+                EncoderGroupPlan.Member(item.destinationId, item.profile, iframeInterval)
+            )
+            grouped.getOrPut(key) { mutableListOf() }.add(item)
         }
+        val groups = grouped.values.toList()
 
         // Everything agrees: the proven shared path. A single destination, or
         // several that want the same output, never enter the independent engine.
@@ -237,10 +263,22 @@ object DestinationRouting {
             }
         }
 
-        val bound = groups.flatMap { group -> group.map {
-            Bound(it.destinationId, it.label, it.profile, Route.INDEPENDENT_PIPELINE,
-                if (group.size > 1) group.first().destinationId else null)
-        } }
+        val groupById = groups.flatMap { group ->
+            group.map { member -> member.destinationId to group }
+        }.toMap()
+        // Preserve the caller's publish order. The plan's endpoint rows must
+        // line up with the service's primary/secondary/extra scalar handoff,
+        // even when equal profiles are non-adjacent in the selected list.
+        val bound = requested.map { item ->
+            val group = checkNotNull(groupById[item.destinationId])
+            Bound(
+                item.destinationId,
+                item.label,
+                item.profile,
+                Route.INDEPENDENT_PIPELINE,
+                if (group.size > 1) group.first().destinationId else null
+            )
+        }
         return Routed(bound, null)
     }
 
@@ -248,11 +286,17 @@ object DestinationRouting {
      * The destinations that the independent engine must be given, one per
      * distinct independent output. Empty when the session runs shared.
      */
-    fun independentOutputs(routed: Routed): List<Bound> {
+    fun independentOutputs(
+        routed: Routed,
+        iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
+    ): List<Bound> {
         val out = mutableListOf<Bound>()
+        val interval = EncoderConfig.iframeOrDefault(iframeSeconds)
+        val seen = mutableSetOf<EncoderGroupPlan.Key>()
         for (item in routed.bound) {
             if (item.route != Route.INDEPENDENT_PIPELINE) continue
-            if (out.none { DualOutputPlan.sameRendering(it.profile, item.profile) }) out.add(item)
+            val key = EncoderGroupPlan.key(EncoderGroupPlan.Member(item.destinationId, item.profile, interval))
+            if (seen.add(key)) out.add(item)
         }
         return out
     }

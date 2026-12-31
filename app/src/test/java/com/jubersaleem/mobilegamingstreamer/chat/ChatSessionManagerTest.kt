@@ -267,4 +267,22 @@ class ChatSessionManagerTest {
         assertEquals(0, plain.starts)
         assertEquals(0, plain.stops)
     }
+
+    @Test
+    fun sessionMessageCountsIgnoreDuplicatePollDeliveries() {
+        resetBus()
+        val yt = FakeProvider(ChatProviderId.YOUTUBE)
+        val (mgr, _) = manager(yt)
+        mgr.setEnabled(ChatProviderId.YOUTUBE, true)
+        val host = yt.host!!
+        val msg = ChatMessage("dup-1", ChatProviderId.YOUTUBE, "Ann", "hi", 1L)
+        host.postMessage(msg)
+        host.postMessage(msg)
+        host.postMessage(msg)
+        assertEquals(1L, mgr.sessionMessageCounts()[ChatProviderId.YOUTUBE])
+        mgr.resetSessionMessageCounts()
+        assertEquals(0L, mgr.sessionMessageCounts()[ChatProviderId.YOUTUBE])
+        host.postMessage(msg.copy(id = "dup-2"))
+        assertEquals(1L, mgr.sessionMessageCounts()[ChatProviderId.YOUTUBE])
+    }
 }

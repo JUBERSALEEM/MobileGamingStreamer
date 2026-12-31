@@ -126,7 +126,7 @@ class LiveDashboardLayoutTest {
     fun theNonTextChromeBudgetFitsTheSmallestPhone() {
         // A BUDGET of the non-text chrome only: padding, icon, dot, touch-sized
         // controls and gaps. It does not measure text, so it cannot prove that the
-        // seven-element row fits. Measured text width is device-verified (see the
+        // six-element row fits. Measured text width is device-verified (see the
         // step report). Kept so a regression in the fixed chrome is still caught.
         val density = 3f
         val m = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)

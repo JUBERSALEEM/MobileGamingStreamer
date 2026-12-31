@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 import com.pedro.rtmp.rtmp.DeliveryStats
 import com.pedro.rtmp.rtmp.successfulPacketWrite
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,7 +12,8 @@ class SessionMediaAssessmentTest {
         val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
         val video = VideoFrameLineage(1, socketClockMs = { now })
         val audio = SharedCodecSocketLineage(1, media = SharedCodecSocketLineage.Media.AUDIO)
-        val base = OutputAggregate.OutputStatus("a", OutputAggregate.OutputState.LIVE)
+        val base = OutputAggregate.OutputStatus("a", OutputAggregate.OutputState.LIVE,
+            providerIdentity = RtmpProviderIdentity.YOUTUBE)
         val evidence = AudioDeliveryHealth.Evidence(2000, AudioCaptureProgress.State.LOCAL_PROGRESS,
             AudioEncodedProgress.State.LOCAL_PROGRESS, 1, 1000)
         now = 1001
@@ -29,6 +31,7 @@ class SessionMediaAssessmentTest {
                 b, phase, capture, snapshot, v, true, evidence, a, 0, 2000, now)
         val healthy = direct()
         assertEquals(OutputAggregate.OutputState.LIVE, healthy.output.state)
+        assertEquals(RtmpProviderIdentity.YOUTUBE, healthy.output.providerIdentity)
         assertTrue(healthy.directMediaReady)
         assertFalse(direct(capture = false).directMediaReady)
         assertEquals(StreamHealth.UNKNOWN, direct(capture = false).output.health)
@@ -59,6 +62,7 @@ class SessionMediaAssessmentTest {
             sharedMatch, true, evidence, am, 0, 2000, now, lineageMatch = vm, captureRunning = true)
         assertTrue(sharedVerified.directMediaReady)
         assertEquals(OutputAggregate.OutputState.LIVE, sharedVerified.output.state)
+        assertEquals(RtmpProviderIdentity.YOUTUBE, sharedVerified.output.providerIdentity)
         assertFalse(SessionMediaAssessment.shared(base, CapturePhase.ACTIVE, snapshot,
             sharedMatch, true, evidence, am, 0, 2000, now, lineageMatch = vm, captureRunning = false).directMediaReady)
         val wrongSlot = SessionMediaAssessment.shared(base, CapturePhase.ACTIVE, snapshot,

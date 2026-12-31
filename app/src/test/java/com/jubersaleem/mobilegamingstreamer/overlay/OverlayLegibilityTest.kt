@@ -56,6 +56,20 @@ class OverlayLegibilityTest {
     fun darkBarTextIsLegibleOverBlackAndWhite() = assertLegible("DARK", DashboardColors.DARK)
 
     @Test
+    fun theTransparentOverlayGlassIsAAOverBlackAndWhite() {
+        for (alpha in listOf(HUD_PILL_ALPHA, HUD_CARD_ALPHA)) {
+            val glass = (alpha shl 24) or 0x0C0E14
+            for ((backdropName, backdrop) in listOf("black" to 0x000000, "white" to 0xFFFFFF)) {
+                val surface = over(glass, backdrop)
+                val primary = ratio(0xFFFFFFFF.toInt(), surface)
+                val secondary = ratio(0xFFFFFFFF.toInt(), surface)
+                assertTrue("overlay alpha=$alpha primary on $backdropName = $primary", primary >= 4.5)
+                assertTrue("overlay alpha=$alpha secondary on $backdropName = $secondary", secondary >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun glassAlphaIsOnTheSurfaceOnly() {
         assertEquals(0xFF, (DashboardColors.LIGHT.primaryText ushr 24) and 0xFF)
         assertEquals(0xFF, (DashboardColors.DARK.primaryText ushr 24) and 0xFF)

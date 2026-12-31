@@ -312,3 +312,11 @@ description contains `rtmp://` or a key fragment.
 - sustained fps / thermal behaviour / A-V sync over long sessions.
 
 Every one of these needs the physical device.
+
+---
+
+## Current transport workstream (2026-12-15) — Phase 02 RTMP hardening
+
+This dated addendum is **separate from the historical Phase 2 dual-output-engine report above**; it does not revise that phase's device gates. Phase 03 has not been started. See [`PHASE02_RTMP_TRANSPORT_HARDENING.md`](PHASE02_RTMP_TRANSPORT_HARDENING.md) for exact changes, commands, results, and limitations.
+
+**Local Phase 02 validation: PASS.** RTMP upstream-manifest verification, focused TLS/tunnel/policy JVM assertions, the 135-class capture contract suite (1,074 passed), audio DSP (55 passed), Python discovery (304 Python tests plus 805 nested Kotlin tests), duplicate-import scan, and whitespace check passed. No Android build, CI, physical device, external ingest endpoint, or receiver was used; those gates remain NOT VERIFIED.

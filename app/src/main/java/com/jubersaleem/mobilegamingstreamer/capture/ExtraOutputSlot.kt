@@ -61,6 +61,7 @@ class ExtraOutputSlot(
     )
     private val router = StreamCallbackRouter(driver)
     private val health = StreamHealthMonitor()
+    private val videoStall = VideoStallDetector()
     private var token: Long = -1L
 
     var url: String = ""
@@ -223,6 +224,10 @@ class ExtraOutputSlot(
         val now = clockMs()
         val sample = try {
             val generation = telemetry.transportGeneration()
+            val deliveryGen = telemetry.deliveryGeneration()
+            val videoVerdict = if (deliveryGen != null) videoStall.observe(
+                deliveryGen, telemetry.lastVideoMs(), telemetry.lastAudioMs(),
+                android.os.SystemClock.elapsedRealtime()) else null
             val observed = StreamHealthSample(
                 nowMs = now,
                 bitrateBps = bitrateBps,
@@ -241,7 +246,8 @@ class ExtraOutputSlot(
                 lastPositiveBitrateMs = lastPositiveBitrateMs,
                 lastEncoderFpsMs = lastEncoderFpsMs,
                 recovering = driver.state.phase == StreamPhase.RECONNECTING,
-                transportGeneration = generation
+                transportGeneration = generation,
+                videoStallVerdict = videoVerdict
             )
             if (telemetry.transportGeneration() != generation) return
             observed
@@ -440,4 +446,8 @@ interface ExtraOutputTelemetry {
     fun queueItems(): Int
     fun queueBytesOut(): Long
     fun congested(): Boolean
+    /** DeliveryStats generation and per-media socket-write stamps for video-specific stall detection. */
+    fun deliveryGeneration(): Long? = null
+    fun lastVideoMs(): Long? = null
+    fun lastAudioMs(): Long? = null
 }

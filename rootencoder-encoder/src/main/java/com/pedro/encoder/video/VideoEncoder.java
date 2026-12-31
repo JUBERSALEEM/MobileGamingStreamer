@@ -202,7 +202,8 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
       return true;
     } catch (Exception e) {
       Log.e(TAG, "Create VideoEncoder failed.", e);
-      this.stop();
+      releaseUnpreparedCodec(codec);
+      stopForReset();
       return false;
     }
   }
@@ -241,13 +242,28 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
     Log.i(TAG, "stopped");
   }
 
+  /** Called after the replacement codec is prepared and before it is started. */
+  public interface DiagnosticCodecGenerationHook {
+    void onReplacementCodecPrepared(long previousGeneration);
+  }
+  private volatile DiagnosticCodecGenerationHook diagnosticGenerationHook;
+
+  public void setDiagnosticGenerationHook(DiagnosticCodecGenerationHook hook) {
+    this.diagnosticGenerationHook = hook;
+  }
+
   @Override
   public boolean reset() {
     long previousGen = activeLineageGeneration;
-    stop(false);
+    stopForReset();
+    if (isRecoveryInvalidated()) return false;
     boolean result = prepareVideoEncoder(width, height, fps, bitRate, rotation, iFrameInterval, formatVideoEncoder,
         profile, level);
     if (!result) return false;
+    // Establish the replacement diagnostic generation BEFORE restart(): the new
+    // MediaCodec can emit its first format/parameter-set during start().
+    DiagnosticCodecGenerationHook hook = diagnosticGenerationHook;
+    if (hook != null) hook.onReplacementCodecPrepared(previousGen);
     restart();
     VideoCodecLineageObserver observer = lineageObserver;
     if (observer != null) {
@@ -281,35 +297,53 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
 
   @RequiresApi(api = Build.VERSION_CODES.KITKAT)
   public void setVideoBitrateOnFly(int bitrate) {
-    if (isRunning()) {
-      this.bitRate = bitrate;
-      Bundle bundle = new Bundle();
-      bundle.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate);
-      try {
-        codec.setParameters(bundle);
-      } catch (IllegalStateException e) {
-        Log.e(TAG, "encoder need be running", e);
+    MediaCodec owned = codec;
+    long gen = getCallbackOwnership().currentGeneration();
+    long lease = getCallbackOwnership().beginExecution(owned, gen);
+    if (lease == 0L) return;
+    try {
+      if (isRunning() && getCallbackOwnership().isActive(lease, owned, gen)) {
+        this.bitRate = bitrate;
+        Bundle bundle = new Bundle();
+        bundle.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate);
+        try {
+          owned.setParameters(bundle);
+        } catch (IllegalStateException e) {
+          Log.e(TAG, "encoder need be running", e);
+        }
       }
+    } finally {
+      getCallbackOwnership().endExecution(lease);
     }
   }
 
   @RequiresApi(api = Build.VERSION_CODES.KITKAT)
   public void requestKeyframe() {
-    if (isRunning()) {
-      if (spsPpsSetted && oldSps != null) {
-        Bundle bundle = new Bundle();
-        bundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-        try {
-          codec.setParameters(bundle);
-          getVideoData.onVideoInfo(oldSps, oldPps, oldVps);
-        } catch (IllegalStateException e) {
-          Log.e(TAG, "encoder need be running", e);
+    MediaCodec owned = codec;
+    long gen = getCallbackOwnership().currentGeneration();
+    long lease = getCallbackOwnership().beginExecution(owned, gen);
+    if (lease == 0L) return;
+    try {
+      if (isRunning() && getCallbackOwnership().isActive(lease, owned, gen)) {
+        if (spsPpsSetted && oldSps != null) {
+          Bundle bundle = new Bundle();
+          bundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+          try {
+            owned.setParameters(bundle);
+            if (getCallbackOwnership().isActive(lease, owned, gen)) {
+              getVideoData.onVideoInfo(oldSps, oldPps, oldVps);
+            }
+          } catch (IllegalStateException e) {
+            Log.e(TAG, "encoder need be running", e);
+          }
+        } else {
+          //You need wait until encoder generate first frame.
+          spsPpsSetted = false;
+          forceKey = true;
         }
-      } else {
-        //You need wait until encoder generate first frame.
-        spsPpsSetted = false;
-        forceKey = true;
       }
+    } finally {
+      getCallbackOwnership().endExecution(lease);
     }
   }
 
@@ -356,6 +390,11 @@ public class VideoEncoder extends BaseEncoder implements GetCameraData {
   public void forceBt709Color(boolean enabled) {
     if (prepared) throw new IllegalStateException("Encoder already prepared, this must be called before prepareVideo");
     this.forceBt709Color = enabled;
+  }
+
+  /** Whether the streaming SPS VUI patch is also applied to the recording format. */
+  public boolean isBt709Forced() {
+    return forceBt709Color;
   }
 
   @Override

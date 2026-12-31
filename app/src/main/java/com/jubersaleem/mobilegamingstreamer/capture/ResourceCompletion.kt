@@ -81,12 +81,3 @@ internal class CleanupSteps {
  */
 internal fun CaptureOwnerGate.releaseAfter(ticket: Long, completion: CompletableFuture<Unit>): CompletableFuture<Unit> =
     completion.thenApply { release(ticket); Unit }
-
-/** Serializes a complete producer/codec ownership transfer with retirement.
- * This lock is deliberately separate from the per-frame codec lock: the old
- * drain must be able to finish while a replacement waits for it. */
-internal class CodecRetirementBarrier {
-    private val lock = Any()
-    fun <T> withReplacement(action: () -> T): T = synchronized(lock, action)
-    fun <T> withRetirement(action: () -> T): T = synchronized(lock, action)
-}

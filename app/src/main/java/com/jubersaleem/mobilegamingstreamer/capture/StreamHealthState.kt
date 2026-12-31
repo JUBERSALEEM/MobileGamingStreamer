@@ -72,7 +72,10 @@ data class StreamHealthSample(
     val lastEncoderFpsMs: Long = 0L,
     val recovering: Boolean = false,
     /** Socket generation observed before and after counter collection; null means unavailable. */
-    val transportGeneration: Long? = null
+    val transportGeneration: Long? = null,
+    /** Video-specific stall verdict from DeliveryStats.lastVideoMs + generation;
+     * when present it is the ONLY authority for STALLED / progress, never bytes or bitrate. */
+    val videoStallVerdict: VideoStallDetector.Verdict? = null
 )
 
 /**

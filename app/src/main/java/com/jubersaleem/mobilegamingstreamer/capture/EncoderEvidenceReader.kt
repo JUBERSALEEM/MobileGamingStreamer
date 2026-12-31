@@ -16,7 +16,11 @@ object EncoderEvidenceReader {
         val infos: Array<MediaCodecInfo> = try {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         } catch (_: Exception) {
-            return DeviceEncoderEvidence(codecListReadable = false, hardwareAvcEncoders = emptyList())
+            return DeviceEncoderEvidence(
+                codecListReadable = false,
+                hardwareAvcEncoders = emptyList(),
+                initResults = EncoderCapabilityProbe.initResultsSnapshot()
+            )
         }
         val encoders = mutableListOf<AvcEncoderFacts>()
         val softwareEncoders = mutableListOf<AvcEncoderFacts>()
@@ -32,14 +36,22 @@ object EncoderEvidenceReader {
                     )
                 } catch (_: Exception) { unclassified = true }
                 null -> unclassified = true
-                false -> if (isSoftwareSurfaceAvcEncoder(info) == true) {
-                    try {
-                        softwareEncoders += AvcEncoderFacts(
-                            name = info.name,
-                            sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
-                            maxInstances = maxInstances(info)
-                        )
-                    } catch (_: Exception) { unclassified = true }
+                false -> {
+                    // A software surface-AVC encoder whose classification could not
+                    // be read is NOT a refusal: an unreadable codec is unknown, not
+                    // absent. Only a verified-false or a verified-true classification
+                    // may contribute to the answer.
+                    when (isSoftwareSurfaceAvcEncoder(info)) {
+                        true -> try {
+                            softwareEncoders += AvcEncoderFacts(
+                                name = info.name,
+                                sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
+                                maxInstances = maxInstances(info)
+                            )
+                        } catch (_: Exception) { unclassified = true }
+                        null -> unclassified = true
+                        false -> { }
+                    }
                 }
             }
         }
@@ -47,7 +59,9 @@ object EncoderEvidenceReader {
             codecListReadable = true,
             hardwareAvcEncoders = encoders,
             unclassifiedCodecs = unclassified,
-            initResults = EncoderCapabilityProbe.initResultsSnapshot(),
+            initResults = EncoderCapabilityProbe.initResultsSnapshot(
+                EncoderCapabilityProbe.deviceContextFingerprint(infos, codecListReadable = true)
+            ),
             softwareAvcEncoders = softwareEncoders
         )
     }

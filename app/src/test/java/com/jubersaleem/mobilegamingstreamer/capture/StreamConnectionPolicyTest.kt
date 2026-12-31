@@ -38,7 +38,11 @@ class StreamConnectionPolicyTest {
             "Error configure stream, connection reset",
             "Connection failed: timeout",
             "onStatus: NetConnection.Connect.Closed",
-            "onStatus: NetStream.Publish.Failed"
+            "onStatus: NetStream.Publish.Failed",
+            "RTMP server rejected (NetConnection.Connect.Closed)",
+            "RTMP server rejected (NetConnection.Connect.Failed)",
+            "RTMP server rejected (NetStream.Publish.Failed)",
+            "RTMP server rejected (NetStream.Failed)"
         ).forEach { reason ->
             assertTrue(reason, StreamConnectionPolicy.isRetryableReason(reason))
         }
@@ -48,7 +52,14 @@ class StreamConnectionPolicyTest {
     fun permanentServerRejectionsAreTerminal() {
         listOf(
             "onStatus: NetStream.Publish.BadName",
-            "onStatus: NetConnection.Connect.Rejected"
+            "onStatus: NetStream.Publish.Denied",
+            "onStatus: NetStream.Publish.Rejected",
+            "onStatus: NetConnection.Connect.Rejected",
+            "RTMP server rejected (NetStream.Publish.BadName)",
+            "RTMP server rejected (NetStream.Publish.Denied)",
+            "RTMP server rejected (NetStream.Publish.Rejected)",
+            "RTMP server rejected (NetConnection.Connect.Rejected)",
+            "RTMP server rejected a command"
         ).forEach { reason ->
             assertFalse(reason, StreamConnectionPolicy.isRetryableReason(reason))
             assertEquals(
@@ -66,6 +77,9 @@ class StreamConnectionPolicyTest {
     fun authAndMalformedEndpointsAreTerminal() {
         listOf(
             "Endpoint malformed, should be: rtmp://ip:port/appname/streamname",
+            "RTMP endpoint rejected (ENDPOINT_INVALID)",
+            "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at SOCKET_CONNECTING",
+            "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)",
             "Stream authentication failed. Check the stream key.",
             "Auth error from server"
         ).forEach { reason ->

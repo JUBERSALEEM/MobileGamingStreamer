@@ -235,15 +235,26 @@ data class DashboardColors(
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
 
         /**
-         * Overlay colours for the chosen palette and surface style. The surface
-         * alpha depends on the material, because the overlay sits over the game:
-         * glass and hybrid cannot blur the game, so their surfaces are more opaque.
+         * Floating HUD colours. Unlike the in-app card, the overlay sits over
+         * arbitrary gameplay, so it uses ONE smoked translucent glass surface
+         * (0x96 ≈ 59% opaque, 41% of the game visible) with fully opaque white
+         * text and icons. This hits WCAG AA 4.5:1 against both a black and a
+         * white game frame without hiding the game behind an opaque box.
+         * Theme palette accents (live, danger, luminous rim) still follow the
+         * user's chosen app palette.
          */
-        fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors =
-            fromPalette(p, surfaceAlpha = when (material) {
-                MgsMaterial.GLASS, MgsMaterial.HYBRID -> 0xEB
-                else -> 0xFF
-            })
+        fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors = DashboardColors(
+            surface = (HUD_PILL_ALPHA shl 24) or 0x0C0E14,
+            primaryText = 0xFFFFFFFF.toInt(),
+            secondaryText = 0xFFFFFFFF.toInt(),
+            separator = withAlpha(p.edge, 0x55),
+            live = 0xFF6BE7C8.toInt(),
+            danger = argbOf(p.danger),
+            iconBackground = argbOf(p.primary),
+            previewPlaceholder = argbOf(p.surfaceDeep),
+            rimLight = withAlpha(p.highlight, 0xA6),
+            rimShade = withAlpha(p.clayEdge, 0x55)
+        )
     }
 }
 
@@ -258,14 +269,9 @@ internal fun argbOf(color: Color): Int =
         ((color.green * 255f + 0.5f).toInt() shl 8) or
         (color.blue * 255f + 0.5f).toInt()
 
-/**
- * Surface alpha of the overlay card for each material. Clay keeps the shipped
- * alphas. Hybrid uses its 64% fill. Glass and neumorphism are more opaque, so
- * text stays legible over bright or busy game frames.
- */
-internal fun overlaySurfaceAlpha(material: MgsMaterial, isDark: Boolean): Int = when (material) {
-    MgsMaterial.CLAY -> if (isDark) 0xC0 else 0xB3
-    MgsMaterial.HYBRID -> 0xA3
-    MgsMaterial.GLASS -> 0xB8
-    MgsMaterial.NEUMORPHISM -> 0xD9
-}
+/** Surface alpha of the transparent HUD: 0x96 for the pill, 0xA6 for the card. */
+internal const val HUD_PILL_ALPHA = 0x96
+internal const val HUD_CARD_ALPHA = 0xA6
+
+@Suppress("UNUSED_PARAMETER")
+internal fun overlaySurfaceAlpha(material: MgsMaterial, isDark: Boolean): Int = HUD_PILL_ALPHA

@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonRow
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayIconButton
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClayStatusPill
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.ClaySubtone
@@ -60,7 +61,7 @@ fun SceneHomeCard(
     val p = LocalMgsPalette.current
     val visibleCount = scene.layers.count { it.enabled }
     ClaySurface(shape = RoundedCornerShape(30.compactCorner),
-        subtone = if (isActive) ClaySubtone.PERIWINKLE else ClaySubtone.BLUSH) {
+        subtone = if (isActive) ClaySubtone.PERIWINKLE else ClaySubtone.BLUSH, pigment = ClayPigment.forCard(0)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

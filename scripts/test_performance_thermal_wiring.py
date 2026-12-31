@@ -36,11 +36,14 @@ class PerformanceThermalWiring(unittest.TestCase):
         self.assertIn('frameClock.take', monitor)
         self.assertIn('ThermalWorkloadMonitor.previewFps', monitor)
 
-    def test_tunnel_loop_now_has_cancellable_suspension_without_extra_http(self):
+    def test_tunnel_receive_loop_uses_owned_socket_without_a_separate_poller(self):
         s = (ROOT / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt').read_text()
-        body = s.split('private suspend fun handleServerPackets(generation: Long)', 1)[1].split('private fun isAlive()', 1)[0]
-        self.assertIn('else delay(250.milliseconds)', body)
-        self.assertIn('scope.isActive && deliveryStats.isCurrent(generation) && isStreaming', body)
+        body = s.split('private suspend fun handleServerPackets(generation: Long)', 1)[1].split('private fun isAlive(generation: Long)', 1)[0]
+        self.assertIn('while (scope.isActive && isCurrentAttempt(generation))', body)
+        self.assertIn('handleMessages(generation)', body)
+        self.assertIn('if (error is RtmpTunnelWriteException)', body)
+        self.assertIn('reportReadFailure(', body)
+        self.assertNotIn('delay(250.milliseconds)', body)
         self.assertNotIn('requestRead(', body)
 
     def test_quad_buffers_reused_without_geometry_change_or_feature_removal(self):

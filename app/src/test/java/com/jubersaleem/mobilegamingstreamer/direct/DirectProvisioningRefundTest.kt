@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * P4 provisioning-settlement pins: provably unprocessed calls refund,
- * processed/ambiguous failures keep their charge.
+ * Provisioning reserves before each API attempt and never infers a refund
+ * from API reasons or ambiguous transport outcomes.
  */
 class DirectProvisioningRefundTest {
     private class FakeTransport(
@@ -51,7 +51,7 @@ class DirectProvisioningRefundTest {
             "\"monitorStream\":{\"enableMonitorStream\":false}" +
             (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
 
-    @Test fun quotaRejectionRefundsTheRefusedCall() {
+    @Test fun quotaRejectionRetainsEveryAttemptReservation() {
         val transport = FakeTransport { method, url ->
             when {
                 method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[]}")
@@ -61,18 +61,17 @@ class DirectProvisioningRefundTest {
         var ledger = 0
         val outcome = DirectProvisioning.provision(
             transport, "tok", "T", "private", "2026-11-23T00:00:00Z",
-            spend = { cost -> ledger += cost; true },
-            refund = { cost -> ledger -= cost }
+            spend = { cost -> ledger += cost; true }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Failed)
         val failed = outcome as DirectProvisioning.Outcome.Failed
-        // listStreams(1, committed) + insertStream(1, REFUNDED).
-        assertEquals(1, ledger)
-        assertEquals(1, failed.quotaSpent)
+        // Both listStreams and the rejected insert were attempted/reserved.
+        assertEquals(2, ledger)
+        assertEquals(2, failed.quotaSpent)
         assertEquals(DirectErrors.Kind.QUOTA, failed.failure.kind)
     }
 
-    @Test fun processedErrorsKeepTheirCharge() {
+    @Test fun processedErrorsRetainTheirReservations() {
         val transport = FakeTransport { method, url ->
             when {
                 method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[]}")
@@ -82,28 +81,26 @@ class DirectProvisioningRefundTest {
         var ledger = 0
         val outcome = DirectProvisioning.provision(
             transport, "tok", "T", "private", "2026-11-23T00:00:00Z",
-            spend = { cost -> ledger += cost; true },
-            refund = { cost -> ledger -= cost }
+            spend = { cost -> ledger += cost; true }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Failed)
         assertEquals(2, ledger)
         assertEquals(2, (outcome as DirectProvisioning.Outcome.Failed).quotaSpent)
     }
 
-    @Test fun transportFailuresKeepTheirCharge() {
+    @Test fun transportFailuresRetainTheirReservations() {
         val transport = FakeTransport { _, _ -> null }
         var ledger = 0
         val outcome = DirectProvisioning.provision(
             transport, "tok", "T", "private", "2026-11-23T00:00:00Z",
-            spend = { cost -> ledger += cost; true },
-            refund = { cost -> ledger -= cost }
+            spend = { cost -> ledger += cost; true }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Failed)
-        // The ambiguous first call stays charged (conservative).
+        // Keep the ambiguous first attempt reservation conservatively.
         assertEquals(1, ledger)
     }
 
-    @Test fun successfulProvisioningSettlesNet() {
+    @Test fun successfulProvisioningRetainsEveryAttemptReservation() {
         val transport = FakeTransport { method, url ->
             when {
                 method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[]}")
@@ -119,8 +116,7 @@ class DirectProvisioningRefundTest {
         var ledger = 0
         val outcome = DirectProvisioning.provision(
             transport, "tok", "T", "private", "2026-11-23T00:00:00Z",
-            spend = { cost -> ledger += cost; true },
-            refund = { cost -> ledger -= cost }
+            spend = { cost -> ledger += cost; true }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Ok)
         assertEquals(5, ledger)

@@ -1,3 +1,92 @@
+## 0.5.91-dev
+- Bump versionName from 0.5.90 to 0.5.91 and versionCode from 101 to 102 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Deep multi-stream/dual-stream quality and continuity root-cause fixes:
+  - Pacing-only `RuntimeWorkloadEvidence.Indication.HANDOFF_DEFICIT` (the render owner intentionally waiting for the next ideal deadline or a refused mailbox lease) was passed to `EncodedWorkloadGovernor` as `encoderBelowBand = true`. After 6s/10s of pure pacing accounting a healthy 60 FPS encoder was capped to 30 FPS while `MediaFormat.KEY_FRAME_RATE` stayed at 60, then recovered in +15 FPS steps and oscillated again ("stuck then running / stop play stop play"). `AsiCoordinator.encoderDeficitEvidence` now requires a proven `PRESENTATION_DEFICIT` or `ENCODER_OUTPUT_DEFICIT` before lowering encoded FPS admission.
+  - `DualOutputEngine.renderLoop` took `maxOf` over heterogeneous output clock deadlines and one shared `lastPtsNs`, mixing 60 Hz, 30 Hz and adapted 45 Hz grids into one shared timestamp sequence. That produced irregular PTS steps, variable-rate H.264 timing and receiver stutter/macroblock artifacts in dual-output sessions. Each `OutputFrameClock` now owns a single session-anchored constant-rate PTS sequence (`presentationNs(epochNs)`), preserved across `OutputPacingActuation` rollback; outputs in the same codec group start on the same grid and emit identical PTS. `BroadcastPreviewYield` now checks the maximum due-output lag instead of a shared PTS.
+  - `FloatingControlService` STOP/CANCEL used `checkNotNull(displayedAttempt)` while `broadcastActive`/`broadcastStarting`, throwing when attempt identity was unavailable and leaving the STOP button disabled until the 6s timeout fired an unscoped retry. It now falls back immediately to unscoped `requestStop`, matching `MainActivity`.
+- Added `MultiStreamQualityContinuityTest` (5 JVM tests) and updated static wiring guards. Local checks: 501 Python tests with 0 assertion failures, 9 known JVM-wrapper import errors because no local Kotlin compiler is present, 1020 Kotlin files with 0 duplicate imports, toolchain consistency 8/8, Play signing source audit PASS, release-readiness PASS. Physical-device and receiver proof remains PENDING.
+
+## 0.5.90-dev
+- Bump versionName from 0.5.89 to 0.5.90 and versionCode from 100 to 101 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Bounded STOP recovery: dual-output EGL/codec teardown that cannot prove GPU fence completion (quarantine or stalled worker) previously held the process-wide capture claim forever, leaving STOP stuck and blocking every subsequent GO LIVE with "another screen capture is running or still releasing". After a 12-second grace with no live session, the service now records the fault and restarts its own process so Android reclaims the hung native resources cleanly; a zombie `stopping` latch with no live resources no longer ignores STOP taps.
+- Floating STOP button can no longer freeze on "STOPPING…": a 6-second timeout clears the pending state, re-enables the button, and sends an unscoped STOP retry.
+- Local static/wiring checks pass (501 Python tests with 0 assertion failures, 9 known JVM-wrapper import errors because no local Kotlin compiler is present, 1018 Kotlin files with 0 duplicate imports). Physical-device proof of STOP recovery and receiver image quality remains PENDING.
+
+## 0.5.89-dev
+- Bump versionName from 0.5.88 to 0.5.89 and versionCode from 99 to 100 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Single-pass smooth pixel clarity: removed stacked unsharp passes (dual encoder-surface blit and classic SDR grade filter) that doubled halo overshoot on bright high-motion game effects; replaced hard ±0.06 / ±0.08 halo clamps with a smooth saturating limiter shared by the pure kernel and all GLSL shaders; aligned `EnhancedSdrFilterRender` sharpness onto the ungraded sample before the color curve and onto `PixelClarity.texelStep`; re-evaluate the grade on live video-source swaps.
+- Broadcast continuity and constant 60 FPS: optional preview yields to a lagging/refusing broadcast, IDRs are never soft-shed during transport backlog, keyframe retries only follow a submitted IDR, heat proxies no longer lower healthy encoded cadence, and `OutputFrameClock` absorbs ~2–3 ms capture wake jitter without skipping ideal deadlines.
+- ARCSTREAM-style global UI redesign modeled on the 27 December 2026 reference screenshots: About and Legal bottom sheets, numbered legal accordion cards with animated open/close switches, paged N/10 section reader, shared top-right vertical three-dot ACTIONS list popup, and global motion settings (Animations switch, Calm/Spring/Depth/Slide/Rise/Fade patterns, 0.75x-1.5x speed). Legal copy unchanged.
+- Local static/wiring checks pass (496 Python tests with 0 assertion failures, 9 known JVM-wrapper import errors because no local Kotlin compiler is present, 1017 Kotlin files with 0 duplicate imports). Physical-device proof of 60 FPS cadence, absence of macroblock clouds, clarity and dual-output streaming remains PENDING.
+
+## 0.5.88-dev
+- ARCSTREAM-style global UI redesign modeled on the 27 December 2026 reference screenshots: About and Legal bottom sheets, numbered legal accordion cards with animated open/close switches, paged N/10 section reader, shared top-right vertical three-dot ACTIONS list popup, and global motion settings (Animations switch, Calm/Spring/Depth/Slide/Rise/Fade patterns, 0.75x-1.5x speed). Legal copy unchanged.
+- Bump versionName from 0.5.87 to 0.5.88 and versionCode from 98 to 99 in lockstep.
+
+## 0.5.87-dev
+- Bump versionName from 0.5.86 to 0.5.87 and versionCode from 97 to 98 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Balanced smoothness and display-refresh enhancement (Phases 0–5 in `docs/SMOOTHNESS_AND_REFRESH_PHASED_PLAN_2026-12-15.md`): display-refresh-aware local monitor ceiling via pure `RefreshRatePolicy` + `DisplayRefreshProvider` (replaces five hardcoded 60 FPS preview caps; thermal/CPU/memory/audio caps and recovery hysteresis still win; encoded broadcast profiles unchanged at qualified 30/60 FPS).
+- Phase 0 evidence collectors: `dump("pipeline-probe")` now reports `audioDiagnostics=`, `thermalDiagnostics=` and `continuityDiagnostics=` (real game PCM bytes, playback state and create/start error class, freshness-stamped thermal/battery/CPU/sustained heat, per-output clock/mailbox/backlog/keyframe state); sustained aggregate multi-stream heat advisory wired to both dual and classic encoded caps (24 FPS on sustained heat); actionable game-capture refusal wording and API 37 audio-consent documentation.
+- Phase 2 decouples the local monitor from outbound submission (`NativeScenePreview` clock-gated before registry/GL work); Phase 3 derives video PTS from the ideal output-clock deadline instead of wake jitter, passes real capture acquisition age to the handoff mailbox, and restores pending frames on refused submission; Phase 4 adds pure `KeyframeRetryPolicy` bounded sync-frame escalation plus sync-frame failure diagnostics without changing backlog or ABR thresholds.
+- Local static/wiring guards pass (8/8 new wiring tests, 488 static tests with 0 assertion failures, 1012 Kotlin files with 0 duplicate imports). Physical-device probe, frame-interval histogram, game audio and multi-stream soak validation remain PENDING; no device performance claim is made.
+
+## 0.5.86-dev
+- Bump versionName from 0.5.85 to 0.5.86 and versionCode from 96 to 97 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Give every nested card, row, tile, pill and toggle its own distinct pastel/jewel pigment from the six-hue `ClayPigment` system: inner readout rows (`ClayKeyValueRow`), stat tiles (`ClayStat`), instrument bays (`ClayInstrumentBay`), toggle rows (`ClayToggleRow`), menu rows, segmented options, palette swatches, preset chips and Stream routing destination rows now each use a different hue with circular white icon pedestals and WCAG-clamped inks, matching the supplied ARCSTREAM screenshots.
+- Verified release APK compilation via CI (`51919082303`); physical-device visual, clarity, thermal and receiver validation remain PENDING.
+
+## 0.5.85-dev
+- Bump versionName from 0.5.84 to 0.5.85 and versionCode from 95 to 96 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py` for a version-bumped release APK build. Development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Upgrade claymorphism to the six-hue per-card `ClayPigment` engine (`Coral`, `Blush`, `Lavender`, `Butter`, `Sky`, `Mint`): distinct pastel/jewel clay gradients, hue-tinted shadows, circular white icon pedestals, and WCAG-safe per-card ink clamping across all 49 `ClaySurface` cards, settings/about rows, destination provider cards and stat tiles.
+- Preserve the preceding clarity-first bitrate/1s-GOP, halo-clamped pixel crispness, colourful circular clay design, no generated images and no GitHub links in app UI; full senior analysis in `docs/MULTICOLOUR_CLAY_PIGMENT_ENGINE_ANALYSIS.md`.
+- Physical-device visual, clarity, thermal and receiver validation remain PENDING.
+
+## 0.5.84-dev
+- Bump versionName from 0.5.83 to 0.5.84 and versionCode from 94 to 95 for a version-bumped APK-only release preparation; development signing identity, application ID, production signing config and streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Local JVM, Android compilation, emulator instrumentation and release APK build remain BLOCKED / NOT EXECUTED in this sandbox (no JDK/Gradle/Android SDK/emulator and no egress to Gradle/Maven/Google SDK hosts); no hosted CI was dispatched. Physical-device and receiver validation remain PENDING.
+
+## 0.5.83-dev (Phase 03B follow-up)
+- Lower dual-path CBR guard to API 21 to match classic rate control when the selected codec advertises CBR (VBR fallback preserved).
+- Align local MP4 recording csd-0 BT.709 colour metadata with patched RTMP streaming SPS/PPS on the classic path.
+- Align RootEncoder's decrementing retry budget with the bounded socket-only recovery driver's remaining attempts without disturbing sibling destinations.
+- Add framing/recovery evidence to PipelineRecording (including ABI and frame-size mismatch) and structured, redacted sections with NOT AVAILABLE handling to DiagnosticsReport/textReport; expose explicit SAVE TEXT REPORT export.
+- Add deterministic framing matrix harness and Kotlin boundary/report regressions; Android compile, physical-device and receiver proof remain BLOCKED / DEVICE PENDING.
+
+## 0.5.83-dev (Phase 03B, uncommitted)
+- Fix `H264Packet` dropping or mislabelling an IDR access unit when in-band SPS/PPS, AUD or SEI NALs precede the IDR slice; update the pinned RTMP adaptation manifest.
+- Use guarded `highp` fragment precision (mediump fallback) in all five active video shaders to avoid FP16 UV quantization at 1080p/1440p.
+- Fix asymmetric portrait background blur in `DirectSceneGlRenderer` so horizontal and vertical separable passes use the same output-pixel radius.
+- Align BT.709 colourimetry and CBR-capable rate control across the classic RootEncoder and dual `OutputPipeline` paths, including SPS VUI patching.
+- Route 20-second silent-socket stalls through the bounded socket-only reconnect driver instead of immediately terminating MediaProjection consent.
+- Add deterministic local regressions; Android compile, device screen recording, RTMP receiver capture and YouTube playback proof remain BLOCKED / DEVICE PENDING.
+
+## 0.5.83-dev
+- Fix the Phase 09 acceptance-analyzer threshold defect: COMPLETE now requires the measured value to satisfy the configured threshold; violations report FAILED, and missing evidence remains MISSING/PARTIAL with physical-device qualification still DEVICE PENDING.
+- Add boundary and negative regression coverage for reconnects, encoded cadence, PSS growth, thermal status, stalled transitions, missing metrics and non-contiguous separate exports; preserve the 3600-second single-export limit.
+- Fix Gradle Kotlin DSL compilation errors exposed by the first APK-only build attempt (`import java.io.File` to avoid the `java` extension shadowing the package; untyped `whenReady` lambda to bind the `Action` overload instead of `Closure`); production signing semantics unchanged.
+- Bump versionName from 0.5.82 to 0.5.83 and versionCode from 93 to 94 for an APK-only pre-release test build; development signing identity, application ID, production signing config and all streaming/capture/encoder/audio/RTMP/chat/overlay behavior are unchanged.
+- Physical-device, receiver, thermal, six-hour and 16 KB runtime validation remain DEVICE PENDING; Phase 06/07/08 qualification gates remain open.
+
+## 0.5.82-dev
+- Make Matte Black the fresh-install graphite identity in light and dark modes, with blue-to-indigo actions and restrained contrast-safe cyan information accents.
+- Keep all saved palette preferences—including explicit Lavender `DEFAULT`—and retain semantic green live/success, amber warning, and red danger roles.
+- Recolor Glass and ambient backdrop fields to electric blue, cyan, and indigo with reduced wash opacity; preserve selectable wallpaper and gradient direction controls.
+- Add fresh-install, two-mode contrast, semantic-status, and production host-route screenshot regression coverage.
+- Verification uses the pinned JDK 17 / Gradle 8.13 release workflow; the development signing key is not a Google Play production key. Physical-device streaming acceptance remains pending.
+
+## 0.5.81-dev
+- Refresh shared Clay, Glass, and Neumorphism theme surfaces with balanced, direction-aware gradients and palette-aware page backdrops.
+- Improve selected and disabled control states, preserve semantic action colors, and clamp primary gradient endpoints to maintain readable labels.
+- Add regression coverage for gradient direction, primary-label contrast, and dynamic theme surface rendering.
+- Fix Kotlin compilation blockers found by CI: explicit gradient-stop expansion, destination-label fallback, and provider-typed screenshot fixtures.
+- Refresh source-contract tests for the shared startup resolver, selected output plan, capability evidence, and per-output I-frame handoff.
+- Android release APK build and physical-device validation are pending; this entry is for a pre-release test build only.
+
+## 0.5.80-dev
+- Candidate version bump from 0.5.79 (versionCode 90) to 0.5.80 (versionCode 91) for Android verification.
+- Production Kotlin compiler errors found by Android CI have been corrected in source; a fresh build is required before any Android compilation or APK claim.
+- Physical-device, BGMI and receiver validation remain pending; no device or receiver pass is claimed.
+
 ## 0.5.79-dev
 - Restore Android compilation for startup-profile review and the shared-encoder transaction reporting path.
 - Refine Sky Blue Clay tones and honor the selected card gradient direction.

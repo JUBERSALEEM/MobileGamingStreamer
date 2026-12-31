@@ -1,13 +1,19 @@
-# Master Phase Execution Status
+# Master Phase Execution Status (historical Phase 0–6 record)
 
-Cumulative record required by the master execution directive. It exists so
-a later cycle can resume without re-deriving context, and so nothing is
-ever claimed as "working" merely because a build went green.
+This file preserves the original Phase 0–6 execution history; its branch name,
+commit references, and CI run IDs below are historical, not the active branch's
+current status. The current candidate's hosted Android build/package evidence
+and open physical-device/receiver gates are recorded in
+[`PHASE10_ANDROID_INTEGRATION.md`](PHASE10_ANDROID_INTEGRATION.md) and the
+**Current release verification** addendum in
+[`PHASE_COMPLETION_LEDGER.md`](PHASE_COMPLETION_LEDGER.md). Phase 07–09 plans
+and results remain in their phase-specific documents.
 
-Branch: `arena/6bf9f13d-mobilegamingstreamer`
+Original branch for the historical record: `arena/6bf9f13d-mobilegamingstreamer`.
+Current work branch: `arena/5d8f3871-mobilegamingstreamer`.
 Labels used: **CODE VERIFIED · UNIT TESTED · INTEGRATION TESTED · CI
 VERIFIED · EMULATOR VERIFIED · PHYSICAL DEVICE VERIFIED · NOT VERIFIED ·
-BLOCKED**
+BLOCKED**. Emulator evidence is never physical-device or receiver evidence.
 
 ---
 
@@ -361,3 +367,9 @@ proof that Phase 3 works; section 4 (killing one output leaves the other
 live) is the acceptance criterion most likely to hide a defect; section 5
 guards the audio-ownership fix; section 7 closes the four dashboard
 defects; section 9 is the regression list for everything reported.
+
+---
+
+## Current workstream addendum — Phase 02 RTMP transport hardening (2026-12-15)
+
+This addendum is distinct from the historical Phase 2 dual-output engine row above. The current worktree is on `arena/5d8f3871-mobilegamingstreamer`; its pre-edit HEAD at validation was `0e1d9eee39cdac1c77503bd815e1e8191435c0a5`, with RTMP endpoint/authentication, direct/tunneled TLS, tunnel lifecycle, and JVM-harness corrections. The checkout is shallow, so local ancestry to the branch point named in the session note could not be verified. Local verification passed: RTMP manifest (69 exact + 7 adaptations), focused RTMP JVM assertions, capture contract suite (1,074 passed), audio DSP (55 passed), Python discovery (304 Python + 805 nested Kotlin tests), duplicate-import scan (978 Kotlin files, 0 duplicates), and whitespace check. Android build/CI, device, provider, and receiver proof remain NOT VERIFIED. See [`PHASE02_RTMP_TRANSPORT_HARDENING.md`](PHASE02_RTMP_TRANSPORT_HARDENING.md). Phase 03 has not been started.

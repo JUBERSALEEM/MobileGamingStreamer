@@ -16,7 +16,8 @@ import kotlin.math.min
  */
 class H264SurfaceEncoder(
     private val width: Int,
-    private val height: Int
+    private val height: Int,
+    private val initSessionId: Long = EncoderCapabilityProbe.newStandaloneInitSessionId()
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -31,41 +32,70 @@ class H264SurfaceEncoder(
 
     fun start(): Surface {
         check(codec == null) { "Encoder is already running" }
+        EncoderCapabilityProbe.beginInitSession(initSessionId)
         val selected = selectEncoder(width, height)
         frameRate = selected.second
+        // Clarity-first fallback rate for the reference-scene surface encoder.
+        val bitrateBps = if (frameRate == 60) 12_000_000 else 8_000_000
+        val iframeSeconds = EncoderConfig.DEFAULT_IFRAME_SECONDS
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, if (frameRate == 60) 8_000_000 else 5_000_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_ROTATION, 0)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-        }
+            }
         }
 
-        val encoder = MediaCodec.createByCodecName(selected.first)
+        val initAttempt = EncoderInitConfigurationContext.forEncoder(selected.first, bitrateBps, iframeSeconds)?.let { initContext ->
+            EncoderCapabilityProbe.beginInitAttempt(initSessionId, width, height, frameRate, initContext)
+        }
+        var configureAttempted = false
+        var initAttemptCompleted = false
+        var encoder: MediaCodec? = null
+        var createdSurface: Surface? = null
         try {
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = encoder.createInputSurface()
-            encoder.start()
-            codec = encoder
+            val activeEncoder = MediaCodec.createByCodecName(selected.first)
+            encoder = activeEncoder
+            configureAttempted = true
+            activeEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = activeEncoder.createInputSurface()
+            createdSurface = surface
+            activeEncoder.start()
+            EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.SUPPORTED)
+            initAttemptCompleted = true
+            codec = activeEncoder
             inputSurface = surface
             encodedFrames = 0L
             encodedBytes = 0L
             reportStartedAtMs = android.os.SystemClock.elapsedRealtime()
             running.set(true)
-            EncoderCapabilityProbe.recordInitResult(width, height, frameRate, CapabilityState.SUPPORTED)
-            drainThread = Thread({ drainOutput(encoder) }, "MGS-H264-Drain").apply {
+            drainThread = Thread({ drainOutput(activeEncoder) }, "MGS-H264-Drain").apply {
                 isDaemon = true
                 start()
             }
             Log.i(TAG, "H.264 encoder started: ${width}x${height} @ ${frameRate}fps, ${selected.first}")
             return surface
         } catch (error: Throwable) {
-            EncoderCapabilityProbe.recordInitResult(width, height, frameRate, CapabilityState.UNSUPPORTED)
-            try { encoder.stop() } catch (_: Exception) { }
-            encoder.release()
+            if (!initAttemptCompleted) {
+                if (configureAttempted) {
+                    EncoderCapabilityProbe.completeInitAttempt(initAttempt, CapabilityState.UNSUPPORTED)
+                } else {
+                    EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
+                }
+                initAttemptCompleted = true
+            }
+            running.set(false)
+            codec = null
+            inputSurface = null
+            try { encoder?.stop() } catch (_: Exception) { }
+            try { encoder?.release() } catch (_: Exception) { }
+            try { createdSurface?.release() } catch (_: Exception) { }
             throw error
+        } finally {
+            if (!initAttemptCompleted) EncoderCapabilityProbe.cancelInitAttempt(initAttempt)
         }
     }
 
@@ -109,6 +139,7 @@ class H264SurfaceEncoder(
     }
 
     fun stop() {
+        EncoderCapabilityProbe.retireInitSession(initSessionId)
         running.set(false)
         try { drainThread?.join(1_000) } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -118,9 +149,10 @@ class H264SurfaceEncoder(
         codec = null
         if (activeCodec != null) {
             try { activeCodec.stop() } catch (_: Exception) { }
-            activeCodec.release()
+            try { activeCodec.release() } catch (_: Exception) { }
         }
-        inputSurface?.release()
+        try { inputSurface?.release() } catch (_: Exception) { }
+
         inputSurface = null
         Log.i(TAG, "H.264 encoder stopped")
     }

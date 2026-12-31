@@ -87,6 +87,23 @@ class Pcm16FrameReservoirTest {
         }
     }
 
+    @Test fun contiguousFullRunsTakeFastPathAndStayByteExact() {
+        for (channels in 1..2) {
+            val frameBytes = channels * 2
+            val fifo = Pcm16FrameReservoir(channels, 20)
+            // Fill capacity to exactly the fast-path condition.
+            for (i in 0 until 10) fifo.append(ramp(2, channels, i * 2))
+            val output = ByteArray(20 * frameBytes) { 0x99.toByte() }
+            fifo.takeInto(20, output) // head=0, count=20fb, head+20fb <= 20fb -> single copy, no fill
+            assertArrayEquals(ramp(20, channels), output)
+            assertEquals(0L, fifo.droppedFrames)
+            // Second full pass — nothing buffered, silence everywhere.
+            val output2 = ByteArray(20 * frameBytes) { 0x11.toByte() }
+            fifo.takeInto(20, output2)
+            assertTrue(output2.all { it == 0.toByte() })
+        }
+    }
+
     @Test fun timestampsTrackExactSampleDurationForBothRatesOverLongRun() {
         for (rate in listOf(44100, 48000)) {
             val clock = PcmSampleClock(rate, 9_000_000_000L)

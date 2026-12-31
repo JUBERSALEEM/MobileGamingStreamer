@@ -26,6 +26,55 @@ interface HttpTransport {
 
     fun get(url: String, headers: Map<String, String> = emptyMap()): Result?
 
+    /** Optional session-fenced GET. Implementations should avoid starting if [isCurrent] is false. */
+    fun getWhileCurrent(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        isCurrent: () -> Boolean
+    ): Result? = if (isCurrent()) get(url, headers) else null
+
+    /**
+     * Session-fenced GET with an app-side signal at the transport-attempt boundary.
+     * A null result before this callback is a pre-I/O cancellation, not an attempt.
+     * Implementations with a native fence should override to signal immediately before
+     * starting request I/O; this default signals before delegating to [getWhileCurrent].
+     */
+    fun getWhileCurrent(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        isCurrent: () -> Boolean,
+        onAttemptStarted: () -> Unit
+    ): Result? {
+        var attemptSignalled = false
+        val fencedCurrent = {
+            val current = isCurrent()
+            if (current && !attemptSignalled) {
+                attemptSignalled = true
+                onAttemptStarted()
+            }
+            current
+        }
+        return getWhileCurrent(url, headers, fencedCurrent)
+    }
+
+    /** Optional session-fenced form POST; implementations should avoid starting if [isCurrent] is false. */
+    fun postFormWhileCurrent(
+        url: String,
+        fields: Map<String, String>,
+        isCurrent: () -> Boolean
+    ): Result? = if (isCurrent()) postForm(url, fields) else null
+
+    /** Optional session-fenced JSON POST; implementations should avoid starting if [isCurrent] is false. */
+    fun postJsonWhileCurrent(
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+        isCurrent: () -> Boolean
+    ): Result? = if (isCurrent()) postJson(url, headers, body) else null
+
+    /** Cancel active requests owned by this transport instance; test fakes may safely no-op. */
+    fun cancelActiveRequests() {}
+
     fun postForm(url: String, fields: Map<String, String>): Result?
 
     fun postJson(url: String, headers: Map<String, String>, body: String): Result?
@@ -42,19 +91,56 @@ internal class UrlConnectionTransport(
     // Explicit test seam. Production call sites never opt into cleartext.
     private val allowLoopbackForTests: Boolean = false
 ) : HttpTransport {
+    private val cancellationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val activeConnections = java.util.concurrent.ConcurrentHashMap.newKeySet<java.net.HttpURLConnection>()
+
     override fun wallMs(): Long = System.currentTimeMillis()
 
     override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? =
         exchange(url, "GET", headers, null)
 
-    override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? {
+    override fun getWhileCurrent(
+        url: String,
+        headers: Map<String, String>,
+        isCurrent: () -> Boolean
+    ): HttpTransport.Result? = exchange(url, "GET", headers, null, isCurrent)
+
+    override fun getWhileCurrent(
+        url: String,
+        headers: Map<String, String>,
+        isCurrent: () -> Boolean,
+        onAttemptStarted: () -> Unit
+    ): HttpTransport.Result? = exchange(url, "GET", headers, null, isCurrent, onAttemptStarted)
+
+    override fun cancelActiveRequests() {
+        cancellationGeneration.incrementAndGet()
+        for (connection in activeConnections) {
+            try { connection.disconnect() } catch (_: Exception) { }
+        }
+    }
+
+    override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? =
+        postFormWithFence(url, fields) { true }
+
+    override fun postFormWhileCurrent(
+        url: String,
+        fields: Map<String, String>,
+        isCurrent: () -> Boolean
+    ): HttpTransport.Result? = postFormWithFence(url, fields, isCurrent)
+
+    private fun postFormWithFence(
+        url: String,
+        fields: Map<String, String>,
+        isCurrent: () -> Boolean
+    ): HttpTransport.Result? {
         val body = fields.entries.joinToString("&") { (key, value) ->
             YouTubeChatApi.urlEncode(key) + "=" + YouTubeChatApi.urlEncode(value)
         }
         return exchange(
             url, "POST",
             mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body.toByteArray(Charsets.UTF_8)
+            body.toByteArray(Charsets.UTF_8),
+            isCurrent
         )
     }
 
@@ -62,32 +148,63 @@ internal class UrlConnectionTransport(
         url: String,
         headers: Map<String, String>,
         body: String
+    ): HttpTransport.Result? = postJsonWithFence(url, headers, body) { true }
+
+    override fun postJsonWhileCurrent(
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+        isCurrent: () -> Boolean
+    ): HttpTransport.Result? = postJsonWithFence(url, headers, body, isCurrent)
+
+    private fun postJsonWithFence(
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+        isCurrent: () -> Boolean
     ): HttpTransport.Result? {
         val merged = headers.toMutableMap()
         merged["Content-Type"] = "application/json; charset=UTF-8"
-        return exchange(url, "POST", merged, body.toByteArray(Charsets.UTF_8))
+        return exchange(url, "POST", merged, body.toByteArray(Charsets.UTF_8), isCurrent)
     }
 
     private fun exchange(
         url: String,
         method: String,
         headers: Map<String, String>,
-        body: ByteArray?
+        body: ByteArray?,
+        isCurrent: () -> Boolean = { true },
+        onAttemptStarted: () -> Unit = {}
     ): HttpTransport.Result? {
-        if (!isAllowedUrl(url)) return null
+        if (!isAllowedUrl(url) || !isCurrent()) return null
+        val requestGeneration = cancellationGeneration.get()
         try {
             val connection = java.net.URL(url).openConnection() as? java.net.HttpURLConnection
                 ?: return null
+            activeConnections.add(connection)
+            var attemptStarted = false
+            fun markAttemptStarted() {
+                if (attemptStarted) return
+                attemptStarted = true
+                onAttemptStarted()
+            }
             try {
+                // Cancellation may race connection creation. Register first, then check both
+                // the session fence and transport generation before any socket I/O.
+                if (cancellationGeneration.get() != requestGeneration || !isCurrent()) return null
                 connection.connectTimeout = connectTimeoutMs
                 connection.readTimeout = readTimeoutMs
                 connection.requestMethod = method
                 connection.instanceFollowRedirects = false
                 for ((key, value) in headers) connection.setRequestProperty(key, value)
                 if (body != null) {
+                    if (cancellationGeneration.get() != requestGeneration || !isCurrent()) return null
                     connection.doOutput = true
+                    markAttemptStarted()
                     connection.outputStream.use { it.write(body) }
                 }
+                if (cancellationGeneration.get() != requestGeneration || !isCurrent()) return null
+                if (body == null) markAttemptStarted()
                 val code = connection.responseCode
                 val stream = if (code in 200..299) {
                     connection.inputStream
@@ -95,6 +212,7 @@ internal class UrlConnectionTransport(
                     connection.errorStream ?: connection.inputStream
                 }
                 val text = stream?.use { readCapped(it) } ?: ""
+                if (cancellationGeneration.get() != requestGeneration || !isCurrent()) return null
                 return HttpTransport.Result(
                     code = code,
                     body = text,
@@ -103,6 +221,7 @@ internal class UrlConnectionTransport(
                     locationHeader = connection.getHeaderField("Location")
                 )
             } finally {
+                activeConnections.remove(connection)
                 connection.disconnect()
             }
         } catch (_: Exception) {

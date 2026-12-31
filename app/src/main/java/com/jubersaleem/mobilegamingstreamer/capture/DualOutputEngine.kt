@@ -155,8 +155,26 @@ internal class DualOutputEngine(
 
     /** One-shot: teardown runs exactly once even if start and the service both release. */
     private val released = AtomicBoolean(false)
+
+    /**
+     * Part 4 concurrency reservation: exactly one session start holds this through
+     * the whole start attempt (admission, EGL, render thread, bring-up). A second
+     * concurrent start() cannot allocate encoders/EGL for this session and returns
+     * honestly false instead of pretending to be ready.
+     */
+    private val startGate = SessionStartGate()
+    @Volatile private var lastStartAdmissionReason: String = ""
+    /**
+     * Per-pipeline last measured window (atMs, windowMs) from the ASI sweep — the
+     * only measurement timestamps the engine honestly knows for workload publication.
+     * Bounded by the (fixed) input list; no per-frame allocation.
+     */
+    private val lastMeasuredWindow = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
     private val releaseCompletion = ResourceCompletion()
     private val retiredReleases = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Unit>>()
+    /** Bounded, shared lifecycle for detached generations — admission is reserved
+     *  before any active generation is detached; nothing waits on the render owner. */
+    private val retirementCoordinator = RetirementCoordinator()
 
     /**
      * Why the last start() refused, naming each destination and its cause.
@@ -167,6 +185,11 @@ internal class DualOutputEngine(
     private val encodeGroups = EncoderGroupPlan.groups(inputs.map { EncoderGroupPlan.Member(it.id, it.profile, it.iframeSeconds) })
     private fun groupFor(id: String) = encodeGroups.first { group -> group.any { it.id == id } }
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
+    /** Per-group orientation: a shared-encoder leader's own profile decides its
+     * capability evidence and recovery candidate, not the first input's. */
+    private fun portraitFor(groupId: String): Boolean =
+        inputs.firstOrNull { it.id == groupId }?.profile?.orientation ==
+            com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT
     private val retiredDestinations = HashSet<String>()
     private val asi = ThermalWorkloadMonitor.asi
     private var nextThermalSampleMs = 0L
@@ -194,9 +217,48 @@ internal class DualOutputEngine(
     private val workloadTargets = HashMap<String, Int>()
     private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
     private val activeOutputClocks = ConcurrentHashMap<String, OutputFrameClock>()
+    @Volatile private var lastRenderFps: Double = 0.0
+    @Volatile private var previewSkippedForBroadcast = 0L
+
+    /** Explicit ADB-dumps-only snapshot. Source-level counters, never receiver proof. */
+    @Synchronized fun continuityDiagnostics(): String {
+        val snapshot = synchronized(frameLock) {
+            pipelines.map { pipeline ->
+                val clock = activeOutputClocks[pipeline.id]?.snapshot()
+                val c = clock?.periodNs?.let { "periodNs=$it,slackNs=${clock.slackNs},pending=${clock.pendingFrame}" } ?: "clock=NONE"
+                "${pipeline.id}:currentFps=${pipeline.output.currentFps()},$c," +
+                    "mailbox=${pipeline.presentation.mailbox.pacingLimit()}," +
+                    "backpressured=${pipeline.presentation.mailbox.backpressured}," +
+                    "backlogDropped=${pipeline.output.droppedVideoFrames}," +
+                    "keyframeGapUs=${pipeline.output.keyframeGapUs}," +
+                    "awaitingKeyframe=${pipeline.output.awaitingKeyframeNow}," +
+                    "keyframeWithheldMs=${pipeline.output.keyframeWithheldMs(android.os.SystemClock.elapsedRealtime())}," +
+                    "keyframeRequestError=${pipeline.output.keyframeRequestError}"
+            }
+        }
+        return "renderFps=${"%.1f".format(java.util.Locale.US, lastRenderFps)}," +
+            "displayMaxPreviewFps=${ThermalWorkloadMonitor.displayMaxPreviewFps}," +
+            "previewFps=${ThermalWorkloadMonitor.previewFps}," +
+            "previewSkippedForBroadcast=$previewSkippedForBroadcast," +
+            "outputs=[${snapshot.joinToString("; ")}]"
+    }
     private fun activeGroupProfile(groupId: String): DestinationProfile =
         synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId }?.profile }
             ?: inputs.first { it.id == groupId }.profile
+    /** Retained per-group health windows (fresh, generation-checked) from the last sweep —
+     * bounded (one per group leader) and read-only on the heartbeat thread. */
+    private val currentHealthWindows = java.util.concurrent.ConcurrentHashMap<String, GroupHealthWindow>()
+    /** Per-group backpressure flag captured at sweep time (leader pipeline mailbox pressure). */
+    private val currentGroupBackpressured = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    @Volatile private var lastAudioState: AudioEncodedProgress.State? = null
+    @Volatile private var lastAudioStateAtMs: Long = -1L
+    /** Real shared AAC encoder lifecycle; independent of MediaProjection consent. */
+    @Volatile private var audioEncoderActive = false
+    private fun currentAudioState(): Pair<AudioEncodedProgress.State?, Long?> =
+        lastAudioState to (if (lastAudioStateAtMs >= 0L) lastAudioStateAtMs else null)
+    fun diagnosticAudioLifecycle(): Triple<Boolean, AudioEncodedProgress.State?, Long?> =
+        Triple(audioEncoderActive && running.get() && !released.get(), lastAudioState, lastAudioStateAtMs)
+
     private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>, captureCadence: CaptureCadenceTracker) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -216,6 +278,7 @@ internal class DualOutputEngine(
         val previewAttached = NativeScenePreviewRegistry.isAttached()
         val workloadDetails = mutableMapOf<String, String>()
         val observedBackpressure = mutableMapOf<String, Long>()
+        val healthWindows = HashMap<String, GroupHealthWindow>()
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             observedBackpressure[pipeline.id] = count
@@ -238,7 +301,30 @@ internal class DualOutputEngine(
             val timestamp = videoTimestampEvidence.getOrPut(pipeline.id) { VideoTimestampEvidence() }.sample(now, snapshot)
             val window = if (generationStable) encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }
                 .sample(now, snapshot, sampleGeneration) else null
-            if (window != null) asi.observeEncodedOutput(pipeline.id, window)
+            if (window != null) {
+                lastMeasuredWindow[pipeline.id] = longArrayOf(now, window.endMs - window.startMs)
+                asi.observeEncodedOutput(pipeline.id, window)
+            }
+            // Phase 07: feed every codec GROUP (leader pipeline only) one bounded,
+            // generation-stable health window. This is the one place per sweep that
+            // samples real production evidence; no per-frame codec queries anywhere.
+            val groupLeader = groupFor(pipeline.id).first().id
+            if (groupLeader == pipeline.id && window != null) {
+                currentHealthWindows[groupLeader] = GroupHealthWindow(
+                    groupId = groupLeader,
+                    configKey = DeviceCapabilityQualification.configKey(currentW, currentH, currentFps),
+                    targetFps = currentFps,
+                    codecGeneration = sampleGeneration,
+                    windowMs = window.endMs - window.startMs,
+                    frames = window.frames,
+                    measuredAtMs = window.endMs
+                )
+                currentGroupBackpressured[groupLeader] = count > 0
+                healthWindows[groupLeader] = currentHealthWindows[groupLeader]!!
+            } else if (groupLeader == pipeline.id) {
+                currentHealthWindows.remove(groupLeader)
+                currentGroupBackpressured.remove(groupLeader)
+            }
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: currentFps,
                 RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
@@ -266,10 +352,25 @@ internal class DualOutputEngine(
         val captureAudio = audio?.capture
         val encodedAudio = audio?.encoded ?: AudioEncodedProgress.State.UNKNOWN
         val combinedAudio = combinedLocalAudio(captureAudio, encodedAudio)
+        lastAudioState = combinedAudio
+        lastAudioStateAtMs = now
         val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio,
             AsiCoordinator.AudioLegs(now, captureAudio, encodedAudio))
+        // Part 4: the ASI explains against the REAL aggregate workload, never the configured
+        // profile alone. Bounded: this is the same per-sweep data the ASI already uses, summed
+        // over encodeGroups — no extra locks, no workloadSummary() re-derivation on the render thread.
+        val aggregateConfiguredPixels = encodeGroups.sumOf { group ->
+            val rep = group.first().profile
+            val (w, h) = rep.dimensions()
+            (w.toLong() * h) * com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(rep.fps)
+        }
+        val aggregateUpload = inputs.sumOf { input ->
+            ActiveWorkloadSummary.UploadDemand.forDestination(input.profile).totalKbps
+        }
+        val aggregateLine = "${encodeGroups.size} group(s), configured=${aggregateConfiguredPixels} px/s, uplink=${aggregateUpload} kbps"
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
-            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
+            groupFor(id).map { member -> member.id to (explanation + "; " + workloadDetails.getValue(id) +
+                "; aggregate (" + aggregateLine + "); audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
         }.toMap()
         var pacingSnapshot: OutputPacingActuation.Snapshot? = null
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = { accepted ->
@@ -286,36 +387,226 @@ internal class DualOutputEngine(
             val snap = pacingSnapshot ?: return@executeWorkload false
             snap.rollback().also { restored -> if (restored) workloadTargets.putAll(snap.priorFps) }
         }) { accepted ->
-            val budgets = accepted.plan.groups
+            val budgets = accepted.plan.groups.mapValues { (_, budget) ->
+                // Smart Auto's session-wide thermal advisory (RuntimeAdaptationCoordinator /
+                // ThermalAdaptivePolicy) must bite dual-output render cadence too, just as
+                // ThermalWorkloadMonitor.effectiveEncodedCap already does on the classic
+                // shared-encoder path. This is a clamp only; it never raises an ASI cap.
+                val effective = ThermalWorkloadMonitor.effectiveEncodedCap(budget.commandedFps)
+                budget.copy(recommendedFps = minOf(budget.recommendedFps, effective),
+                    commandedFps = effective)
+            }
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) },
+                outputClocks.get(pipeline.id) ?: OutputFrameClock(pipeline.output.currentFps()).also { outputClocks[pipeline.id] = it },
                 budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
             pacingSnapshot = OutputPacingActuation.snapshot(changes)
             val submitted = OutputPacingActuation.applyBatch(changes)
             workloadTargets.putAll(submitted)
+            // Truthful evidence boundary: [commandedFps] is the applied presentation
+            // pacing cap, NOT a measured encoded FPS or a codec readback. The live
+            // MediaFormat KEY_FRAME_RATE stays at requested profile FPS; actual
+            // encoded output rate is observed separately via OutputPipeline.measuredFps()
+            // (MediaCodec output-buffer count per generation) and exposed as UNKNOWN
+            // until that measurement exists. Never report a requested or paced rate
+            // as measured encoded FPS, and never claim receiver-side playback FPS.
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
             ThermalWorkloadMonitor.publishOutputs(explanations)
             previousBackpressure.keys.retainAll(observedBackpressure.keys)
             previousBackpressure.putAll(observedBackpressure)
         }
+        sweepEncoderHealth(now, healthWindows)
         observeMediaGraphTransactions(now)
+        val gate = qualityStepGate
         for (pipeline in active) {
+            // FPS step-down is a GROUP action: only the encoder leader runs it. An
+            // isolated slow destination must never lower a shared encoder — the
+            // leader's own ASI eligibility (sustained degradation of the shared
+            // codec owner) drives it, never a non-leader member's evidence.
+            val leaderId = groupFor(pipeline.id).first().id
+            if (pipeline.id != leaderId) continue
+            // A pending Phase 07 recovery owns this group: do not start a second
+            // step-down transaction over it; the recovery plan owns the group.
+            if (recoveryControllers[leaderId]?.isPending() == true) continue
+            // An uncertain rollback blocks a competing step.
+            if (mediaGraphTransactions.hasUncertainRollback(leaderId)) continue
+            // One gate, one in flight — already owned by a live submission.
+            if (gate?.isInFlight() == true) continue
             if (asi.isProfileStepDownEligible(pipeline.id, now)) {
                 val currentProfile = synchronized(frameLock) { pipeline.profile }
-                val nextQuality = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.nextLowerQuality(currentProfile.quality)
-                if (nextQuality != null) {
-                    val defaultKbps = BitratePolicy.defaultBitrate(nextQuality, 30) / 1000
-                    val nextKbps = minOf(currentProfile.effectiveVideoBitrateKbps(), defaultKbps)
-                    val candidateProfile = currentProfile.copy(
-                        quality = nextQuality,
-                        fps = 30,
-                        videoBitrateKbps = nextKbps
+                val activeFps = pipeline.output.currentFps()
+                // Ladder-derived candidate from the active profile. No blind 30, no
+                // thermal-cap substitution: the honest lower rungs (same resolution
+                // FPS step-down, else next-lower quality at 30 fps) or null.
+                val candidate = FpsStepDownCandidateDerivation.derive(
+                    activeQuality = currentProfile.quality,
+                    activeFps = activeFps,
+                    explicitBitrateKbps = currentProfile.effectiveVideoBitrateKbps(),
+                    // No device-verification at decision time; honestly unverified.
+                    supported = { _, _ -> null }
+                )
+                if (candidate != null && gate != null) {
+                    val liveOutput = outputs[leaderId]
+                    // Fence the transaction to session/group/encoder generation/config key/tx ID.
+                    val fence = QualityStepGate.Fence(
+                        sessionId = asi.sessionId,
+                        groupId = leaderId,
+                        encoderGeneration = liveOutput?.currentEncoderGeneration() ?: -1L,
+                        configKey = liveOutput?.currentEncoderConfigKey()
                     )
-                    executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
+                    when (val outcome = gate.begin(null, candidate, RuntimeAdaptationCoordinator.Action.FPS_STEP_DOWN, now, fence)) {
+                        is QualityStepGate.BeginOutcome.Started -> {
+                            val candidateProfile = currentProfile.copy(
+                                quality = candidate.quality,
+                                fps = candidate.fps,
+                                videoBitrateKbps = candidate.videoBitrateKbps
+                            )
+                            val record = executeVideoProfileTransaction(pipeline.id, candidateProfile, now)
+                            // Gate advances exactly once per terminal record. A sync terminal
+                            // record advances immediately; a non-terminal record keeps the gate
+                            // in-flight — submission is never claimed as applied.
+                            gate.onSubmission(record, now, fence)
+                        }
+                        is QualityStepGate.BeginOutcome.Refused -> {
+                            Log.i(TAG, sanitizeDiagnosticText("[$leaderId] quality step-down refused: ${outcome.reason}"))
+                        }
+                    }
                 }
             }
         }
     }
+    /**
+     * One bounded recovery decision per sweep (every 2 s in the render owner).
+     *
+     * Feeds one real encoded-output window into the per-group bounded monitor and the
+     * evidence ledger, drains per-group bounded event counters, and — ONLY if the bounded
+     * monitor demands a replacement and the honest selection tier is verified — runs the
+     * SAME transactional switch-over path the workload/step-down logic uses. Everything
+     * is synchronous with respect to the render owner; nothing blocks it. The group is
+     * owned by the submitted replacement until it returns a terminal record, and the
+     * bounded attempt is recorded on exactly one terminal record per submitted plan.
+     */
+    private fun sweepEncoderHealth(nowMs: Long, windows: Map<String, GroupHealthWindow>) {
+        if (windows.isEmpty() || released.get() || !running.get()) return
+        val cache = producerEvidenceCache()
+        for ((leaderId, ctx) in windows) {
+            val controller = recoveryControllers[leaderId] ?: continue
+            // Mixed landscape+portrait sessions must read capability evidence
+            // for THIS group's orientation, never the first input's.
+            val evidence = cache.evidence(portraitFor(leaderId))
+            if (controller.isPending()) continue
+            val counters = recoveryCountersFor(leaderId)
+            val taken = counters.take()
+            controller.noteWindow(
+                nowMs, ctx.configKey, ctx.targetFps, ctx.windowMs, ctx.frames,
+                if (captureHealthName == "STALLED") 1 else 0,
+                taken.initFailures, taken.drainErrors, taken.formatChanges, ctx.codecGeneration
+            )
+            val currentProfile = synchronized(frameLock) {
+                pipelines.firstOrNull { it.id == leaderId }?.profile
+            } ?: inputs.firstOrNull { it.id == leaderId }?.profile ?: continue
+            val liveOutput = outputs[leaderId]
+            val selectedEncoder = liveOutput?.currentEncoderName()?.takeIf { it.isNotBlank() }
+                ?: currentProfile.encoderName
+            val decision = controller.evaluate(
+                nowMs, currentProfile.quality, currentProfile.fps, evidence,
+                encoderName = selectedEncoder,
+                iframeSeconds = liveOutput?.iframeSeconds ?: EncoderConfig.DEFAULT_IFRAME_SECONDS
+            )
+            if (decision == null || decision.plan == null) {
+                val reason = controller.lastRefusal
+                if (reason != null && recoveryLoggedRefusals.add(reason)) {
+                    Log.i(TAG, sanitizeDiagnosticText("[$leaderId] recovery not attempted: $reason"))
+                }
+                continue
+            }
+            val plan = decision.plan
+            val requestedProfile = currentProfile.copy(
+                quality = plan.targetQuality,
+                fps = plan.targetFps,
+                videoBitrateKbps = 0
+            )
+            // A rollback already in flight owns the group; the recovery plan must
+            // not be submitted over it. It is refused here at the decision point,
+            // never consumed from the bounded-attempt budget.
+            if (mediaGraphTransactions.hasUncertainRollback(leaderId)) continue
+            val gen = outputs[leaderId]?.currentEncoderGeneration() ?: continue
+            // Fence the plan to the codec generation observed at decision time: the plan
+            // cannot run against a generation that moved on. The pending fence keeps the
+            // group owned by this in-flight replacement; reconcilePendingTransactions
+            // above clears it exactly once the terminal record resolves.
+            controller.markPending(requestedProfile, gen, plan.attempt)
+            val record = executeVideoProfileTransaction(leaderId, requestedProfile, nowMs)
+            if (record.isTerminal) {
+                // Synchronously terminal: the plan never reached downstream verification.
+                // Clear the fence right away; never consume a bounded attempt for a
+                // plan that never prepared (validation rejection / superseded / expired).
+                val liveGen = outputs[leaderId]?.currentEncoderGeneration() ?: -1L
+                val stale = controller.isPendingGenerationStale(liveGen)
+                controller.clearPending()
+                val engaged = when (record.state) {
+                    // A plan that engaged the switch (rollback path, verified commit/rollback)
+                    // consumes the bounded attempt. A never-prepared candidate
+                    // (ABORTED_PREPARE_FAILED) never consumed budget.
+                    MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+                    MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
+                    MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
+                    else -> false
+                }
+                if (engaged && !stale) controller.recordAttempt(nowMs)
+            } else {
+                // The plan owns the group until the transaction concludes downstream.
+                controller.setPendingTransactionId(record.transactionId)
+            }
+        }
+        reconcilePendingTransactions(nowMs)
+    }
+
+    /**
+     * A pending replacement is owned by its terminal record: once the transaction reaches
+     * COMMITTED_DOWNSTREAM_VERIFIED (or a local rejection/rollback), the bounded attempt is
+     * recorded and the pending fence is cleared exactly once. A still-in-flight record
+     * keeps the group owned by the commit — nothing is submitted over it.
+     */
+    private fun reconcilePendingTransactions(nowMs: Long) {
+        if (recoveryControllers.isEmpty()) return
+        val snapshot = mediaGraphTransactions.snapshot()
+        for ((leaderId, controller) in recoveryControllers) {
+            if (!controller.isPending()) continue
+            val record = snapshot[controller.groupId] ?: continue
+            if (!record.isTerminal) continue
+            // The record must be the one belonging to the pending plan — never an
+            // older record for this group. Stale generations cannot commit, rollback
+            // or mutate: clear and leave the plan unresolved.
+            if (controller.pendingTransactionId() != record.transactionId) continue
+            // A pending plan fenced at a stale codec generation cannot be
+            // reconciled against the current owner: the generation moved on
+            // under the plan, so the plan is dead — clear it WITHOUT consuming
+            // the bounded attempt or mutating known-good.
+            val liveGen = outputs[leaderId]?.currentEncoderGeneration() ?: continue
+            if (controller.isPendingGenerationStale(liveGen)) {
+                controller.clearPending()
+                Log.i(TAG, "[$leaderId] stale pending recovery plan cleared")
+                continue
+            }
+            // Clear the pending fence for every terminal record: the group must be
+            // unowned by the submitted plan so the next sweep can submit again.
+            controller.clearPending()
+            // Only a plan that actually ENGAGED the switch consumes the bounded
+            // attempt. Records that never prepared, or that were rejected by
+            // validation or superseded before any switch, never spent budget.
+            val engaged = when (record.state) {
+                // A plan that engaged the switch never consumes a bounded attempt
+                // when it never prepared: validation/preparation rejection is honest
+                // evidence, not churn that must be held against the budget.
+                MediaGraphTransaction.State.ROLLBACK_UNVERIFIED,
+                MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED,
+                MediaGraphTransaction.State.ROLLED_BACK_VERIFIED -> true
+                else -> false
+            }
+            if (engaged) controller.recordAttempt(nowMs)
+        }
+    }
+
     private val mediaGraphTransactions = MediaGraphTransaction(asi.sessionId)
     internal fun mediaGraphTransactionsSnapshot(): Map<String, MediaGraphTransaction.Record> =
         mediaGraphTransactions.snapshot()
@@ -406,9 +697,18 @@ internal class DualOutputEngine(
                     if (output == null || pipeline == null || released.get() || !running.get()) return null
                     val transform = OutputTransform.resolveFor(sourceWidth, sourceHeight, requestedProfile)
                     if (transform !is OutputTransform.Result.Success) return null
-                    val candidateCodec = output.prepareCandidateCodec(requested) ?: return null
+                    val candidateCodec = output.prepareCandidateCodec(requested)
+                    // The prepare call may have completed an exact-config init attempt;
+                    // refresh the platform bundle before any later recovery decision.
+                    capabilityCache?.invalidate()
+                    if (candidateCodec == null) {
+                        recoveryCountersFor(groupId).initFailures += 1
+                        Log.i(TAG, "[$groupId] replacement codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
+                        return null
+                    }
                     if (!output.prepareVideoPublicationTransition()) {
-                        output.releaseCandidateCodec(candidateCodec)
+                        // Never detached; retire through the same coordinator path.
+                        retireUnstartedCodec(output, candidateCodec)
                         return null
                     }
                     return VideoProfileSwitchState(
@@ -425,12 +725,26 @@ internal class DualOutputEngine(
 
                 override fun switchToCandidate(candidate: VideoProfileSwitchState, requested: MediaGraphTransaction.Spec): Boolean {
                     if (output == null || pipeline == null) return false
-                    return runOnRenderOwner { output.withCodecReplacement {
-                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) return@withCodecReplacement false
+                    return runOnRenderOwner { output.withOwnershipTransfer {
+                        // Reserve retirement capacity BEFORE detaching the active generation.
+                        // Unavailable capacity keeps the stream running and defers the
+                        // replacement without blocking the render owner.
+                        val reservation = retirementCoordinator.reserve() ?: run {
+                            Log.i(TAG, "[$groupId] retirement admission exhausted; keeping current stream and deferring replacement")
+                            return@withOwnershipTransfer false
+                        }
+                        try {
+                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
+                        }
                         val windowSurface = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, candidate.codecCandidate.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
-                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@withCodecReplacement false
+                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
+                        }
                         val newPresenterToken = Any()
                         val newEncoderGeneration = output.currentEncoderGeneration() + 1L
                         val newPresentation = try {
@@ -447,14 +761,31 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
-                        val previousCodec = output.switchToCandidateCodec(candidate.codecCandidate)
-                        if (previousCodec == null) {
+                        val retired = try { output.switchToCandidateCodec(candidate.codecCandidate) } catch (error: Throwable) {
+                            Log.w(TAG, sanitizeDiagnosticText("[$groupId] codec handoff failed: ${error.message ?: error.javaClass.simpleName}")); null
+                        }
+                        if (retired != null && retired.drainFailure != null) {
+                            try { if (retired.drainFailure.get() != null) recoveryCountersFor(groupId).drainErrors += 1 } catch (_: Exception) { }
+                        }
+                        if (retired == null) {
+                            // No active generation was detached; the candidate stays
+                            // unadopted. The fresh presenter is retired on a background
+                            // worker and the candidate codec is released through the
+                            // same retirement path — never synchronously on this thread.
                             output.requestKeyframe()
                             newPresentation.retireProducer()
-                            newPresentation.awaitCompletion()
-                            return@withCodecReplacement false
+                            retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                                label = output.id, generation = 0L, drainThread = null,
+                                presenter = newPresentation,
+                                cleanup = { steps ->
+                                    steps.attempt { candidate.codecCandidate.codec.stop() }
+                                    steps.attempt { candidate.codecCandidate.codec.release() }
+                                    steps.attempt { candidate.codecCandidate.surface.release() }
+                                }))
+                            return@withOwnershipTransfer false
                         }
                         val oldPresentation = synchronized(frameLock) {
                             val old = pipeline.presentation
@@ -477,10 +808,24 @@ internal class DualOutputEngine(
                         encoderOutputEvidence.remove(groupId)
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
+                        // Cheap, non-blocking ownership handoff: the old presenter is
+                        // retired on this thread; the old codec/drain/presenter are awaited
+                        // and released on the coordinator's background worker.
                         oldPresentation.retireProducer()
-                        output.releaseCandidateCodec(previousCodec)
-                        oldPresentation.awaitCompletion()
+                        retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                            label = retired.label, generation = retired.generation,
+                            drainThread = retired.drainThread, drainFailure = retired.drainFailure, presenter = oldPresentation,
+                            cleanup = { steps ->
+                                steps.attempt { retired.codec.stop() }
+                                steps.attempt { retired.codec.release() }
+                                steps.attempt { retired.surface.release() }
+                            }))
                         true
+                        } finally {
+                            // Coverage for any throw before the reservation was retired
+                            // (e.g. switchToCandidateCodec): release the slot.
+                            if (!reservation.isRetired()) reservation.cancel()
+                        }
                     } }
                 }
 
@@ -495,21 +840,46 @@ internal class DualOutputEngine(
                 override fun rollbackToPrior(prior: MediaGraphTransaction.Spec, candidate: VideoProfileSwitchState?): Boolean {
                     if (output == null || pipeline == null) return false
                     if (candidate == null || !candidate.switched) return true
-                    val restoreCodec = output.prepareCandidateCodec(prior) ?: return false
+                    val restoreCodec = output.prepareCandidateCodec(prior)
+                    // Successful rollback codec preparation is new init evidence too.
+                    capabilityCache?.invalidate()
+                    if (restoreCodec == null) {
+                        recoveryCountersFor(groupId).initFailures += 1
+                        Log.i(TAG, "[$groupId] rollback codec init failed: ${EncoderRecoveryPolicy.refusalReason(EncoderFailureCategory.INIT_FAILURE)}")
+                        return false
+                    }
                     if (!output.prepareVideoPublicationTransition()) {
-                        output.releaseCandidateCodec(restoreCodec)
+                        // Never detached; retire through the same coordinator path.
+                        retirementCoordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+                            label = output.id, generation = 0L, drainThread = null,
+                            cleanup = { steps ->
+                                steps.attempt { restoreCodec.codec.stop() }
+                                steps.attempt { restoreCodec.codec.release() }
+                                steps.attempt { restoreCodec.surface.release() }
+                            }))
                         return false
                     }
                     var restoreAdopted = false
-                    return try { runOnRenderOwner { output.withCodecReplacement {
+                    var restoreCodecRetired = false
+                    return try { runOnRenderOwner { output.withOwnershipTransfer {
+                        // Admission first: if no retirement capacity is available the
+                        // rollback cannot proceed; the candidate stays active and the
+                        // stream keeps running.
+                        val reservation = retirementCoordinator.reserve() ?: run {
+                            Log.i(TAG, "[$groupId] retirement admission exhausted; keeping rollback candidate running")
+                            return@withOwnershipTransfer false
+                        }
+                        try {
                         if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
                         val restoreWindow = EGL14.eglCreateWindowSurface(
                             eglDisplay, eglConfig, restoreCodec.surface, intArrayOf(EGL14.EGL_NONE), 0
                         )
                         if (restoreWindow == null || restoreWindow == EGL14.EGL_NO_SURFACE) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
                         val restorePresenterToken = Any()
                         val restoreEncoderGeneration = output.currentEncoderGeneration() + 1L
@@ -527,14 +897,26 @@ internal class DualOutputEngine(
                                 diagnosticLane = output.diagnosticLane
                             )
                         } catch (_: Throwable) {
-                            return@withCodecReplacement false
+                            reservation.cancel()
+                            return@withOwnershipTransfer false
                         }
-                        val failedCodec = output.switchToCandidateCodec(restoreCodec)
-                        if (failedCodec == null) {
+                        val retired = output.switchToCandidateCodec(restoreCodec)
+                        if (retired == null) {
+                            // Rollback cannot detach: the failed candidate generation
+                            // keeps running. The fresh presenter and restore codec are
+                            // retired through the same path as the rollback itself.
                             output.requestKeyframe()
                             restorePresentation.retireProducer()
-                            restorePresentation.awaitCompletion()
-                            return@withCodecReplacement false
+                            retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                                label = output.id, generation = 0L, drainThread = null,
+                                presenter = restorePresentation,
+                                cleanup = { steps ->
+                                    steps.attempt { restoreCodec.codec.stop() }
+                                    steps.attempt { restoreCodec.codec.release() }
+                                    steps.attempt { restoreCodec.surface.release() }
+                                }))
+                            restoreCodecRetired = true
+                            return@withOwnershipTransfer false
                         }
                         restoreAdopted = true
                         val failedPresentation = synchronized(frameLock) {
@@ -562,14 +944,26 @@ internal class DualOutputEngine(
                         videoTimestampEvidence.remove(groupId)
                         workloadEvidence.remove(groupId)
                         failedPresentation.retireProducer()
-                        output.releaseCandidateCodec(failedCodec)
-                        failedPresentation.awaitCompletion()
+                        retirementCoordinator.retire(reservation, RetirementCoordinator.RetiredEncoder(
+                            label = retired.label, generation = retired.generation,
+                            drainThread = retired.drainThread, drainFailure = retired.drainFailure, presenter = failedPresentation,
+                            cleanup = { steps ->
+                                steps.attempt { retired.codec.stop() }
+                                steps.attempt { retired.codec.release() }
+                                steps.attempt { retired.surface.release() }
+                            }))
                         true
+                        } finally {
+                            // Coverage for any throw before the reservation was retired
+                            // (e.g. switchToCandidateCodec): release the slot.
+                            if (!reservation.isRetired()) reservation.cancel()
+                        }
                     } } } finally {
                         output.cancelVideoPublicationTransition()
                         // A queued render command can be cancelled before it ever
-                        // runs. The caller still owns its prepared codec then.
-                        if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)
+                        // runs. The restore codec stays unattached; retire it through
+                        // the same coordinator path.
+                        if (!restoreAdopted && !restoreCodecRetired) retireUnstartedCodec(output, restoreCodec)
                     }
                 }
 
@@ -584,13 +978,28 @@ internal class DualOutputEngine(
                 override fun cleanupCandidate(candidate: VideoProfileSwitchState?) {
                     output?.cancelVideoPublicationTransition()
                     if (candidate != null && !candidate.switched) {
-                        output?.releaseCandidateCodec(candidate.codecCandidate)
+                        retireUnstartedCodec(output!!, candidate.codecCandidate)
                     }
                 }
             }
         ).also { record ->
             asi.observeMediaTransaction(nowMs, record.transactionId, record.groupId, record.state.name, record.reason)
         }
+    }
+    /**
+     * An un-started or never-attached candidate is cleaned through the same
+     * coordinator path as a detached generation: never synchronously on the
+     * caller (never the render owner), always in the background, never before
+     * the caller is free.
+     */
+    private fun retireUnstartedCodec(output: OutputPipeline, candidate: OutputPipeline.PreparedCodecCandidate) {
+        retirementCoordinator.retireEmergency(RetirementCoordinator.RetiredEncoder(
+            label = output.id, generation = 0L, drainThread = null,
+            cleanup = { steps ->
+                steps.attempt { candidate.codec.stop() }
+                steps.attempt { candidate.codec.release() }
+                steps.attempt { candidate.surface.release() }
+            }))
     }
     private val transactionSocketEpochs = ConcurrentHashMap<Long, Long>()
     private val rollbackQualificationEpochs = ConcurrentHashMap<Long, Long>()
@@ -602,7 +1011,7 @@ internal class DualOutputEngine(
         transactionSocketEpochs.keys.retainAll(activeIds)
         rollbackQualificationEpochs.keys.retainAll(activeIds)
         if (activeTx.isEmpty()) return
-        val nowSocket = System.nanoTime() / 1_000_000L
+        val nowSocket = android.os.SystemClock.elapsedRealtime()
         for ((groupId, record) in activeTx) {
             val rollback = record.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED
             if (rollback && !record.rollbackLocallyRestored) continue
@@ -635,7 +1044,7 @@ internal class DualOutputEngine(
                 nowMs
             } else record.switchedAtMs ?: continue
             val snap = asi.snapshot()
-            // Both lineage timestamps use nanoTime's socket clock, which must
+            // Both lineage timestamps use elapsedRealtime's socket clock, which must
             // not be compared to elapsedRealtime across device suspend.
             val socketEpoch = transactionSocketEpochs.getOrPut(record.transactionId) { nowSocket }
             val verified = nonTerminal.filter { memberId ->
@@ -689,10 +1098,99 @@ internal class DualOutputEngine(
                 val eventAt = maxOf(nowMs, asi.snapshot().mediaTransactions[updated.groupId]?.updatedAtMs ?: nowMs)
                 asi.observeMediaTransaction(eventAt, updated.transactionId, updated.groupId, updated.state.name, updated.reason,
                     rollbackRequalified = rollback && updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)
+                // Session-fenced quality-step gate: a real terminal record advances the
+                // armed machine exactly once; foreign transactions are ignored inside the gate.
+                if (updated.isTerminal) {
+                    val gate = qualityStepGate
+                    if (gate != null && updated.transactionId == gate.pendingTxId()) {
+                        val liveOutput = outputs[updated.groupId]
+                        val liveFence = QualityStepGate.Fence(
+                            sessionId = asi.sessionId,
+                            groupId = updated.groupId,
+                            encoderGeneration = liveOutput?.currentEncoderGeneration() ?: -1L,
+                            configKey = liveOutput?.currentEncoderConfigKey()
+                        )
+                        val stepOutcome = gate.onTerminal(updated.transactionId, updated.state.name, nowMs, liveFence)
+                        if (stepOutcome != null) {
+                            Log.i(TAG, sanitizeDiagnosticText(
+                                "[$groupId] quality step=${stepOutcome.outcome} tx=${stepOutcome.txId} reason=${stepOutcome.reason.take(180)}"))
+                        }
+                    }
+                }
+                // Phase 07: a verified terminal transaction advances the known-good
+                // configuration for this group (commit and verified rollback alike).
+                if (updated.isTerminal && (updated.state == MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED
+                    || updated.state == MediaGraphTransaction.State.ROLLED_BACK_VERIFIED)) {
+                    val controller = recoveryControllers[updated.groupId]
+                    if (controller != null) {
+                        val profile = synchronized(frameLock) {
+                            pipelines.firstOrNull { it.id == updated.groupId }?.profile
+                        }
+                        if (profile != null) controller.markKnownGood(profile)
+                    }
+                }
             }
         }
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
+
+    // --- Phase 07: bounded, session-scoped production recovery -----------------
+    // One controller per encoder GROUP (shared codec); per-pipeline pipelines act as
+    // consumers of the group's single leader OutputPipeline. The controller owns a
+    // bounded monitor, a runtime evidence ledger, a pending-plan fence and the
+    // known-good configuration; the engine owns admission, transactions and all side effects.
+    private val recoveryControllers = java.util.HashMap<String, EncoderRecoveryController>()
+    private val recoveryCounters = java.util.HashMap<String, RecoveryCounters>()
+    private var capabilityCache: ProductionCapabilityCache? = null
+    // One session-fenced gate per engine session (shared encoder step-downs). No second
+    // loop or controller: the gate carries the MediaGraphTransaction lifecycle only.
+    private var qualityStepGate: QualityStepGate? = null
+    private val recoveryLoggedRefusals = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun producerEvidenceCache(): ProductionCapabilityCache {
+        return capabilityCache ?: ProductionCapabilityCache(readEvidence = { EncoderEvidenceReader.read() }).also { capabilityCache = it }
+    }
+    private fun recoveryCountersFor(groupId: String): RecoveryCounters =
+        recoveryCounters.getOrPut(groupId) { RecoveryCounters() }
+
+    /** Bounded event counters drained once per sweep; never per frame. */
+    private class RecoveryCounters {
+        var initFailures: Int = 0
+        var drainErrors: Int = 0
+        var formatChanges: Int = 0
+        fun take(): RecoveryCounters {
+            val snapshot = RecoveryCounters()
+            snapshot.initFailures = initFailures; snapshot.drainErrors = drainErrors
+            snapshot.formatChanges = formatChanges
+            initFailures = 0; drainErrors = 0; formatChanges = 0
+            return snapshot
+        }
+    }
+
+    private fun initializeRecoveryState() {
+        recoveryControllers.clear()
+        recoveryCounters.clear()
+        recoveryLoggedRefusals.clear()
+        capabilityCache = null
+        qualityStepGate?.cancelInFlight("session restarted", android.os.SystemClock.elapsedRealtime())
+        qualityStepGate = QualityStepGate(TransactionalQualityRecovery(asi.sessionId))
+        for (group in encodeGroups) {
+            val leader = group.first().id
+            val controller = EncoderRecoveryController(leader, portraitFor(leader), 3, 10_000L)
+            val input = inputs.firstOrNull { it.id == leader }
+            if (input != null) controller.markKnownGood(input.profile)
+            recoveryControllers[leader] = controller
+        }
+    }
+
+    private fun releaseRecoveryState() {
+        recoveryControllers.values.forEach { it.reset() }
+        recoveryControllers.clear()
+        recoveryCounters.clear()
+        recoveryLoggedRefusals.clear()
+        capabilityCache = null
+        qualityStepGate?.cancelInFlight("engine released", android.os.SystemClock.elapsedRealtime())
+        qualityStepGate = null
+    }
 
     /** Human-readable refusal from the last failed start(), for the status line. */
     fun refusalSummary(): String = refusal
@@ -727,6 +1225,9 @@ internal class DualOutputEngine(
     // One callback per projection; queued events from an old consent must not
     // resize the replacement projection or change its visibility.
     private var captureResizeCallback: android.media.projection.MediaProjection.Callback? = null
+    // Debounce Android's content-size bursts so a transient portrait/landscape
+    // flip cannot repeatedly detach and reattach the VirtualDisplay surface.
+    private val captureSizeSettler = CaptureSizeSettler()
     private fun registerResizeCallback(projection: android.media.projection.MediaProjection) {
         if (android.os.Build.VERSION.SDK_INT < 34) return
         val callback = object : android.media.projection.MediaProjection.Callback() {
@@ -737,8 +1238,11 @@ internal class DualOutputEngine(
             }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (released.get() || !running.get() || mediaProjection !== projection || captureSuspended) return
-                captureSizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
-                synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+                val settled = captureSizeSettler.observe(width, height, android.os.SystemClock.elapsedRealtime())
+                if (settled != null) {
+                    captureSizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                    synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+                }
             }
         }
         projection.registerCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -863,7 +1367,7 @@ internal class DualOutputEngine(
             // buffer must not reach them or fault an output during a stop.
             if (released.get()) return
             if (info.size > 0 && info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
+                audioSocketLineage.encoded(info.presentationTimeUs, android.os.SystemClock.elapsedRealtime())
                 audioProgress.record(info.size, info.presentationTimeUs)
             }
             // `pipelines` contains encoder-group leaders, not destinations.
@@ -891,12 +1395,92 @@ internal class DualOutputEngine(
     /** Honest live state of every output. */
     fun lifecycle(): PipelineSet = state
 
+    /**
+     * Part 4 — honest live workload publication for this engine.
+     *
+     * Built from the engine's actual runtime objects (pipeline lifecycle, encoder
+     * generations, measured FPS, exact measured window timestamps), never from saved
+     * profiles alone. Entries are UNKNOWN when no real measurement exists — never a
+     * fabricated number. This runs on the calling (main/observer) thread; it does no
+     * render-thread work.
+     */
+    fun workloadSummary(nowMs: Long = android.os.SystemClock.elapsedRealtime()): ActiveWorkloadSummary.Summary {
+        val generations = synchronized(stateLock) {
+            outputs.entries.associate { (id, output) -> id to output.currentEncoderGeneration() }
+        }
+        val rows = inputs.map { input ->
+            val output = synchronized(stateLock) { outputs[input.id] }
+            val lifecycle = synchronized(stateLock) { state.byId(input.id) }
+            val terminal = lifecycle?.state?.isTerminal == true
+            val transportUp = lifecycle?.state?.isTransportUp == true
+            val lastWindow = lastMeasuredWindow[input.id]
+            val measuredFps = if (output != null && !released.get() && running.get())
+                output.measuredFps().toInt() else 0
+            WorkloadSummaryBuilder.Input(
+                id = input.id,
+                profile = input.profile,
+                running = running.get(),
+                active = output != null,
+                terminal = terminal,
+                transportUp = transportUp,
+                measuredFps = measuredFps,
+                encoderGeneration = output?.currentEncoderGeneration() ?: 0L,
+                lastMeasuredAtMs = lastWindow?.get(0) ?: -1L,
+                windowMs = lastWindow?.get(1) ?: 0L,
+                failure = lifecycle?.failure?.describe()
+            )
+        }
+        val entries = WorkloadSummaryBuilder.entries(rows)
+        return ActiveWorkloadSummary.summarize(
+            entries,
+            nowMs,
+            currentGenerations = generations.filterValues { it > 0L })
+    }
+
+    /** Honest reason the last startup attempt refused or proceeded, for diagnostics. */
+    fun lastStartAdmissionReason(): String = lastStartAdmissionReason
+
     /** Immutable requested settings only; never exposes transport endpoints/keys. */
     fun diagnosticProfile(slot: Int): DestinationProfile? = inputs.getOrNull(slot)?.profile
+
+    /** Captured frame dims used by this engine's placements, or null before start. */
+    fun diagnosticSourceDimensions(): Pair<Int, Int>? =
+        sourceWidth.takeIf { it > 0 && sourceHeight > 0 }?.let { it to sourceHeight }
+
+    /** Actual placement handed to OutputGlProgram.draw for one destination.
+     * Null means the active path is not an OutputTransform path (e.g. reference
+     * scene) and geometry must be reported as NOT AVAILABLE. */
+    fun diagnosticActualPlacement(slot: Int): OutputTransform.Placement? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        return synchronized(frameLock) {
+            if (referenceContext != null) null
+            else pipelines.firstOrNull { it.id == id }?.placement
+        }
+    }
+
+    /** Genuinely verified codec canvas for one destination (never a requested profile). */
+    fun diagnosticVerifiedCanvas(slot: Int): Pair<Int, Int>? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        return output.verifiedCanvas()
+    }
+
+    /** Active encoder generation for one destination, for freshness checks. */
+    fun diagnosticEncoderGeneration(slot: Int): Long? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        return output.activeEncoderGeneration()
+    }
 
     fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         return synchronized(stateLock) { outputs[id] }?.deliverySnapshot()
+    }
+
+    /** Authoritative transport generation owned by this destination's OutputPipeline. */
+    fun diagnosticTransportGeneration(slot: Int): Long? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        return synchronized(stateLock) { outputs[id] }?.diagnosticTransportGeneration()
     }
 
     /** Local same-PTS capture→codec→socket correlation, not receiver playback. */
@@ -946,18 +1530,63 @@ internal class DualOutputEngine(
      *   own capture endpoint.
      */
     fun start(sourceWidth: Int, sourceHeight: Int): Boolean {
-        if (released.get()) return false
-        if (running.get()) return true
+        // Part 4 concurrency reservation: never two session starts allocating
+        // encoders/EGL for the same engine; a concurrent start() cannot overcommit.
+        val reservation = startGate.tryAcquire() ?: return false
+        try {
+            if (released.get()) return false
+            if (running.get()) return true
+            return startLocked(sourceWidth, sourceHeight)
+        } finally {
+            startGate.release(reservation)
+        }
+    }
+
+    /** Clear only this engine's owner evidence; never another owner's live evidence. */
+    private fun clearDualCodecEvidence() {
+        synchronized(stateLock) { outputs.values.toList() }.forEach { it.clearDiagnosticOwnerEvidence() }
+    }
+
+    /** Owner-scoped codec evidence for one destination, resolved to its group owner. */
+    fun diagnosticCodecEvidence(slot: Int): com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe.CodecIdentityEvidence? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val leaderId = try { groupFor(id).first().id } catch (_: Exception) { id }
+        return synchronized(stateLock) { outputs[leaderId] }?.diagnosticCodecEvidence()
+    }
+
+    private fun startLocked(sourceWidth: Int, sourceHeight: Int): Boolean {
+        // New dual engine session: clear only this engine's previous-session evidence.
+        clearDualCodecEvidence()
         // An empty input list is the capture-only instrumentation fixture;
         // it creates no codec and must not depend on encoder availability.
         if (inputs.isNotEmpty()) {
+            // Part 4: resource-aware, group-join-aware pre-admission. The batch is
+            // projected exactly as the live admission would project it, and never
+            // described as verified before any runtime evidence exists.
+            val thermal = referenceContext?.let { DeviceVitals.readThermal(it) }
+            val thermalEvidence = referenceContext?.let { DeviceVitals.readThermalConstraints(it) }
+            val sessionAdmission = SessionAdmission.evaluate(
+                inputs.map { it.id to it.profile },
+                thermalStatus = thermal,
+                thermalEvidence = thermalEvidence,
+                capacity = SessionAdmission.CapacityContext(
+                    maxDestinations = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.MAX_DESTINATIONS),
+                iframeSecondsByDestination = inputs.associate { it.id to it.iframeSeconds })
+            lastStartAdmissionReason = "${sessionAdmission.verdict}: ${sessionAdmission.reason}"
+            captureEvent("session_admission", "verdict=${sessionAdmission.verdict}; reason=${sessionAdmission.reason}; groups=${sessionAdmission.groupCount}; pixels=${sessionAdmission.workloadPixelsPerSecond}; upload=${sessionAdmission.uploadKbps}")
+            if (sessionAdmission.verdict == AdmissionDecision.Verdict.UNSUPPORTED ||
+                sessionAdmission.verdict == AdmissionDecision.Verdict.TEMPORARILY_REFUSED) {
+                captureEvent("session_admission_refused", "verdict=${sessionAdmission.verdict}")
+                refusal = "pre-admission refused (${sessionAdmission.verdict}): ${sessionAdmission.reason}"
+                return false
+            }
             val admission = EncoderWorkloadReader.evaluate(encodeGroups.map { group ->
                 val input = inputs.first { it.id == group.first().id }
                 val (w, h) = input.profile.dimensions()
                 EncoderWorkloadAdmission.Request(input.id, w, h,
                     com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(input.profile.fps),
                     input.profile.effectiveVideoBitrateKbps() * 1000, input.profile.encoderName)
-            }, referenceContext?.let { DeviceVitals.readThermal(it) })
+            }, thermal)
             captureEvent("encoder_admission", "verdict=${admission.verdict}; performancePointCoverage=${admission.performancePointsCovered}")
             if (!admission.admitted) {
                 refusal = admission.reason
@@ -965,9 +1594,12 @@ internal class DualOutputEngine(
             }
             admittedEncoders = admission.assignments
         }
+        lastMeasuredWindow.clear()
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
+        captureSizeSettler.reset(sourceWidth, sourceHeight, android.os.SystemClock.elapsedRealtime())
+        initializeRecoveryState()
 
         // Registered before display creation: Android delivers the initial content
         // size as well as later app/window rotations. Never recreate the projection.
@@ -1001,7 +1633,7 @@ internal class DualOutputEngine(
             } catch (error: RuntimeException) {
                 Log.e(TAG, "render worker failed: ${error.javaClass.simpleName}")
                 captureEvent("render_worker_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
-                for (input in inputs) failOutput(input.id, FailureReason.INTERNAL)
+                for (input in inputs) outputFaulted(input.id, "render worker failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
             } finally {
                 Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, -1)
                 ready.countDown() // setup exceptions must not strand the startup waiter
@@ -1106,7 +1738,7 @@ internal class DualOutputEngine(
                 val cause = state.byId(input.id)?.failure?.describe() ?: "not started"
                 "${input.label} ($cause)"
             }
-            Log.e(TAG, "refusing dual session: $refusal")
+            Log.e(TAG, sanitizeDiagnosticText("refusing dual session: $refusal"))
             return false
         }
 
@@ -1140,7 +1772,7 @@ internal class DualOutputEngine(
     private fun autoObservation(id: String, output: OutputPipeline?): IndependentSmartAuto.Observation? {
         output ?: return null
         val epoch = captureGeneration.get()
-        val nowSocket = System.nanoTime() / 1_000_000
+        val nowSocket = android.os.SystemClock.elapsedRealtime()
         // Audio and video must describe the same destination observation; a
         // reconnect between lineage and queue sampling cannot reuse old proof.
         val media = output.deliveryWithLineage(epoch, nowSocket, includeRates = false)
@@ -1239,6 +1871,125 @@ internal class DualOutputEngine(
         return results
     }
 
+    /**
+     * Fill honest session-scoped Smart Auto evidence from the live engine state.
+     * Bounded (one bounded pass, once per cadence) — callers must NOT call per frame.
+     * Audio evidence is retained only from the last workload sweep; streaming window
+     * evidence is deliberately left UNKNOWN here (the render thread owns that evidence).
+     */
+    @Synchronized
+    fun smartAutoInputs(nowMs: Long, ins: RuntimeAdaptationBridge.Inputs) {
+        if (!running.get() || released.get()) return
+        val groups = encodeGroups
+        var configuredPx = 0L
+        var totalMeasuredPx = 0L
+        var freshHealthy = 0
+        var unmeasured = 0
+        var degraded = 0
+        var stale = 0
+        var failed = 0
+        var groupCount = 0
+        var destinationCount = 0
+        var allFresh = true
+        var latestWindowEndMs = -1L
+        for (group in groups) {
+            val leader = group.first().id
+            val members = synchronized(frameLock) { group.map { it.id } }
+            val open = members.filter { state.byId(it)?.state?.isTerminal == false }
+            val anyFailed = members.any { state.byId(it)?.state == PipelineState.FAILED }
+            val allStopped = open.isEmpty() && members.all { state.byId(it)?.state == PipelineState.STOPPED }
+            if (allStopped) continue
+            groupCount++
+            destinationCount += open.size
+            // A group whose members have all failed is honestly FAILED — counted as such,
+            // never hidden behind the remaining window or the healthy siblings.
+            if (open.isEmpty() && anyFailed) {
+                failed++
+                allFresh = false
+                continue
+            }
+            val (w, h) = group.first().profile.dimensions()
+            val snapped = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(group.first().profile.fps)
+            configuredPx += w.toLong() * h * snapped
+            val liveLeaderOutput = outputs[leader]
+            val liveConfigKey = liveLeaderOutput?.currentEncoderConfigKey()
+            val liveGeneration = liveLeaderOutput?.currentEncoderGeneration()
+            val backpressured = currentGroupBackpressured[leader] == true
+            var classification = MultistreamHealth.classify(
+                currentHealthWindows[leader],
+                nowMs,
+                liveConfigKey,
+                liveGeneration,
+                backpressured,
+                memberFailed = false
+            )
+            // A failed sibling means this group is never FULLY healthy — cap the
+            // honest classification at OBSERVING (never HEALTHY) so healthy siblings
+            // are not inflated by degraded ones.
+            if (anyFailed && classification == GroupHealth.HEALTHY) classification = GroupHealth.OBSERVING
+            val window = currentHealthWindows[leader]
+            when (classification) {
+                GroupHealth.HEALTHY -> {
+                    freshHealthy++
+                    totalMeasuredPx += w.toLong() * h * (window!!.frames * 1000L / window.windowMs).coerceIn(1L, 120L)
+                    if (window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                }
+                GroupHealth.OBSERVING, GroupHealth.CONSTRAINED, GroupHealth.CRITICAL -> {
+                    degraded++
+                    if (window != null && window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                    allFresh = false
+                }
+                GroupHealth.STALE -> {
+                    stale++
+                    if (window != null && window.measuredAtMs > latestWindowEndMs) latestWindowEndMs = window.measuredAtMs
+                    allFresh = false
+                }
+                GroupHealth.FAILED -> {
+                    failed++
+                    allFresh = false
+                }
+                GroupHealth.UNKNOWN -> {
+                    unmeasured++
+                    allFresh = false
+                }
+            }
+        }
+        ins.groupCount = groupCount
+        ins.destinationCount = destinationCount
+        ins.freshHealthyCount = freshHealthy
+        ins.unmeasuredCount = unmeasured
+        ins.degradedCount = degraded
+        ins.staleCount = stale
+        ins.failedCount = failed
+        ins.configuredPixelsPerSecond = configuredPx
+        ins.freshMeasuredPixelsPerSecond = if (allFresh && freshHealthy == groupCount && groupCount > 0) totalMeasuredPx else null
+        ins.multistreamHasEvidence = groupCount > 0
+        ins.multistreamMeasuredAtMs = if (latestWindowEndMs >= 0L) latestWindowEndMs else null
+        // Resource-retirement capacity — informational only; NOT active destination
+        // reservations. Phase 08 destination reservations are owned by the service's
+        // JoinReservationRegistry (see RuntimeAdaptationBridge.Inputs.reservationHeld).
+        ins.retirementReservedSlots = retirementCoordinator.reservedSlots()
+
+        val active = mediaGraphTransactions.snapshot().values.filter {
+            it.state != MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED &&
+                it.state != MediaGraphTransaction.State.ROLLED_BACK_VERIFIED &&
+                it.state != MediaGraphTransaction.State.ABORTED_PREPARE_FAILED &&
+                it.state != MediaGraphTransaction.State.REJECTED_CONSTRAINTS &&
+                it.state != MediaGraphTransaction.State.REJECTED_UNSUPPORTED &&
+                it.state != MediaGraphTransaction.State.SUPERSEDED_OR_EXPIRED
+        }
+        val chosen = active.firstOrNull { it.state == MediaGraphTransaction.State.ROLLBACK_UNVERIFIED } ?: active.firstOrNull()
+        if (chosen != null) {
+            ins.transactionInFlight = true
+            ins.transactionGroupId = chosen.groupId
+            ins.transactionState = chosen.state.name
+            ins.transactionUpdatedAtMs = maxOf(chosen.startedAtMs, chosen.switchedAtMs ?: chosen.startedAtMs)
+        }
+        val (audioState, audioAtMs) = currentAudioState()
+        ins.audioState = audioState
+        ins.audioAtMs = audioAtMs
+    }
+
     data class ManualBitrateResult(val submittedMembers: Map<String, Int>, val belowFloorMembers: Map<String, Int>)
 
     /** A manual request produces at most one command per actual encoder group.
@@ -1306,18 +2057,19 @@ internal class DualOutputEngine(
             isCurrent = { running.get() && !released.get() && synchronized(frameLock) {
                 pipelines.any { it.id == groupId && it.presenterToken === token }
             } },
-            action = { for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL) }
+            action = { for (member in groupFor(groupId)) outputFaulted(member.id, "presenter failed", EncoderFailureCategory.INTERNAL) }
         )
         synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
     }
 
     /** Codec identity is checked when this event runs, not only when the
      * drain detected the error; a replacement may have won in between. */
-    private fun postEncoderFailure(owner: OutputPipeline, generation: Long, message: String) {
+    private fun postEncoderFailure(owner: OutputPipeline, generation: Long, message: String,
+        category: EncoderFailureCategory = EncoderFailureCategory.DRAIN_ERROR) {
         captureCommands.submitIfCurrent(
             isCurrent = { running.get() && !released.get() && outputs[owner.id] === owner &&
                 owner.currentEncoderGeneration() == generation },
-            action = { outputFaulted(owner.id, message) }
+            action = { outputFaulted(owner.id, message, category) }
         )
         synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
     }
@@ -1326,9 +2078,12 @@ internal class DualOutputEngine(
         val (outW, outH) = input.profile.dimensions()
         val resolution = OutputTransform.resolveFor(sourceWidth, sourceHeight, input.profile)
         if (resolution !is OutputTransform.Result.Success) {
+            // Plan-time geometry/config refusal: not an encoder fault. Routed through the
+            // failure-classification path so the honest category (INTERNAL — a refusal, not
+            // a drain or init failure) is preserved and no recovery evidence is fabricated.
             val reason = (resolution as OutputTransform.Result.Failure).rejection
-            Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
-            failOutput(input.id, FailureReason.INTERNAL)
+            Log.e(TAG, sanitizeDiagnosticText("[${input.id}] transform refused: ${reason.message()}"))
+            outputFaulted(input.id, "transform refused: ${reason.message()}", EncoderFailureCategory.INTERNAL)
             return
         }
         val placement = resolution.placement
@@ -1343,8 +2098,8 @@ internal class DualOutputEngine(
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
             encoderName = admittedEncoders.getValue(groupFor(input.id).first().id),
             transport = pipelineTransport(input.id),
-            onFatal = { message -> outputFaulted(input.id, message) },
-            onEncoderFatal = { owner, generation, message -> postEncoderFailure(owner, generation, message) },
+            onFatal = { message, category -> outputFaulted(input.id, message, category) },
+            onEncoderFatal = { owner, generation, message, category -> postEncoderFailure(owner, generation, message, category) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
@@ -1359,7 +2114,9 @@ internal class DualOutputEngine(
         if (leader != input.id) {
             val parent = outputs[leader]
             if (parent == null) {
-                output.release(); failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE); return
+                output.releaseWith(retirementCoordinator).join()
+                outputFaulted(input.id, "shared encoder leader unavailable", EncoderFailureCategory.INIT_FAILURE)
+                return
             }
             parent.attachConsumer(output)
             outputs[input.id] = output
@@ -1372,8 +2129,8 @@ internal class DualOutputEngine(
             // Honest, explicit failure for THIS pipeline only. No silent
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
-            output.release()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            output.releaseWith(retirementCoordinator).join()
+            outputFaulted(input.id, "encoder unavailable at ${outW}x$outH", EncoderFailureCategory.INIT_FAILURE)
             return
         }
 
@@ -1382,8 +2139,8 @@ internal class DualOutputEngine(
         )
         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
             Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
-            output.release()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            output.releaseWith(retirementCoordinator).join()
+            outputFaulted(input.id, "eglCreateWindowSurface failed", EncoderFailureCategory.INIT_FAILURE)
             return
         }
 
@@ -1398,8 +2155,8 @@ internal class DualOutputEngine(
                     postPresenterFailure(input.id, presenterToken)
                 }, diagnosticLane = output.diagnosticLane)
         } catch (error: Exception) {
-            output.release()
-            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            output.releaseWith(retirementCoordinator).join()
+            outputFaulted(input.id, "presenter surface failed (${error.javaClass.simpleName})", EncoderFailureCategory.INIT_FAILURE)
             return
         }
         val pipeline = Pipeline(
@@ -1418,8 +2175,7 @@ internal class DualOutputEngine(
         }
         if (!registered) {
             presentation.retireProducer()
-            output.release()
-            presentation.awaitCompletion()
+            output.releaseWith(retirementCoordinator, presentation).join()
             return
         }
         connectPipeline(input, output)
@@ -1543,7 +2299,7 @@ internal class DualOutputEngine(
         // The socket is closed outside the lock: a close may join a thread that
         // is itself waiting on these locks.
         target.closeTransport(superseded)
-        Log.w(TAG, "[$id] transport lost ($reason): ${sanitizeDiagnosticText(detail)}")
+        Log.w(TAG, sanitizeDiagnosticText("[$id] transport lost ($reason): $detail"))
         when (outcome) {
             is LossOutcome.Retrying -> callbacks.onPipelineReconnecting(id, outcome.attempt, outcome.reason)
             is LossOutcome.Failed -> callbacks.onPipelineFailed(id, outcome.reason)
@@ -1565,12 +2321,17 @@ internal class DualOutputEngine(
                     val liveOutputs = synchronized(stateLock) {
                         outputs.filterKeys { state.byId(it)?.state == PipelineState.LIVE }.toList()
                     }
+                    // Prune watchdogs for outputs that are no longer LIVE.
+                    progressWatchdogs.keys.retainAll(liveOutputs.map { it.first }.toSet())
+                    val nowVideoClockMs = android.os.SystemClock.elapsedRealtime()
                     for ((id, output) in liveOutputs) {
-                        val progress = output.transportProgress() ?: continue
-                        val stalled = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
-                            .stalled(progress.first, progress.second, android.os.SystemClock.elapsedRealtime())
-                        if (stalled) transportLost(id, progress.first, FailureReason.TRANSPORT_FAILED,
-                            "no socket byte progress for 30 seconds")
+                        val progress = output.videoDeliveryProgress() ?: continue
+                        val verdict = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
+                            .stalled(progress.first, progress.second, progress.third, nowVideoClockMs)
+                        // Only a video stall triggers video recovery; audio-only
+                        // stalls are reported separately and never mask video.
+                        if (verdict.videoStalled) transportLost(id, progress.first, FailureReason.TRANSPORT_FAILED,
+                            "no socket video write for ${VideoStallDetector.DEFAULT_STALL_MS / 1000} seconds")
                     }
                 } finally {
                     armProgressWatchdog()
@@ -1614,6 +2375,11 @@ internal class DualOutputEngine(
                     }
                 }
             }
+            // Reconnect expiry: a transport failure, not an encoder fault. The honest
+            // reason is TRANSPORT_FAILED and the expectedReconnect fence must be kept
+            // verbatim — only an output still RECONNECTING on this target/generation can
+            // fail here. The failure never feeds encoder-recovery bookkeeping (a
+            // transport reconnect is owned by the reconnect path, not the codec path).
             if (expired) failOutput(id, FailureReason.TRANSPORT_FAILED, target to priorGeneration)
             return
         }
@@ -1811,16 +2577,22 @@ internal class DualOutputEngine(
         val captureCadence = CaptureCadenceTracker()
         var reportedProjection: Any? = null
         var lastRejectedCaptureEventMs = Long.MIN_VALUE
-        var lastPtsNs = 0L
         var acceptedCaptureSequence = 0L
         var acceptedProducerTimestampNs = 0L
         // Same monotonic clock as DeliveryStats, taken only after actual acquisition.
         var acceptedCaptureAtSocketMs = -1L
+        var acceptedCaptureAtSocketNs = 0L
         var captureProvenanceKnown = false
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = activeOutputClocks
         outputClocks.clear()
         val continuousOutputs = HashSet<String>()
+        // Scene-continuous decisions are immutable while the scene revision and
+        // topology are unchanged; rebuilding them every frame re-scans the scene
+        // sources and the inputs list per pipeline per frame for zero gain.
+        val continuousSceneIds = HashSet<String>()
+        var continuousSceneRevision = Long.MIN_VALUE
+        var continuousSceneTopologyVersion = Long.MIN_VALUE
         val duePipelines = ArrayList<Pipeline>() // render-owner confined; never escapes a frame
         val retirementChanges = RenderChangeGate<PipelineSet>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
@@ -1837,6 +2609,7 @@ internal class DualOutputEngine(
                 resizeRecovery = CaptureResizeRecovery()
                 frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
                 captureCadence.reset()
+                captureSizeSettler.reset(sourceWidth, sourceHeight, android.os.SystemClock.elapsedRealtime())
                 hasLatchedFrame = false
                 captureProvenanceKnown = false
             }
@@ -1868,12 +2641,32 @@ internal class DualOutputEngine(
             } catch (failure: OutputPacingActuation.Failed) {
                 // executeWorkload has already fenced increases and marked the
                 // affected groups uncertain. Do not silently kill rendering.
-                Log.e(TAG, "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown", failure)
+                Log.e(TAG, sanitizeDiagnosticText(
+                    "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown"))
             }
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
+            val sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision
+            val topologyVersion = pipelineTopologyVersion
+            if (sceneRevision != continuousSceneRevision || topologyVersion != continuousSceneTopologyVersion) {
+                continuousSceneRevision = sceneRevision
+                continuousSceneTopologyVersion = topologyVersion
+                continuousSceneIds.clear()
+                for (pipeline in activePipelines) {
+                    if (sceneNeedsContinuousFrames(pipeline.id)) continuousSceneIds.add(pipeline.id)
+                }
+            }
             continuousOutputs.clear()
-            for (pipeline in activePipelines) {
-                if (sceneNeedsContinuousFrames(pipeline.id) || activeVideo) continuousOutputs.add(pipeline.id)
+            if (activeVideo) {
+                for (pipeline in activePipelines) continuousOutputs.add(pipeline.id)
+            } else {
+                for (pipeline in activePipelines) {
+                    // A completed transition never bumps programmeRevision; a per-frame volatile
+                    // presence check keeps a static scene from staying continuous indefinitely.
+                    if (pipeline.id in continuousSceneIds ||
+                        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(pipeline.profile.sceneId)) {
+                        continuousOutputs.add(pipeline.id)
+                    }
+                }
             }
             val wakeNowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
             val waitMs = activePipelines.minOfOrNull { pipeline ->
@@ -1910,6 +2703,7 @@ internal class DualOutputEngine(
                     val latchAt = Probe.start()
                     texture.updateTexImage()
                     texture.getTransformMatrix(producerTextureTransform)
+                    acceptedCaptureAtSocketNs = System.nanoTime()
                     captureAcquisitions.incrementAndGet()
                     lastProducerTimestampNs = texture.timestamp
                     Probe.record(Probe.Stage.CAPTURE_ACQUIRE, latchAt, ptsNs = texture.timestamp)
@@ -1926,7 +2720,7 @@ internal class DualOutputEngine(
                     captureCadence.acquired()
                     acceptedCaptureSequence++
                     acceptedProducerTimestampNs = texture.timestamp
-                    acceptedCaptureAtSocketMs = System.nanoTime() / 1_000_000L
+                    acceptedCaptureAtSocketMs = android.os.SystemClock.elapsedRealtime()
                     captureProvenanceKnown = true
                     if (!hasLatchedFrame) {
                         captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1989,7 +2783,7 @@ internal class DualOutputEngine(
                     val reason = CaptureFrameGate.failureAfterWait(everCaptured)
                     captureEvent("frame_deadline", "failure=${reason.name} waitingSinceMs=${freshness.waitingSinceMs} " +
                         "captureRebindAttempted=${resizeRecovery.attempted} freshConsentRequired=true transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
-                    Log.e(TAG, reason.describe())
+                    Log.e(TAG, sanitizeDiagnosticText(reason.describe()))
                     markCaptureSuspended(true)
                     callbacks.onCaptureInterrupted(mediaProjection, "frame_deadline_" + reason.name.lowercase())
                     continue
@@ -2004,20 +2798,30 @@ internal class DualOutputEngine(
             var activeIndex = 0
             while (activeIndex < activePipelines.size) {
                 val pipeline = activePipelines[activeIndex++]
-                if (outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) }
+                if ((outputClocks[pipeline.id] ?: OutputFrameClock(pipeline.output.currentFps()).also { outputClocks[pipeline.id] = it })
                     .take(nowNs, gotFrame || pipeline.id in continuousOutputs)) duePipelines.add(pipeline)
             }
             if (duePipelines.isEmpty()) continue
 
-            // Monotonic presentation time on one clock for every frame.
-            val ptsNs = SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)
-            lastPtsNs = ptsNs
+            // Constant-rate presentation time from EACH output's own ideal clock
+            // deadline, never the jittered wake time and never a cross-output max.
+            // Heterogeneous/adapted dual outputs (60 + 30, 45 + 30, ...) must not
+            // mix grids into one shared PTS sequence: that created irregular PTS
+            // steps, variable-rate H.264 timing and receiver stutter/macroblocks.
+            var previewLagNs = Long.MIN_VALUE
 
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
+            var allBroadcastSubmitted = true
             var dueIndex = 0
             while (dueIndex < duePipelines.size) {
                 val pipeline = duePipelines[dueIndex++]
+                val clock = outputClocks[pipeline.id]
+                val ptsBefore = clock?.lastPts() ?: -1L
+                val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L
+                // Rolling presentation lag compares this output's session-
+                // relative media PTS to elapsed wall time on the render owner.
+                previewLagNs = maxOf(previewLagNs, (nowNs - sessionEpochNs) - ptsNs)
                 workloadOffers[pipeline.id] = (workloadOffers[pipeline.id] ?: 0L) + 1
                 // Composition stays on its single owner. The codec window is NEVER
                 // current here; bounded immutable RGBA slots cross to its EGL worker.
@@ -2029,7 +2833,8 @@ internal class DualOutputEngine(
                         if (captureProvenanceKnown) acceptedCaptureSequence else 0,
                         if (captureProvenanceKnown) acceptedProducerTimestampNs else -1,
                         if (captureProvenanceKnown) acceptedCaptureAtSocketMs else -1)
-                    submitted = pipeline.presentation.submit(ptsNs) {
+                    val capturedAtNs = acceptedCaptureAtSocketNs.takeIf { it > 0L && captureProvenanceKnown }
+                    submitted = pipeline.presentation.submit(ptsNs, capturedAtNs) {
                         val drawn = drawPipeline(pipeline)
                         if (drawn && offered) pipeline.output.renderedLineage(ptsNs,
                             referenceContext == null || sceneRenderer.sampledScreen)
@@ -2038,23 +2843,39 @@ internal class DualOutputEngine(
                     if (submitted) {
                         workloadSubmissions[pipeline.id] = (workloadSubmissions[pipeline.id] ?: 0L) + 1
                         drewAny = true
+                    } else {
+                        allBroadcastSubmitted = false
+                        // Refused lease / stale frame: roll back the uncommitted PTS so
+                        // the retry stays on the exact constant-rate grid, and keep the
+                        // producer frame pending for the next due tick.
+                        clock?.rollbackPresentation(ptsBefore)
+                        outputClocks[pipeline.id]?.restorePending()
                     }
                 } catch (error: Exception) {
-                    failOutput(pipeline.id, FailureReason.INTERNAL)
+                    allBroadcastSubmitted = false
+                    clock?.rollbackPresentation(ptsBefore)
+                    outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 } finally {
                     if (offered && !submitted) pipeline.output.cancelLineage(ptsNs)
                 }
             }
-            if (drewAny) {
-                frames++
+            if (drewAny) frames++
+            // Optional monitor yields to live broadcast: it never spends GL/fence
+            // work on the render owner when an output was refused or the owner is
+            // behind its ideal presentation deadline. Display-refresh cap unchanged.
+            if (BroadcastPreviewYield.shouldDrawPreview(previewLagNs, allBroadcastSubmitted)) {
                 nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
+            } else {
+                previewSkippedForBroadcast++
             }
 
             val now = android.os.SystemClock.elapsedRealtime()
             val elapsed = now - windowStart
             if (elapsed >= 1_000L) {
-                callbacks.onRenderFps(frames * 1000.0 / elapsed)
+                val measuredFps = frames * 1000.0 / elapsed
+                lastRenderFps = measuredFps
+                callbacks.onRenderFps(measuredFps)
                 frames = 0
                 windowStart = now
             }
@@ -2092,8 +2913,21 @@ internal class DualOutputEngine(
 
     /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
     private fun applyPendingCaptureSize(): Boolean {
+        // A lone stable callback settles on a later tick; bursts that return to
+        // the live size are discarded by the settler before any surface detach.
+        captureSizeSettler.flush(android.os.SystemClock.elapsedRealtime())?.let { settled ->
+            captureSizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+        }
         val size = captureSizes.take() ?: return false
         if (!size.differsFrom(sourceWidth, sourceHeight)) return false
+        if (!CaptureSizePolicy.requiresSurfaceRebind(sourceWidth, sourceHeight, size.width, size.height)) {
+            // Same-orientation system-inset jitter: keep the attached producer
+            // intact so gameplay and the phone never flash. UV sampling uses
+            // normalized fractions, so framing stays identical.
+            captureEvent("resize_ignored_inset_jitter",
+                "requested=${size.width}x${size.height} applied=${sourceWidth}x${sourceHeight}")
+            return false
+        }
         val capture = virtualDisplay ?: return false
         // A callback sequence alone cannot distinguish a delayed notification
         // for a buffer produced before resize. Detach the old queue, retire it
@@ -2116,6 +2950,7 @@ internal class DualOutputEngine(
             callbacks.onCaptureInterrupted(mediaProjection, "resize_surface_transition_failed")
             return false
         }
+        captureSizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
         captureEvent("resize_applied")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
@@ -2137,9 +2972,14 @@ internal class DualOutputEngine(
         if (referenceContext != null) {
             val currentProfile = pipeline.profile
             val (width, height) = currentProfile.dimensions()
+            val sceneId = currentProfile.sceneId
             return sceneRenderer.draw(pipeline.id, width, height,
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(currentProfile.sceneId),
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(currentProfile.sceneId),
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(sceneId),
+                // volatile presence check first; transition() is only paid on frames
+                // where a transition is actually in flight.
+                if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.hasTransition(sceneId))
+                    com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(sceneId)
+                else null,
                 screenTexture = sharedTextureId, screenMatrix = producerTextureTransform,
                 screenWidth = sourceWidth, screenHeight = sourceHeight)
         }
@@ -2203,6 +3043,7 @@ internal class DualOutputEngine(
      * decides how to surface it.
      */
     private fun startAudio(): Boolean = synchronized(audioLifecycleLock) {
+        audioEncoderActive = false
         val source = audioSource ?: return true
         audioFailureLeg = null
         try {
@@ -2230,6 +3071,7 @@ internal class DualOutputEngine(
                 return false
             }
             encoder.start(sessionEpochNs / 1_000L)
+            audioEncoderActive = encoder.isRunning
             val inputToken = pcmIngress.bind(source, encoder)
             source.start(microphoneCallback(source, inputToken))
             bindAudioEvidence(source)
@@ -2248,6 +3090,9 @@ internal class DualOutputEngine(
     }
 
     private fun stopAudio() = synchronized(audioLifecycleLock) {
+        audioEncoderActive = false
+        lastAudioState = null
+        lastAudioStateAtMs = -1L
         pcmIngress.invalidate()
         audioEvidenceFence.invalidate()
         val steps = CleanupSteps()
@@ -2331,24 +3176,57 @@ internal class DualOutputEngine(
         val message = sanitizeDiagnosticText(error.message ?: error.javaClass.simpleName)
         val lifecycle = state.byId(id) ?: return
         if (lifecycle.state != PipelineState.LIVE) {
-            Log.w(TAG, "[$id] audio not yet deliverable: $message")
+            Log.w(TAG, sanitizeDiagnosticText("[$id] audio not yet deliverable: $message"))
             return
         }
-        Log.e(TAG, "[$id] audio delivery failed: $message")
-        outputFaulted(id, "audio delivery failed: $message")
+        // Honest classification: the audio send could not be delivered to the
+        // transport — a transport/destination write failure, never an encoder fault.
+        outputFaulted(id, "audio delivery failed: $message", EncoderFailureCategory.NETWORK)
     }
 
     /**
      * One output faulted after it was live (or while starting). Only that
      * output is failed. The session continues only if another output still runs.
+     *
+     * Every caller passes the honest category for its failure source. The
+     * category is preserved until the failure is routed: only policy-recoverable
+     * categories feed the bounded recovery bookkeeping, and no other category
+     * may trigger a codec downgrade.
      */
-    private fun outputFaulted(id: String, message: String) {
+    private fun outputFaulted(id: String, message: String, category: EncoderFailureCategory) {
         // Faults that arrive during teardown are part of the stop, not failures.
         if (released.get()) return
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
-        Log.e(TAG, "[$id] output faulted: ${sanitizeDiagnosticText(message)}")
-        failOutput(id, FailureReason.INTERNAL)
+        Log.e(TAG, sanitizeDiagnosticText("[$id] output faulted: $message (category=$category)"))
+        recordFailureCategory(category, id)
+        failOutput(id, failureReasonForCategory(category))
+    }
+
+    /** Maps a classified failure to the honest lifecycle reason used for the user-visible
+     * outcome. The category is preserved through classification; this is only the label. */
+    private fun failureReasonForCategory(category: EncoderFailureCategory): FailureReason =
+        when (category) {
+            EncoderFailureCategory.NETWORK -> FailureReason.TRANSPORT_FAILED
+            EncoderFailureCategory.AUTH_REFUSED -> FailureReason.AUTH_REFUSED
+            EncoderFailureCategory.CAPTURE_LOST -> FailureReason.CAPTURE_LOST
+            EncoderFailureCategory.INIT_FAILURE, EncoderFailureCategory.DRAIN_ERROR,
+            EncoderFailureCategory.OUTPUT_STALLED -> FailureReason.ENCODER_UNAVAILABLE
+            EncoderFailureCategory.THERMAL, EncoderFailureCategory.INTERNAL,
+            EncoderFailureCategory.UNKNOWN -> FailureReason.INTERNAL
+        }
+
+    /** Feed recovery bookkeeping ONLY for policy-recoverable categories. A drain death or
+     * an encoder init failure is real, bounded evidence; thermal/network/auth/capture/
+     * internal/unknown failures must never claim encoder-failure evidence. */
+    private fun recordFailureCategory(category: EncoderFailureCategory, id: String) {
+        if (!EncoderRecoveryPolicy.isRecoverable(category)) return
+        val counters = recoveryCountersFor(groupFor(id).first().id)
+        when (category) {
+            EncoderFailureCategory.DRAIN_ERROR -> counters.drainErrors += 1
+            EncoderFailureCategory.INIT_FAILURE -> counters.initFailures += 1
+            else -> { /* no fabricated evidence: no counters for internal/unknown/stall/thermal */ }
+        }
     }
 
     private fun initEgl(): Boolean {
@@ -2468,9 +3346,10 @@ internal class DualOutputEngine(
         for (input in inputs) {
             if (state.byId(input.id)?.state?.isTerminal == true && retiredDestinations.add(input.id)) {
                 val output = outputs[input.id] ?: continue
-                retiredReleases["destination:${input.id}"] = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
-                    Thread(task, "MGS-destination-retire").apply { isDaemon = true; start() }
-                }) { output.releaseDestination() }
+                // Same bounded retirement policy as every other cleanup path.
+                retiredReleases["destination:${input.id}"] = retirementCoordinator.retireEmergency(
+                    RetirementCoordinator.RetiredEncoder(label = input.id, generation = 0L,
+                        cleanup = { steps -> steps.attempt { output.releaseDestination() } }))
             }
         }
         val retired = synchronized(frameLock) {
@@ -2489,17 +3368,13 @@ internal class DualOutputEngine(
             EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
             pipeline.presentation.retireProducer()
             sceneRenderer.releaseOutput(pipeline.id)
-            // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
-            val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
-                Thread(task, "MGS-retire-${pipeline.id}").apply { isDaemon = true; start() }
-            }) {
-                for (member in groupFor(pipeline.id)) {
-                    if (member.id != pipeline.id) outputs.remove(member.id)?.release()
-                }
-                pipeline.output.release() // stopping codec releases native swap backpressure
-                pipeline.presentation.awaitCompletion()
+            // Whole-pipeline retirement via the shared coordinator: the render
+            // owner never waits on the old codec, drain worker or presenter worker.
+            val future = pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation)
+            for (member in groupFor(pipeline.id)) {
+                if (member.id != pipeline.id) outputs.remove(member.id)?.releaseWith(retirementCoordinator)
             }
-            retiredReleases[pipeline.id] = completion
+            retiredReleases[pipeline.id] = future
         }
         if (retired.isNotEmpty() && synchronized(frameLock) { pipelines.isEmpty() }) {
             releaseAsync()
@@ -2522,6 +3397,9 @@ internal class DualOutputEngine(
         // Stop accepting frames and wake the renderer FIRST, on the
         // caller's thread, so no new frame work starts behind our back.
         running.set(false)
+        // Close new retirement admission immediately; everything already owned
+        // must still be cleaned up through the coordinator below.
+        retirementCoordinator.close()
         captureCommands.close()
         synchronized(frameAvailableLock) {
             frameAvailableLock.notifyAll()
@@ -2553,6 +3431,8 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        clearDualCodecEvidence()
+        releaseRecoveryState()
         mediaGraphTransactions.retire(android.os.SystemClock.elapsedRealtime())
         audioSocketLineage.retire()
         val retirementSteps = CleanupSteps()
@@ -2604,6 +3484,7 @@ internal class DualOutputEngine(
         // GL objects belong to the render thread's context. Make it
         // current here (the thread has exited, but the context object is
         // still valid on this thread) before deleting anything.
+        var eglSafeToDestroy = true
         if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
             try {
                 val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
@@ -2611,18 +3492,22 @@ internal class DualOutputEngine(
                 synchronized(frameLock) {
                     for (pipeline in pipelines) {
                         retirementSteps.attempt { pipeline.presentation.retireProducer() }
-                        retirementSteps.attempt { pipeline.output.release() }
-                        retirementSteps.attempt { pipeline.presentation.awaitCompletion() }
+                        try {
+                            pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation).join()
+                        } catch (error: Throwable) {
+                            retirementSteps.attempt { throw error }
+                            eglSafeToDestroy = false
+                        }
                     }
                     pipelines.clear()
                     pipelineTopologyVersion++
                 }
-                if (current) {
+                if (current && eglSafeToDestroy) {
                     retirementSteps.attempt { nativePreview.release() }
                     retirementSteps.attempt { sceneRenderer.release() }
                     retirementSteps.attempt { renderer.release() }
                 }
-                if (current && sharedTextureId != 0) {
+                if (current && eglSafeToDestroy && sharedTextureId != 0) {
                     val textures = intArrayOf(sharedTextureId)
                     GLES20.glDeleteTextures(1, textures, 0)
                     sharedTextureId = 0
@@ -2633,13 +3518,27 @@ internal class DualOutputEngine(
             }
         } else {
             synchronized(frameLock) {
-                for (pipeline in pipelines) retirementSteps.attempt { pipeline.output.release() }
+                for (pipeline in pipelines) {
+                    try {
+                        pipeline.output.releaseWith(retirementCoordinator, pipeline.presentation).join()
+                    } catch (error: Throwable) {
+                        retirementSteps.attempt { throw error }
+                        eglSafeToDestroy = false
+                    }
+                }
                 pipelines.clear()
                 pipelineTopologyVersion++
             }
         }
 
-        for (output in outputs.values) retirementSteps.attempt { output.release() }
+        for (output in outputs.values) {
+            try {
+                output.releaseWith(retirementCoordinator).join()
+            } catch (error: Throwable) {
+                retirementSteps.attempt { throw error }
+                eglSafeToDestroy = false
+            }
+        }
         outputs.clear()
         retirementSteps.attempt { captureSurface?.release() }
         captureSurface = null
@@ -2660,7 +3559,30 @@ internal class DualOutputEngine(
         hasLatchedFrame = false
         frameAvailable = false
 
-        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+        // Await every retirement still in flight BEFORE destroying shared EGL.
+        // A retired generation that has not proven its cleanup keeps the parent
+        // display/context alive — resources are never released under a live worker.
+        for (future in retirementCoordinator.outstandingFutures()) {
+            try {
+                future.join()
+            } catch (error: Throwable) {
+                retirementSteps.attempt { throw error }
+                eglSafeToDestroy = false
+            }
+        }
+
+        // Quarantine gate: a retirement that failed its safety gates must never
+        // destroy shared EGL. Its resources are retained by the coordinator; the
+        // shutdown must keep the display/context alive and remain unfinished.
+        val quarantined = retirementCoordinator.quarantined()
+        if (quarantined.isNotEmpty()) {
+            val summary = quarantined.joinToString("; ") { "${it.label}#${it.generation}: ${it.reason.javaClass.simpleName}" }
+            Log.w(TAG, sanitizeDiagnosticText("EGL teardown withheld: quarantined retirement(s) remain: $summary"))
+            retirementSteps.attempt { throw IllegalStateException("Quarantined retirement(s) remain: $summary") }
+            eglSafeToDestroy = false
+        }
+
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglSafeToDestroy) {
             try {
                 EGL14.eglMakeCurrent(
                     eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
@@ -2675,9 +3597,13 @@ internal class DualOutputEngine(
                 Log.w(TAG, "EGL teardown: " + error.javaClass.simpleName)
             }
         }
-        scratchSurface = EGL14.EGL_NO_SURFACE
-        eglDisplay = EGL14.EGL_NO_DISPLAY
-        eglContext = EGL14.EGL_NO_CONTEXT
+        if (!eglSafeToDestroy) {
+            Log.w(TAG, "EGL display/context kept alive: retired generations remain unproven")
+        } else {
+            scratchSurface = EGL14.EGL_NO_SURFACE
+            eglDisplay = EGL14.EGL_NO_DISPLAY
+            eglContext = EGL14.EGL_NO_CONTEXT
+        }
         mutate { it.stopAll() }
         outputs.clear()
         callbacks.onAllPipelinesEnded()

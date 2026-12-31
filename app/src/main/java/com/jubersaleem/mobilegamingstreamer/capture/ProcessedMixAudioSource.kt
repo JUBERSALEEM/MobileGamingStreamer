@@ -16,11 +16,15 @@ import com.pedro.encoder.input.audio.MicrophoneManager
 import com.pedro.encoder.input.sources.audio.AudioSource
 import java.util.concurrent.ArrayBlockingQueue
 
+/** Lifecycle state of the game-playback capture leg, reported only by explicit dumpsys probe. */
+enum class PlaybackCaptureState { NOT_PREPARED, PREPARED, RUNNING, CREATE_FAILED, START_FAILED, STOPPED }
+
 /** Independent AudioRecord inputs. Only the microphone session receives AEC/NS. */
 class ProcessedMixAudioSource(
  private val projection: MediaProjection,
  private val includeGamePlayback: Boolean,
- private val microphoneAudioSource: Int = MediaRecorder.AudioSource.MIC
+ private val microphoneAudioSource: Int = MediaRecorder.AudioSource.MIC,
+ private val audioModeProvider: (() -> String)? = null
 ) : AudioSource() {
  private val micFrames=ArrayBlockingQueue<Frame>(8);private val gameFrames=ArrayBlockingQueue<Frame>(8)
  private val captureProgress = AudioCaptureProgress(includeGamePlayback)
@@ -41,6 +45,18 @@ class ProcessedMixAudioSource(
   * or has not run. Reset on every create() so a stale failure never leaks.
   */
  @Volatile var failedLeg: AudioLeg? = null
+  private set
+ /** Explicit ADB-dumps-only diagnostics; never broadcast to the UI or sent off-device. */
+ @Volatile var playbackCaptureState: PlaybackCaptureState = PlaybackCaptureState.NOT_PREPARED
+  private set
+ @Volatile var createErrorClass: String? = null
+  private set
+ @Volatile var startErrorClass: String? = null
+  private set
+ /** Real PCM bytes delivered by the playback capture callback, not an inferred gain level. */
+ @Volatile var gamePcmBytes: Long = 0L
+  private set
+ @Volatile var audioModeLabel: String = "UNKNOWN"
   private set
  private var micManager:SafeMicrophoneManager?=null
  @Volatile private var preferredInput:AudioDeviceInfo?=null
@@ -95,15 +111,27 @@ class ProcessedMixAudioSource(
   }
  }
  private val gameCallback=object:GetMicrophoneData{
-  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;captureProgress.game(frame.size);val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.processOwned(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
+  override fun inputPCMData(frame:Frame){
+   if(!running || !validFrame(frame))return
+   captureProgress.game(frame.size)
+   gamePcmBytes+=frame.size
+   val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size)
+   val data=gameProcessor?.processOwned(raw,AudioStudioStore.settings)?:raw
+   offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))
+  }
  }
  private var gameManager=SafeMicrophoneManager(gameCallback)
  override fun create(sampleRate:Int,isStereo:Boolean,echoCanceler:Boolean,noiseSuppressor:Boolean):Boolean{
   if(running){Log.w(TAG,"Refusing to reinitialize a running audio source");return false}
   // RootEncoder init() can call create twice: free prior prepared recorders as well as effects.
   releaseResources()
+  playbackCaptureState=PlaybackCaptureState.NOT_PREPARED
   captureProgress.reset()
   micFrames.clear();gameFrames.clear()
+  gamePcmBytes=0L
+  createErrorClass=null
+  startErrorClass=null
+  audioModeLabel=audioModeProvider?.invoke() ?: (if(includeGamePlayback)"PLAYBACK_MIX" else "MIC_ONLY")
   // A fresh manager also resets RootEncoder's private "created" flag after prepare-only release.
   gameManager=SafeMicrophoneManager(gameCallback)
   failedLeg=null
@@ -116,6 +144,7 @@ class ProcessedMixAudioSource(
   if(!mic.createMicrophone(microphoneAudioSource,sampleRate,isStereo,false,false)){
    Log.e(TAG,"Mic AudioRecord init failed source="+microphoneAudioSource+" accessibility="+(accessibilityService != null))
    failedLeg=AudioLeg.MICROPHONE
+   playbackCaptureState=PlaybackCaptureState.CREATE_FAILED
    releaseResources()
    return false
   }
@@ -144,8 +173,22 @@ class ProcessedMixAudioSource(
   }
   if(includeGamePlayback){
    val cfg=AudioPlaybackCaptureConfiguration.Builder(projection).addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()
-   if(!gameManager.createInternalMicrophone(cfg,sampleRate,isStereo,false,false)){Log.e(TAG,"Playback AudioRecord init failed");failedLeg=AudioLeg.GAME_AUDIO;releaseResources();return false}
+   val gameCreated=try{
+    gameManager.createInternalMicrophone(cfg,sampleRate,isStereo,false,false)
+   }catch(error:Throwable){
+    createErrorClass=error.javaClass.simpleName
+    Log.e(TAG,"Playback AudioRecord init threw "+createErrorClass)
+    false
+   }
+   if(!gameCreated){
+    Log.e(TAG,"Playback AudioRecord init failed")
+    failedLeg=AudioLeg.GAME_AUDIO
+    playbackCaptureState=PlaybackCaptureState.CREATE_FAILED
+    releaseResources()
+    return false
+   }
   }
+  playbackCaptureState=PlaybackCaptureState.PREPARED
   AudioStudioStore.attached=false
   AudioStudioStore.nativeAec=aecAttached;AudioStudioStore.nativeNs=nsAttached
   AudioStudioStore.detail="Processed split capture prepared · " + sampleRate + " Hz · " + (if(isStereo)"stereo" else "mono")
@@ -179,8 +222,8 @@ class ProcessedMixAudioSource(
   try{if(includeGamePlayback){
    val worker=Thread({mixLoop()},"MGS-AudioMixer").apply{priority=Thread.NORM_PRIORITY}
    mixerThread=worker;worker.start();gameManager.start()
-  };micManager?.start()}
-  catch(e:Exception){stop();throw IllegalStateException("Could not start split audio capture",e)}
+  };micManager?.start();playbackCaptureState=PlaybackCaptureState.RUNNING}
+  catch(e:Exception){startErrorClass=e.javaClass.simpleName;playbackCaptureState=PlaybackCaptureState.START_FAILED;stop();throw IllegalStateException("Could not start split audio capture",e)}
  }
  /** Fixed-duration mixer: consume samples, not one arbitrarily sized packet
   * from each recorder. Short packets retain their tails for the next tick.
@@ -229,7 +272,7 @@ class ProcessedMixAudioSource(
  private fun validFrame(frame:Frame):Boolean=frame.offset>=0 && frame.size>0 && frame.size%(if(isStereo)4 else 2)==0 &&
   frame.offset<=frame.buffer.size && frame.size<=frame.buffer.size-frame.offset
  private fun offerLatest(q:ArrayBlockingQueue<Frame>,f:Frame){if(!q.offer(f)){q.poll();q.offer(f)}}
- override fun stop(){running=false;output=null;mixerThread?.interrupt();releaseResources();try{mixerThread?.join(300)}catch(_:InterruptedException){Thread.currentThread().interrupt()};mixerThread=null;micFrames.clear();gameFrames.clear();output=null}
+ override fun stop(){running=false;output=null;mixerThread?.interrupt();releaseResources();if(playbackCaptureState!=PlaybackCaptureState.START_FAILED)playbackCaptureState=PlaybackCaptureState.STOPPED;try{mixerThread?.join(300)}catch(_:InterruptedException){Thread.currentThread().interrupt()};mixerThread=null;micFrames.clear();gameFrames.clear();output=null}
  /** A created effect is not necessarily enabled: check the platform status and release on failure. */
  private fun <T:AudioEffect> enableMicrophoneEffect(factory:()->T?):T?{
   val effect=runCatching{factory()}.getOrNull()?:return null

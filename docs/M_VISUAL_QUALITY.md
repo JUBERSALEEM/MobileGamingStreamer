@@ -18,8 +18,8 @@ measurement plan. M7 acceptance stays open until the S25 gates pass.
 | Surface recovery (advisory) | `SurfaceRecoveryPolicy` | No |
 | 720p/1080p/1440p profiles | Profile table + ladder | No |
 
-Defaults unchanged. Standard SDR mode installs no filter and is the
-byte-identical legacy path.
+Defaults unchanged. Standard SDR mode installs no extra grade filter; output
+crispness comes from the single-pass `PixelClarity` compositor kernel.
 
 ## M2 — Pipeline audit and placement decision
 

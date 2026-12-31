@@ -89,7 +89,7 @@ class AsiCommandExecutionTest {
         var presentation = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { presentation = it }
         val ticket = feed.begin(true)
-        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        val asi = AsiCoordinator(onDecision = { feed.publish(ticket, it) })
         fun clear(time: Long) {
             asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
@@ -282,7 +282,7 @@ class AsiCommandExecutionTest {
 
     @Test fun retiredProducerCannotGetOrPublishAnActionableWorkloadPlan() {
         var publications = 0
-        val asi = AsiCoordinator { publications++ }
+        val asi = AsiCoordinator(onDecision = { publications++ })
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1920L * 1080 * 60, false)
         assertTrue(asi.evaluateWorkload(1, listOf(sample), true).accepted)
         val before = asi.snapshot()

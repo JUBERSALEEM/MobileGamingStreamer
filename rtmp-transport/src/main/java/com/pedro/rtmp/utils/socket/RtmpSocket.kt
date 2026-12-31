@@ -28,6 +28,24 @@ package com.pedro.rtmp.utils.socket
 abstract class RtmpSocket {
 
   abstract suspend fun flush(isPacket: Boolean = false)
+
+  /**
+   * Bracket a media-packet serialization. Buffered transports use this to
+   * avoid flushing a partially serialized RTMP message from their read path.
+   */
+  open suspend fun beginPacketWrite() = Unit
+  open suspend fun endPacketWrite() = Unit
+
+  /**
+   * Flush one complete media packet and report it only after its bytes have
+   * reached the transport. Buffered transports may defer the callback until
+   * the containing HTTP request succeeds.
+   */
+  open suspend fun flushPacket(packetBytes: Int, onWritten: suspend (Int) -> Unit) {
+    flush(isPacket = true)
+    onWritten(packetBytes)
+  }
+
   abstract suspend fun connect()
   abstract suspend fun close()
   abstract fun isConnected(): Boolean

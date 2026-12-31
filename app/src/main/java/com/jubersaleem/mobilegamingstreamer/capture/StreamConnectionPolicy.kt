@@ -59,6 +59,14 @@ object StreamConnectionPolicy {
     /** Maximum socket-reconnect attempts per failure episode. */
     const val MAX_ATTEMPTS = 5
 
+    private val permanentFailureMarkers = listOf(
+        "endpoint malformed", "endpoint_invalid",
+        "tls_certificate_hostname_validation_failed", "tls_validation_failed",
+        "tls_downgrade_blocked", "auth", "rtmp server rejected a command",
+        "netconnection.connect.rejected", "netstream.publish.badname",
+        "netstream.publish.denied", "netstream.publish.rejected"
+    )
+
     /** Delay before the first reconnect attempt. */
     const val BASE_DELAY_MS = 2_000L
 
@@ -90,19 +98,16 @@ object StreamConnectionPolicy {
 
     /**
      * True when a connection-failure reason is worth retrying. Authentication
-     * failures, malformed endpoints and explicit permanent server rejections
-     * (bad stream name / rejected connection) are terminal: retrying them
-     * can never succeed and only burns battery. This mirrors RootEncoder's
-     * own `RtmpClient.shouldRetry` exclusion for malformed endpoints.
-     * Ambiguous server drops ("Closed", "Publish.Failed") stay retryable:
-     * they can be transient, and the attempt/overall bounds cap the cost.
+     * failures, malformed endpoints, TLS identity/downgrade failures, and
+     * explicit permanent server statuses are terminal. Ambiguous server drops
+     * ("Closed", "Publish.Failed") stay retryable: they can be transient, and
+     * the attempt/overall bounds cap the cost. Match the status code rather
+     * than the word "rejected" so a production reason such as
+     * `RTMP server rejected (NetStream.Publish.Failed)` remains retryable.
      */
     fun isRetryableReason(reason: String): Boolean {
         val lower = reason.lowercase()
-        if ("endpoint malformed" in lower) return false
-        if ("auth" in lower) return false
-        if ("badname" in lower || "rejected" in lower) return false
-        return true
+        return permanentFailureMarkers.none { it in lower }
     }
 
     /** Status line published while a reconnect attempt is pending. */

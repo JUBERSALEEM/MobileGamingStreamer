@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * Studio colour themes: every ink and label reaches WCAG 4.5:1 on every backdrop,
- * every colour family follows the Dark / Light setting, and DEFAULT is unchanged.
+ * every colour family follows the Dark / Light setting, and DEFAULT remains compatible.
  */
 class StudioPaletteTest {
 
@@ -45,12 +45,15 @@ class StudioPaletteTest {
         "danger" to p.danger
     )
 
-    private fun studios(): List<StudioPalette> = StudioPalette.values().filter { it.spec != null }
+    /** Configurable families with a StudioSpec; DEFAULT and MATTE_BLACK have dedicated contracts below. */
+    private fun specBackedPalettes(): List<StudioPalette> = StudioPalette.values().filter { it.spec != null }
+
+    private fun allStudioPalettes(): List<StudioPalette> = StudioPalette.values().toList()
 
     @Test
-    fun everyStudioInkReachesAaOnEveryBackdrop() {
+    fun everySpecBackedStudioInkReachesAaOnEveryBackdrop() {
         val failures = mutableListOf<String>()
-        for (choice in studios()) {
+        for (choice in specBackedPalettes()) {
             val p = choice.palette(darkTheme = true)
             for ((inkName, ink) in inks(p)) {
                 for ((backName, back) in backdrops(p)) {
@@ -64,7 +67,7 @@ class StudioPaletteTest {
 
     @Test
     fun accentButtonLabelReachesAaOnTheAccentFill() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             val p = choice.palette(darkTheme = false)
             val r = ratio(p.onPrimary, p.primary)
             assertTrue("${choice.name} label on accent = ${"%.2f".format(r)}", r >= 4.5)
@@ -72,8 +75,22 @@ class StudioPaletteTest {
     }
 
     @Test
+    fun balancedPrimaryActionStopsKeepTheirLabelAtAaAcrossMaterialsAndModes() {
+        for (family in StudioPalette.values()) {
+            for (dark in listOf(false, true)) {
+                for (material in MgsMaterial.values()) {
+                    val palette = resolveStudioPalette(family, dark, material)
+                    assertTrue("${family.name} $material primary label", ratio(palette.onPrimary, palette.primary) >= 4.5)
+                    assertTrue("${family.name} $material gradient end",
+                        ratio(palette.onPrimary, palette.safePrimaryGradientEnd()) >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
     fun everyColourFamilyFollowsTheModeSetting() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             assertTrue(choice.name, choice.palette(true).isDark)
             assertTrue(choice.name, !choice.palette(false).isDark)
         }
@@ -81,8 +98,35 @@ class StudioPaletteTest {
 
     @Test
     fun allColourFamiliesHaveLightSurfaces() {
-        for (choice in studios()) {
+        for (choice in allStudioPalettes()) {
             assertTrue(choice.name, choice.palette(darkTheme = false).surface.luminance() > .45f)
+        }
+    }
+
+    @Test
+    fun freshInstallGraphiteUsesBlueIndigoActionsAndContrastSafeCyanInformation() {
+        for (dark in listOf(false, true)) {
+            val palette = resolveStudioPalette(StudioPalette.MATTE_BLACK, dark, MgsMaterial.CLAY)
+            assertEquals(dark, palette.isDark)
+            assertEquals(Color(0xFF2563EB), palette.primary)
+            assertEquals(Color(0xFF5143B9), palette.primaryDeep)
+            assertEquals(if (dark) Color(0xFF46C8D8) else Color(0xFF095A74), palette.accent)
+            assertEquals(Color.White, palette.onPrimary)
+            assertTrue("blue action label", ratio(palette.onPrimary, palette.primary) >= 4.5)
+            assertTrue("indigo gradient label", ratio(palette.onPrimary, palette.safePrimaryGradientEnd()) >= 4.5)
+            for ((inkName, ink) in inks(palette)) {
+                for ((backName, back) in backdrops(palette)) {
+                    assertTrue("MATTE_BLACK dark=$dark $inkName on $backName = ${ratio(ink, back)}",
+                        ratio(ink, back) >= 4.5)
+                }
+            }
+            val semanticBase = if (dark) ClayDarkPalette else ClayPalette
+            assertEquals("live status remains semantic green", semanticBase.secondary, palette.secondary)
+            assertTrue("success remains green", palette.success.green > palette.success.red && palette.success.green > palette.success.blue)
+            assertTrue("warning remains amber", palette.warning.red > palette.warning.green && palette.warning.green > palette.warning.blue)
+            assertTrue("warning deep remains amber", palette.warningDeep.red > palette.warningDeep.green && palette.warningDeep.green > palette.warningDeep.blue)
+            assertTrue("danger remains red", palette.danger.red > palette.danger.green && palette.danger.red > palette.danger.blue)
+            assertTrue("danger deep remains red", palette.dangerDeep.red > palette.dangerDeep.green && palette.dangerDeep.red > palette.dangerDeep.blue)
         }
     }
 
@@ -94,7 +138,7 @@ class StudioPaletteTest {
 
     @Test
     fun studioPalettesAreDistinctFromEachOther() {
-        val texts = studios().map { it.palette(darkTheme = true).primary }
+        val texts = allStudioPalettes().map { it.palette(darkTheme = true).primary }
         assertEquals(texts.size, texts.toSet().size)
         assertNotEquals(ClayPalette.primary, ClayDarkPalette.primary)
     }

@@ -32,16 +32,13 @@ class YouTubeLiveStartup(private val broadcastId: String) {
         token: String,
         nowMs: Long,
         ownsSession: () -> Boolean,
-        spend: (Int) -> Boolean,
-        settle: (YouTubeChatApi.ApiOutcome<*>, Int) -> Unit
+        spend: (Int) -> Boolean
     ): Result {
         if (firstPollMs == null) firstPollMs = nowMs
         fun cancelled() = Result(State.CANCELLED, "Session stopped")
         fun read(): YouTubeChatApi.ApiOutcome<DirectBroadcast?>? {
             if (!ownsSession() || !spend(YouTubeDirectApi.COST_BROADCAST_GET)) return null
-            val outcome = YouTubeDirectApi.getBroadcast(transport, token, broadcastId)
-            settle(outcome, YouTubeDirectApi.COST_BROADCAST_GET)
-            return outcome
+            return YouTubeDirectApi.getBroadcast(transport, token, broadcastId)
         }
         fun observed(outcome: YouTubeChatApi.ApiOutcome<DirectBroadcast?>): Pair<DirectBroadcast?, Result?> {
             return when (outcome) {
@@ -77,7 +74,6 @@ class YouTubeLiveStartup(private val broadcastId: String) {
         if (!spend(YouTubeDirectApi.COST_LIST)) return Result(State.FAILED, "YouTube ingest verification budget reached")
         if (!ownsSession()) return cancelled()
         val ingest = YouTubeDirectApi.getStreamStatus(transport, token, bound)
-        settle(ingest, YouTubeDirectApi.COST_LIST)
         if (!ownsSession()) return cancelled()
         val active = when (ingest) {
             is YouTubeChatApi.ApiOutcome.Ok -> ingest.value == "active"
@@ -89,8 +85,8 @@ class YouTubeLiveStartup(private val broadcastId: String) {
             ?: return Result(State.WAITING, "$lastObservation; $lastWrite")
         val key = "${broadcast.lifeCycleStatus}:$target"
         val count = attempts[key] ?: 0
-        // Bounded retries for state propagation and ambiguous network responses. No 50-unit write
-        // on every status poll, and never try testing as a fallback when monitor is disabled.
+        // Bounded retries for state propagation and ambiguous network responses.
+        // Never try testing as a fallback when monitor is disabled.
         if (count >= MAX_ATTEMPTS_PER_STATE) return Result(State.FAILED,
             "YouTube did not accept $target after $count attempts. $lastObservation; $lastWrite")
         val previous = lastAttemptMs[key]
@@ -102,7 +98,6 @@ class YouTubeLiveStartup(private val broadcastId: String) {
         attempts[key] = count + 1
         lastAttemptMs[key] = nowMs
         val transition = YouTubeDirectApi.transitionBroadcast(transport, token, broadcastId, target)
-        settle(transition, YouTubeDirectApi.COST_TRANSITION)
         if (!ownsSession()) return cancelled()
         lastWrite = when (transition) {
             is YouTubeChatApi.ApiOutcome.Ok -> "$target requested; awaiting authoritative lifecycle"

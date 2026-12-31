@@ -7,11 +7,13 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 import com.jubersaleem.mobilegamingstreamer.product.MgsPillToggle
 
 /**
@@ -117,7 +121,7 @@ fun StreamControlCentrePage(
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         // The live action and real session status are the first panel, as in the
         // supplied control-centre reference. All destinations remain editable below.
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace),
@@ -125,7 +129,7 @@ fun StreamControlCentrePage(
                     if (broadcastStarting && !broadcastActive)
                         CircularProgressIndicator(Modifier.size(20.dp), color = p.primary, strokeWidth = 2.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
-                        ClaySectionLabel("Broadcast session")
+                        ClaySectionLabel("Broadcast session", tone = ClayTone.Live)
                         Text(text = status, color = if (kind == BroadcastStatusKind.ERROR) p.dangerDeep else p.text,
                             fontSize = 14.compactSp, fontWeight = FontWeight.SemiBold, lineHeight = 19.compactLineSp)
                         if (!broadcastActive && !broadcastStarting && goLiveBlockReason != null && goLiveBlockReason != status)
@@ -140,16 +144,18 @@ fun StreamControlCentrePage(
                 val readouts = StreamConsoleModel.readouts(capturePhase, captureActive,
                     sessionPresent && qualityUi.encoderOk,
                     if (sessionPresent) qualityUi.health else "UNKNOWN", streamAudioMuted)
-                ClayInstrumentBay {
-                    ClaySectionLabel("Local signal path")
-                    readouts.chunked(2).forEach { pair ->
+                ClayInstrumentBay(pigment = ClayPigment.forCard(1)) {
+                    val bayPalette = p.forPigment(ClayPigment.forCard(1))
+                    ClaySectionLabel("Local signal path", tone = ClayTone.Info)
+                    readouts.chunked(2).forEachIndexed { rowIndex, pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                            pair.forEach { reading ->
-                                ClayStat(reading.label, reading.value, reading.active, Modifier.weight(1f))
+                            pair.forEachIndexed { columnIndex, reading ->
+                                ClayStat(reading.label, reading.value, reading.active, Modifier.weight(1f),
+                                    pigment = ClayPigment.forCard(rowIndex * 2 + columnIndex + 2))
                             }
                         }
                     }
-                    Text("Local indicators only · receiver playback not verified", color = p.muted,
+                    Text("Local indicators only · receiver playback not verified", color = bayPalette.muted,
                         fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
                 }
                 if (broadcastActive && isCaptureInterruptedPhase(capturePhase))
@@ -169,7 +175,7 @@ fun StreamControlCentrePage(
             val activeAuto by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.collectAsState()
             val summary = liveGuidance(capturePhase, qualityUi.health, qualityUi.encoderOk,
                 activeAuto ?: qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
-            ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(1)) {
                 Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClaySectionLabel(if (streamingMode == StreamingMode.AUTO) "Smart Auto · live guidance" else "Live guidance · ${streamingMode.label}")
                     Text(summary.headline, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
@@ -181,7 +187,7 @@ fun StreamControlCentrePage(
                 }
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(2)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 ClaySectionLabel("Adaptive streaming intelligence")
                 Text("ASI Control Center", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
@@ -190,36 +196,48 @@ fun StreamControlCentrePage(
                 ClayButton("OPEN ASI CONTROL CENTER", onOpenAsi, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(3)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast routing")
+                        ClaySectionLabel("Broadcast routing", tone = ClayTone.Accent)
                         Text("Streaming destinations", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                     }
                     ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
                 }
-                destinations.forEach { dest ->
-                    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
-                        relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
-                        .padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        NeuPlatformMark(dest.initial, p.primaryInk)
-                        DestinationRow(dest,
-                            onToggle = { on -> onToggleDestination(dest.id, on) },
-                            onOpen = {
-                                if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                    if (!dest.selectable) onConnectYouTube()
-                                } else { editingId = dest.id; showEditor = true }
-                            })
+                destinations.forEachIndexed { destIndex, dest ->
+                    val rowPigment = ClayPigment.forCard(destIndex + 1)
+                    val rowPalette = p.forPigment(rowPigment)
+                    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+                        Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(50),
+                            rowPigment.stops(p)[1], rank = ClayRank.Control, pigment = rowPigment)
+                            .padding(start = 10.compactSpace, end = 14.compactSpace,
+                                top = 10.compactSpace, bottom = 10.compactSpace),
+                            horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(52.dp).clayMaterial(p, CircleShape,
+                                rowPigment.badgeFill(p), rank = ClayRank.Chip, drop = false),
+                                contentAlignment = Alignment.Center) {
+                                ProviderMark(dest.providerIdentity, size = 42.dp)
+                            }
+                            DestinationRow(dest,
+                                onToggle = { on -> onToggleDestination(dest.id, on) },
+                                onOpen = {
+                                    if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                        if (!dest.selectable) onConnectYouTube()
+                                    } else { editingId = dest.id; showEditor = true }
+                                })
+                        }
                     }
                 }
                 outputPlanLine?.takeIf { it.isNotBlank() }?.let {
-                    ClayInstrumentBay {
-                        ClaySectionLabel("Configured output preview")
-                        Text(it, color = p.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                    val previewPigment = ClayPigment.forCard(destinations.size + 1)
+                    val previewPalette = p.forPigment(previewPigment)
+                    ClayInstrumentBay(pigment = previewPigment) {
+                        ClaySectionLabel("Configured output preview", tone = ClayTone.Active)
+                        Text(it, color = previewPalette.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                         Text("Configuration only; encoder preparation follows consent. Check delivery on the receiving platform.",
-                            color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
+                            color = previewPalette.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
                     }
                 }
                 ClayButton("ADD RTMP DESTINATION", { editingId = null; showEditor = true },
@@ -229,21 +247,24 @@ fun StreamControlCentrePage(
                     color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(4)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast metadata")
+                        ClaySectionLabel("Broadcast metadata", tone = ClayTone.Warning)
                         Text("Stream details", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                     }
                     ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
                 }
-                Column(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
-                    relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false).padding(12.compactSpace),
+                val metaPigment = ClayPigment.forCard(1)
+                val metaPalette = p.forPigment(metaPigment)
+                Column(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp),
+                    metaPigment.stops(p)[1], rank = ClayRank.Control, pigment = metaPigment)
+                    .padding(12.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
+                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = metaPalette.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",
-                        color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                        color = metaPalette.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                 }
             }
         }
@@ -408,7 +429,8 @@ internal fun RtmpDestinationDialog(
 data class OutputLayoutDestination(
     val id: String,
     val name: String,
-    val initial: String,
+    /** Host-derived platform logo; editable destination names never choose the identity. */
+    val providerIdentity: RtmpProviderIdentity,
     val detail: String,
     val chip: String,
     val chipTone: ClayTone,
@@ -422,8 +444,7 @@ data class OutputLayoutDestination(
 /** Plain-language description of each streaming mode. Describes behaviour, never codec internals. */
 fun modeDescription(mode: StreamingMode): String = when (mode) {
     StreamingMode.AUTO ->
-        "Selects a starting profile from Android's encoder and current resource reports. " +
-            "The startup guide shows the choice and any limits. Sustained performance and network capacity are not known yet; live safety controls can adjust workload."
+        "Searches the full profile ladder against encoder evidence, explicit bitrate budgets and Android safety limits. Saved resolution/FPS are preferences, not ceilings. GO LIVE may use a short upload sample on the validated default network for an aggregate bitrate budget, including metered mobile data that may count toward your carrier allowance or incur charges; the slower of two samples and 25% headroom are used. This is not destination-specific or sustained, and receiver playback is not verified. Unknown upload uses the stated 720p30 policy target, not a measurement; live safety controls can adjust workload."
     StreamingMode.HIGH_QUALITY ->
         "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
             "for that setting. 2K60 is used only when this device advertises it."

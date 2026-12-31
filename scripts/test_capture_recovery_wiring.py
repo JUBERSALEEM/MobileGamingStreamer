@@ -108,6 +108,20 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('onFreshCaptureFrame?.invoke()', acquired)
         self.assertIn('if (!reportedFirstFrame)', acquired)
 
+    def test_recovery_qualification_uses_active_codec_and_mediaformat_interval(self):
+        engine = (SRC / 'capture/DualOutputEngine.kt').read_text()
+        recovery = engine.split('val liveOutput = outputs[leaderId]', 1)[1].split('if (decision == null', 1)[0]
+        self.assertIn('currentEncoderName()', recovery)
+        self.assertIn('iframeSeconds = liveOutput?.iframeSeconds', recovery)
+
+        qualification = (SRC / 'capture/DeviceCapabilityQualification.kt').read_text()
+        self.assertIn('candidateProfile.effectiveVideoBitrateKbps() * 1_000', qualification)
+        self.assertIn('EncoderConfig.iframeOrDefault(iframeSeconds)', qualification)
+        self.assertIn('scopedEvidence, w, h, fps, encoderName', qualification)
+
+        monitor = (SRC / 'capture/EncoderHealthMonitor.kt').read_text()
+        self.assertIn('encoderName, iframeSeconds', monitor)
+
     def test_capture_health_is_projected_after_transport_without_changing_retry_owners(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         for method, end in [('extraOutputStatuses', 'primaryOutputStatus'),
@@ -125,7 +139,7 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertEqual(2, assessment.count('AudioDeliveryHealth.present(video, audioRequired'))
         self.assertEqual(2, assessment.count('CaptureOutputHealth.present(audio, phase)'))
         publish = service.split('private fun publishState(', 1)[1].split('private fun notification(', 1)[0]
-        self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)', publish)
+        self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, safeMessage)', publish)
         self.assertIn('captureInterrupted -> "PARTIAL"', publish)
         self.assertIn('currentActive = active', publish)
         self.assertIn('active && !aggregate.live -> "PARTIAL"', publish)

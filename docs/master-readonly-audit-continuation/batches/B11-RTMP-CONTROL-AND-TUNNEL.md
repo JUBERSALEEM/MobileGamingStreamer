@@ -22,3 +22,16 @@ RtmpMessage.getInputWithoutChunks readsnextchunkheader butdiscardsidentity/type;
 DeliveryStatsTest eightmethodsread: EOFvsTimeout/cancel, oldqueuedgeneration, oldinflightwrite, ringwrap20000iterations, terminalcodes, failedvideowhileaudio,60fpswindows/config/keyframe, retainedfailure. Purehelpers NOTactualRtmpClientcoroutine/socketintegration, NOTRUN. Testprovesintentofcounterguard nottunnelboundary noroldjobafterreset.
 
 Next exact paths: rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/message/RtmpHeader.kt and BasicHeader.kt; utils CommandSessionHistory/RtmpConfig; AMF objects/logging; existingpinnedcommon StreamSocket/JAVA TLS source; then message/control/socketintegrationtests. SourcefullrootskeptPARTIALuntilclosure. SceneCapturePreview/DesignerSession/Layout bodiesreadB10uncreditedcallertracesremainopen. Directauth/quota/chat queuealsoremainsopen.
+
+---
+
+## Phase 02 follow-up disposition (2026-12-15)
+
+Local source/JVM validation was run against the current RTMP worktree; it does not replace the 2026-11 initial-state observations above.
+
+- **B11-F01 — tunneled delivery accounting:** addressed at source/JVM level. Packet callbacks are held with the batch and fire only after the HTTP send succeeds; a pending low-traffic batch is flushed before the tunnel read. Failed writes surface as `RtmpTunnelWriteException`. The focused tests `mediaBatchReportsEachPacketOnlyAfterOneSuccessfulHttpSend`, `deferredMediaIsNotReportedWhenTheHttpSendFails`, and `aReadTriggeredBatchWriteFailureIsNotMisclassifiedAsReadData` passed. This is a local fixture test, not provider delivery evidence.
+- **B11-F02 — tunneled receive loop:** source now drives the owned socket's `handleMessages` receive path on each current attempt rather than skipping RTMPT reads in a tight liveness-only poll. The updated source guard passed, and the tunnel idle/read/cancellation JVM cases passed. CPU/thermal improvement on an Android device is not measured.
+- **Endpoint/auth/tunnel boundaries:** endpoint equality now includes scheme, normalized host comparison, effective port, path and raw query; staged credentials are one-shot and endpoint-bound. The tunnel has explicit request/response/buffer limits, serialized idle/read handling, close fencing, HTTPS SAN verification and redirect refusal. Focused policy/tunnel/TLS tests passed.
+- **Manifest/tool validation:** `scripts/verify_rtmp_transport.py` verified 69 exact files + 7 adaptations for RTMP 2.8.1. Focused RTMP JVM runner passed.
+
+**Still open:** B11-Q03 is not claimed closed by this follow-up's policy/tunnel suite; B11-Q04 raw control-plane/AMF logging review remains open; lower chunk/header/AMF bounds and message/control integration remain open; exact resolved/package binary and Android/provider/device tests remain unverified. See `../NETWORK-AND-RTMPS-SECURITY.md`, `../TEST-COVERAGE-AND-VALIDATION.md`, and `../../PHASE02_RTMP_TRANSPORT_HARDENING.md`.

@@ -17,7 +17,7 @@ class StopSessionWiring(unittest.TestCase):
     def test_overlay_confirmation_and_dispatch_share_displayed_identity(self):
         self.assertIn('stopConfirm.onTap(now, attempt)', overlay)
         self.assertIn('stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime(), displayedAttempt)', overlay)
-        self.assertIn('requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))', overlay)
+        self.assertIn('if (attempt != null) RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, attempt)\n                        else RtmpBroadcastService.requestStop(this@FloatingControlService)', overlay)
         self.assertIn('Session identity unavailable. Open the app to stop safely.', overlay)
     def test_ui_receiver_rejects_stale_and_cancels_queued_start(self):
         receiver = activity.split('private val startupStopReceiver', 1)[1].split('private val broadcastStatusReceiver', 1)[0]

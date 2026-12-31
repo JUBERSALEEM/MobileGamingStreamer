@@ -21,13 +21,47 @@ import java.util.concurrent.TimeUnit
  * 30-second sampling preserves the 30-second probe windows but not every 5-second window.
  * Service supplies numeric/enum output status, NEVER labels, endpoints or error strings.
  */
-object PipelineRecording {
+internal object PipelineRecording {
     data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
         val selectedWidth: Int? = null, val selectedHeight: Int? = null, val selectedFps: Int? = null,
         val selectedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
         val originalRequest: com.jubersaleem.mobilegamingstreamer.capture.RequestedMediaEvidence.Entry? = null,
         val sentVideoTotal: Long? = null,
-        val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null)
+        val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null,
+        // Phase 03B follow-up: framing and socket-only recovery evidence.
+        val sourceWidth: Int? = null, val sourceHeight: Int? = null,
+        val scaling: String? = null, val rotationDegrees: Int? = null,
+        val cropRect: String? = null, val destinationRect: String? = null,
+        val frameSizeMismatch: Boolean? = null,
+        val recoveryPhase: String? = null, val retryAttemptsUsed: Int? = null,
+        val retryBudgetRemaining: Int? = null, val stalledMs: Long? = null,
+        // Phase 03B diagnostics-correction follow-up: per-destination, session-fenced
+        // evidence. `canvasWidth/Height` is genuinely verified only when supplied;
+        // requested profile dimensions stay in selectedWidth/Height.
+        val canvasWidth: Int? = null, val canvasHeight: Int? = null,
+        val selectedCodec: String? = null, val verifiedCodec: String? = null,
+        val verifiedCodecMime: String? = null, val verifiedEncoderName: String? = null,
+        val observedCodecParameterSet: String? = null,
+        val writeFailureCount: Int? = null,
+        val audioEncoderActive: Boolean? = null,
+        val audioEncodedState: String? = null,
+        val audioStateFresh: Boolean = false,
+        val audioStatus: String? = null,
+        val encodedBitrateBps: Long? = null,
+        val encodedBitrateEndMs: Long? = null,
+        val encodedBitrateSessionMatches: Boolean = false,
+        val encodedBitrateGeneration: Long? = null,
+        val expectedEncoderGeneration: Long? = null,
+        val transportGenerationMatches: Boolean = true,
+        val generationMatch: String? = null,
+        val sourceDimensionsBasis: String? = null,
+        val geometryEvidenceBasis: String? = null,
+        val requestedConfiguration: String? = null,
+        val selectedConfiguration: String? = null,
+        val verifiedCodecCanvas: String? = null,
+        val producerMeasuredGeometry: String? = null,
+        val transportDeliveryEvidence: String? = null,
+        val receiverPlaybackEvidence: String? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after one hour.",
         val exportAvailable: Boolean = false)
@@ -48,9 +82,47 @@ object PipelineRecording {
     fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null,
         aggregate: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary? = null) {
         // Fixed enum allowlist, not a general-purpose redaction regex.
-        val safe = values.take(3).map { it.copy(state = it.state.takeIf { value ->
-            value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
-        } ?: "unavailable") }
+        val safe = values.take(com.jubersaleem.mobilegamingstreamer.destinations
+            .CustomDestinationPolicy.MAX_DESTINATIONS).map { d ->
+            // Fixed enum/regex allowlists only; no arbitrary string, log, URL or
+            // error message from a destination ever enters the bounded recording.
+            fun cleanCodec(raw: String?): String? = raw?.takeIf {
+                it in setOf("avc (H.264)", "hevc (H.265)", "video/avc", "video/hevc", "avc", "hevc")
+            }
+            fun cleanRect(raw: String?): String? = raw?.takeIf { it.matches(Regex("\\(\\d{1,4},\\d{1,4},\\d{1,4},\\d{1,4}\\)")) }
+            d.copy(
+                state = d.state.takeIf { value ->
+                    value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
+                } ?: "unavailable",
+                selectedCodec = cleanCodec(d.selectedCodec),
+                verifiedCodec = cleanCodec(d.verifiedCodec),
+                verifiedCodecMime = cleanCodec(d.verifiedCodecMime),
+                observedCodecParameterSet = cleanCodec(d.observedCodecParameterSet),
+                audioEncodedState = d.audioEncodedState?.takeIf { it in setOf(
+                    "UNKNOWN", "OBSERVING", "LOCAL_PROGRESS", "STALLED") },
+                audioStatus = d.audioStatus?.takeIf { it in setOf(
+                    DiagnosticEvidence.AudioEncoderStatus.ACTIVE_CONFIRMED.label,
+                    DiagnosticEvidence.AudioEncoderStatus.INITIALIZED_NO_PROGRESS.label,
+                    DiagnosticEvidence.AudioEncoderStatus.PACKETS_PROGRESSING.label,
+                    DiagnosticEvidence.AudioEncoderStatus.STOPPED.label,
+                    DiagnosticEvidence.AudioEncoderStatus.NOT_AVAILABLE.label) },
+                scaling = d.scaling?.takeIf { it in setOf("FIT", "FILL", "CROP") },
+                rotationDegrees = d.rotationDegrees?.takeIf { it in setOf(0, 90, 180, 270) },
+                cropRect = cleanRect(d.cropRect),
+                destinationRect = cleanRect(d.destinationRect),
+                recoveryPhase = d.recoveryPhase?.takeIf { it in setOf(
+                    "IDLE", "STARTING", "LIVE", "RECONNECTING", "STOPPING", "STOPPED") },
+                stalledMs = d.stalledMs?.takeIf { it >= 0L },
+                writeFailureCount = d.writeFailureCount?.takeIf { it in 0..4096 },
+                canvasWidth = d.canvasWidth?.takeIf { it in 1..8192 },
+                canvasHeight = d.canvasHeight?.takeIf { it in 1..8192 },
+                generationMatch = d.generationMatch?.takeIf { it in setOf("MATCH", "MISMATCH", "UNKNOWN") },
+                sourceDimensionsBasis = d.sourceDimensionsBasis?.takeIf { it in setOf(
+                    "PRODUCER_MEASURED", "CODEC_CANVAS_ONLY", "NOT_AVAILABLE") },
+                geometryEvidenceBasis = d.geometryEvidenceBasis?.takeIf { it in setOf(
+                    "PRODUCER_MEASURED", "CODEC_CANVAS_ONLY", "NOT_AVAILABLE") }
+            )
+        }
         val previous = status
         status = Status(if (independent) "independent" else "shared", sessionEpochMs,
             SystemClock.elapsedRealtime(), safe, aggregate)
@@ -77,6 +149,7 @@ object PipelineRecording {
         header = JSONObject().put("schema", 3).put("version", info.versionName)
             .put("versionCode", info.longVersionCode).put("package", application.packageName)
             .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
+            .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: DiagnosticsReport.NOT_AVAILABLE)
             .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
             .put("windowSeconds", 5).put("rateWindowsSeconds", JSONArray(listOf(5, 30)))
             .put("sampleIntervalSeconds", 30).put("maxSeconds", 3600)
@@ -93,6 +166,13 @@ object PipelineRecording {
                 "Encoded audio/video PTS permit clock inspection, not receiver lip-sync proof.",
                 "CPU time is cumulative process CPU; thermal status is not proof of throttling.",
                 "OUTPUT_STATE_CHANGED LIVE duration is service-session-to-live time, not encoder-only startup time.",
+                "selectedWidth/Height and selectedCodec are requested profile settings; canvasWidth/Height and verifiedCodec are reported only from genuine codec-output/capture evidence, otherwise NOT AVAILABLE.",
+                "Video stall duration uses the destination's own last confirmed video socket write (DeliveryStats.lastVideoMs); audio socket progress never resets it. No video progress yet is NOT AVAILABLE, not a zero stall.",
+                "Write failure count is the bounded per-destination, per-transport-generation count of WRITE_FAILED events observed in the current session; reconnects and other destinations cannot contribute.",
+                "Audio encoder lifecycle is reported separately from MediaProjection activity and from packet progress; projection consent alone never proves an active audio encoder.",
+                "Producer source dimensions (sourceDimensionsBasis=PRODUCER_MEASURED) are distinct from verified codec canvas (CODEC_CANVAS_ONLY); classic/shared source and placement are NOT AVAILABLE without producer measurement.",
+                "Transport generation is compared against the authoritative owner generation (MATCH/MISMATCH/UNKNOWN); stale generations never contribute to stall, failure count, bitrate or audio status.",
+                "Encoded bitrate uses only the latest fresh compressed codec-output window with matching session/encoder generation; configuration commands are never labelled measured.",
                 "Missing numeric metrics are null (NOT MEASURED); event history capacity is 128."
             )))
         Probe.configure(true)
@@ -160,6 +240,7 @@ object PipelineRecording {
             outputs.put(JSONObject().put("slot", value.slot)
             .put("transport", value.delivery?.let { d -> JSONObject()
                 .put("generation", d.generation).put("event", d.event.name).put("eventMonotonicMs", d.eventMs)
+                .put("connectionStage", d.stage.name).put("connectionStageMonotonicMs", d.stageMs)
                 .put("videoPacketsWritten", d.videoPackets).put("audioPacketsWritten", d.audioPackets)
                 .put("videoBytesWritten", d.videoBytes).put("audioBytesWritten", d.audioBytes)
                 .putNullable("lastVideoWrittenMonotonicMs", d.lastVideoMs).putNullable("lastAudioWrittenMonotonicMs", d.lastAudioMs)
@@ -182,7 +263,42 @@ object PipelineRecording {
                 .put("width", r.width).put("height", r.height).put("fps", r.fps)
                 .putNullable("explicitBitrateKbps", r.explicitBitrateKbps)
             } ?: JSONObject.NULL)
-            .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)) }
+            .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)
+            .putNullable("selectedCodec", value.selectedCodec)
+            .putNullable("verifiedCodec", value.verifiedCodec)
+            .put("framing", JSONObject()
+                .putNullable("sourceWidth", value.sourceWidth)
+                .putNullable("sourceHeight", value.sourceHeight)
+                .putNullable("canvasWidth", value.canvasWidth)
+                .putNullable("canvasHeight", value.canvasHeight)
+                .putNullable("scaling", value.scaling?.takeIf { it in setOf("FIT", "FILL", "CROP") })
+                .putNullable("rotationDegrees", value.rotationDegrees?.takeIf { it in setOf(0, 90, 180, 270) })
+                .putNullable("cropRect", value.cropRect)
+                .putNullable("destinationRect", value.destinationRect)
+                .putNullable("encoderWidth", value.codecWidth)
+                .putNullable("encoderHeight", value.codecHeight)
+                .putNullable("frameSizeMismatch", value.frameSizeMismatch)
+                .putNullable("sourceDimensionsBasis", value.sourceDimensionsBasis)
+                .putNullable("geometryEvidenceBasis", value.geometryEvidenceBasis))
+            .put("recovery", JSONObject()
+                .putNullable("phase", value.recoveryPhase?.takeIf { it in setOf(
+                    "IDLE", "STARTING", "LIVE", "RECONNECTING", "STOPPING", "STOPPED") })
+                .putNullable("retryAttemptsUsed", value.retryAttemptsUsed)
+                .putNullable("retryBudgetRemaining", value.retryBudgetRemaining)
+                .putNullable("stalledMs", value.stalledMs)
+                .putNullable("writeFailureCount", value.writeFailureCount)
+                .putNullable("generationMatch", value.generationMatch)
+                .putNullable("lastDeliveryEvent", value.delivery?.event?.name
+                    ?.takeIf { value.generationMatch == "MATCH" }))
+            .put("audio", JSONObject()
+                .putNullable("encoderActive", value.audioEncoderActive)
+                .putNullable("encodedState", value.audioEncodedState)
+                .put("fresh", value.audioStateFresh)
+                .putNullable("status", value.audioStatus))
+            .put("encoding", JSONObject()
+                .putNullable("encodedBitrateBps", value.encodedBitrateBps)
+                .putNullable("encodedBitrateEndMs", value.encodedBitrateEndMs)
+                .put("encodedBitrateSessionMatches", value.encodedBitrateSessionMatches))) }
         val elapsed = ((SystemClock.elapsedRealtime() - startedMs) / 1000).toInt()
         val resources = JSONObject()
         Probe.resourceCounts().forEach { (key, value) -> resources.put(key.name, value) }
@@ -196,6 +312,7 @@ object PipelineRecording {
         val forceRender = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.snapshot()
         val monitorNow = SystemClock.elapsedRealtime()
+        val vitals = asi.vitals
         val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
         val captureHealth = JSONObject().put("state", capture.sessionState)
             .put("projectionActive", capture.projectionActive).put("virtualDisplayActive", capture.virtualDisplayActive)
@@ -262,16 +379,23 @@ object PipelineRecording {
                         .putNullable("commandedBps", b.commandedBps).putNullable("commandId", b.commandId)
                         .put("result", b.result).put("reason", b.reason))
                 } })
-                .put("lastBitrateCommands", JSONArray().apply { asi.executedBitrates.values.take(3).forEach { b ->
-                    put(JSONObject().put("commandId", b.commandId).put("targetBps", b.targetBps)
-                        .put("source", b.source).put("submittedAtMs", b.submittedAtMs)
-                        .put("result", "SETTER_RETURNED_UNVERIFIED")
-                        .put("codecOutput", b.output?.let { w -> JSONObject().put("startMs", w.startMs)
-                            .put("endMs", w.endMs).put("frames", w.frames).put("bytes", w.bytes)
-                            .put("fps", w.fps).put("bitrateBps", w.bitrateBps)
-                            .put("meaning", "compressed codec output; not target readback, causality or receiver delivery")
-                        } ?: JSONObject.NULL))
-                } })
+                .put("lastBitrateCommands", JSONArray().apply {
+                    asi.executedBitrates.values
+                        .sortedByDescending { it.submittedAtMs }
+                        .take(3)
+                        .forEach { b ->
+                            put(JSONObject().put("commandId", b.commandId).put("targetBps", b.targetBps)
+                                .put("source", b.source).put("submittedAtMs", b.submittedAtMs)
+                                .put("result", "SETTER_RETURNED_UNVERIFIED")
+                                .put("codecOutput", b.output?.let { w -> JSONObject().put("startMs", w.startMs)
+                                    .put("endMs", w.endMs).put("frames", w.frames).put("bytes", w.bytes)
+                                    .put("fps", w.fps).put("bitrateBps", w.bitrateBps)
+                                    .putNullable("encoderGeneration", b.output?.encoderGeneration)
+                                    .put("sessionId", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.sessionId)
+                                    .put("meaning", "compressed codec output; not target readback, causality or receiver delivery")
+                                } ?: JSONObject.NULL))
+                        }
+                })
                 .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
                     put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)
                         .put("commandedFps", group.commandedFps).put("recommendedSlots", group.recommendedSlots)
@@ -284,6 +408,20 @@ object PipelineRecording {
             .put("thermalHeadroomForecastSeconds", 10)
             .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
             .putNullable("thermalMonitorObservationAgeMs", monitor.atMs.takeIf { it > 0L }?.let { (monitorNow - it).coerceAtLeast(0L) })
+            // Bounded thermal/vitals evidence: battery temperature is explicitly a battery
+            // proxy, never SoC/CPU temperature; CPU share is an estimate; missing or stale
+            // readings stay null (never a cool or healthy claim). No identifiers or tokens.
+            .put("batteryTemperatureProxyNote", "battery temperature proxy, not SoC/CPU temperature")
+            .putNullable("batteryTempProxyDeciC", vitals?.batteryTempDeciC)
+            .putNullable("batteryTempProxySampleAgeMs", vitals?.atMs?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .putNullable("cpuPercentEstimate", vitals?.processCpuPercent?.toDouble())
+            .putNullable("powerSaveMode", vitals?.powerSaveMode)
+            .putNullable("systemLowMemory", asi.memoryLow)
+            .putNullable("memorySampleAgeMs", asi.memoryAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .putNullable("thermalPolicyLevel", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.smartAutoDecision?.thermalLevel?.name)
+            .putNullable("thermalPolicyAction", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.smartAutoDecision?.action?.name)
+            .put("encodedCapSessionId", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.encodedCaps.sessionId)
+            .put("encodedCapActuatorState", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState.result)
             .put("localMonitorPolicy", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.message)
             .put("localMonitorBudgetFps", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.previewFps)
             .put("localMonitorThermallyConstrained", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained)
@@ -346,6 +484,228 @@ object PipelineRecording {
             .put("asiDecisionEvents", decisionHistory).put("asiDecisionEventsDropped", decisionsDropped).toString(2)
     }
 
+    /**
+     * Phase 03B follow-up: explicit, user-controlled plain-text diagnostic
+     * export assembled from the SAME bounded session counters as [json].
+     * Only fixed-schema numbers, enum names and system identity enter the
+     * builder; every text field is sanitized again by [DiagnosticsReport].
+     * Unavailable metrics stay null so the report prints NOT AVAILABLE.
+     */
+    @Synchronized fun textReport(): String {
+        val last = records.lastOrNull()
+        val capture = last?.optJSONObject("capture")
+        val first = status.destinations.firstOrNull()
+        val nowMs = SystemClock.elapsedRealtime()
+        // ASI session identity travels with every sample; a stale sample from
+        // an earlier coordinator/session cannot qualify as current evidence.
+        val currentAsiSession = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.sessionId
+        val sampleSession = last?.optJSONObject("asi")?.optLong("sessionId", -1L)
+        val sessionEpoch = status.sessionEpochMs
+        val sessionMatches = sessionEpoch != null && sessionEpoch > 0L &&
+            last != null && !last.isNull("sessionEpochElapsedMs") &&
+            last.optLong("sessionEpochElapsedMs", -1L) == sessionEpoch &&
+            sampleSession == currentAsiSession
+        val encodedSamples = last?.optJSONObject("asi")?.optJSONArray("lastBitrateCommands")
+            ?.let { commands ->
+                (0 until commands.length()).mapNotNull { i -> commands.optJSONObject(i) }
+                    .mapNotNull { command ->
+                        val output = command.optJSONObject("codecOutput") ?: return@mapNotNull null
+                        DiagnosticEvidence.EncodedBitrateSample(
+                            startMs = output.optLong("startMs", -1L),
+                            endMs = output.optLong("endMs", -1L),
+                            bitrateBps = output.optDouble("bitrateBps", Double.NaN),
+                            commandSubmittedAtMs = command.optLong("submittedAtMs", -1L),
+                            encoderGeneration = output.optLong("encoderGeneration", -1L)
+                                .takeIf { it >= 0L },
+                            expectedGeneration = first?.expectedEncoderGeneration,
+                            sessionMatches = sessionMatches
+                        )
+                    }
+            }.orEmpty()
+        val measuredEncodedBps = DiagnosticEvidence.latestEncodedBitrateBps(
+            encodedSamples, nowMs, sessionMatches)
+        val audioLifecycle = DiagnosticEvidence.AudioLifecycle(
+            encoderActive = first?.audioEncoderActive,
+            packetProgress = first?.audioEncodedState?.let { raw ->
+                runCatching { com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.valueOf(raw) }
+                    .getOrNull()
+            },
+            audioPackets = first?.delivery?.audioPackets,
+            stateFresh = first?.audioStateFresh == true
+        )
+        val audioStatus = first?.audioStatus?.takeIf { it in setOf(
+            DiagnosticEvidence.AudioEncoderStatus.ACTIVE_CONFIRMED.label,
+            DiagnosticEvidence.AudioEncoderStatus.INITIALIZED_NO_PROGRESS.label,
+            DiagnosticEvidence.AudioEncoderStatus.PACKETS_PROGRESSING.label,
+            DiagnosticEvidence.AudioEncoderStatus.STOPPED.label,
+            DiagnosticEvidence.AudioEncoderStatus.NOT_AVAILABLE.label
+        ) } ?: DiagnosticEvidence.audioStatus(audioLifecycle).label
+        val incidents = events.snapshot().map { entry ->
+            DiagnosticsReport.Incident(
+                offsetSec = entry.elapsedMs / 1000L,
+                id = entry.type.name,
+                detail = "slot=${entry.slot}" +
+                    (entry.state?.let { " state=${it.name}" } ?: "") +
+                    (entry.durationMs?.let { " toLiveMs=$it" } ?: "")
+            )
+        }
+        val stageCounts = last?.optJSONArray("stages")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val stage = array.optJSONObject(index) ?: return@mapNotNull null
+                if (stage.optInt("windowSeconds", 0) != 5) return@mapNotNull null
+                "%s lane %d: %d events (%.1f/s, local stage only)".format(
+                    stage.optString("stage"), stage.optInt("lane"),
+                    stage.optInt("events"), stage.optDouble("eventRate", 0.0))
+            }
+        } ?: emptyList()
+        val transport = status.destinations.map { d ->
+            val delivery = d.delivery
+            DiagnosticsReport.TransportEvidence(
+                slot = d.slot,
+                state = d.state,
+                videoBytesWritten = delivery?.videoBytes?.takeIf { d.generationMatch == "MATCH" },
+                confirmedVideoProgress = delivery?.videoPackets?.let { it > 0L }
+                    ?.takeIf { d.generationMatch == "MATCH" },
+                writeFailureCount = d.writeFailureCount,
+                queueDepth = null,
+                writeIntervalMeanMs = delivery?.video5?.intervalMeanMs
+                    ?.takeIf { d.generationMatch == "MATCH" },
+                reconnectAttempts = d.retryAttemptsUsed ?: d.reconnects,
+                recoveryResult = d.recoveryPhase?.takeIf { it == "RECONNECTING" }
+                    ?.let { "IN_PROGRESS" } ?: delivery?.failure?.name.takeIf { d.generationMatch == "MATCH" },
+                stalledMs = d.stalledMs,
+                deliveredBitrateBps = delivery?.video5?.bitrateBps
+                    ?.takeIf { it.isFinite() && d.generationMatch == "MATCH" }?.toLong(),
+                generationMatch = d.generationMatch
+            )
+        }
+        val evidence = DiagnosticsReport.Evidence(
+            device = DiagnosticsReport.DeviceEvidence(
+                versionName = header.optString("version").ifBlank { null },
+                versionCode = header.optLong("versionCode", -1L).takeIf { it > 0L },
+                androidApi = header.optInt("androidApi", 0).takeIf { it > 0 },
+                deviceModel = header.optString("deviceModel").ifBlank { null },
+                abi = header.optString("abi").ifBlank { null },
+                encoderIdentity = first?.verifiedEncoderName?.takeIf {
+                    it in setOf("avc", "hevc")
+                },
+                codec = DiagnosticEvidence.describeCodec(
+                    DiagnosticEvidence.VideoCodecIdentity.fromRequest(first?.selectedCodec),
+                    DiagnosticEvidence.VideoCodecIdentity.fromMime(first?.verifiedCodecMime)
+                        ?: DiagnosticEvidence.VideoCodecIdentity.fromRequest(first?.verifiedCodec)
+                ),
+                selectedWidth = first?.selectedWidth,
+                selectedHeight = first?.selectedHeight,
+                selectedFps = first?.selectedFps
+            ),
+            framing = first?.let { d ->
+                DiagnosticsReport.FramingEvidence(
+                    sourceWidth = d.sourceWidth,
+                    sourceHeight = d.sourceHeight,
+                    canvasWidth = d.canvasWidth ?: d.codecWidth,
+                    canvasHeight = d.canvasHeight ?: d.codecHeight,
+                    scaling = d.scaling,
+                    rotationDegrees = d.rotationDegrees,
+                    cropRect = d.cropRect,
+                    destinationRect = d.destinationRect,
+                    encoderWidth = d.codecWidth,
+                    encoderHeight = d.codecHeight,
+                frameSizeMismatch = d.frameSizeMismatch,
+                isolatedDestination = true,
+                sourceDimensionsBasis = d.sourceDimensionsBasis,
+                geometryEvidenceBasis = d.geometryEvidenceBasis
+            )
+            },
+            rendering = DiagnosticsReport.RenderingEvidence(
+                // Stage rates are local producer/encoder events, never receiver FPS.
+                localRenderCadenceFps = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .firstOrNull { it.optString("stage") == "SCENE_DRAW" && it.optInt("windowSeconds", 0) == 5 }
+                        ?.optDouble("eventRate", Double.NaN)?.takeIf { it.isFinite() }
+                },
+                gpuTimingMs = null,
+                eglContextLossCount = null,
+                shaderOrRenderErrorCount = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .filter { it.optString("stage") == "STAGE_ERROR" && it.optInt("windowSeconds", 0) == 5 }
+                        .sumOf { it.optInt("events", 0) }.takeIf { it > 0 }
+                },
+                stageEventCounts = stageCounts
+            ),
+            encoder = DiagnosticsReport.EncoderEvidence(
+                localEncodedFps = last?.optJSONArray("stages")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }
+                        .firstOrNull { it.optString("stage") == "ENCODED_VIDEO" && it.optInt("windowSeconds", 0) == 5 }
+                        ?.optDouble("eventRate", Double.NaN)?.takeIf { it.isFinite() }
+                },
+                configuredBitrateBps = first?.selectedVideoKbps?.toLong()?.times(1000L),
+                // Only the latest fresh compressed codec-output window counts as
+                // encoded bitrate; socket video bytes/s is delivered bitrate.
+                encodedBitrateBps = measuredEncodedBps
+            ),
+            transport = transport,
+            audio = DiagnosticsReport.AudioEvidence(
+                source = if (status.route == "independent") "shared audio encode" else "shared audio encode",
+                route = null,
+                encodingStatus = audioStatus,
+                packetProgress = first?.delivery?.audioPackets?.takeIf { first.generationMatch == "MATCH" },
+                avSyncEvidence = null
+            ),
+            health = DiagnosticsReport.HealthEvidence(
+                cpuMs = last?.optLong("processCpuMs", -1L)?.takeIf { it >= 0L },
+                pssKb = last?.optInt("pssKb", -1)?.takeIf { it > 0 },
+                thermalStatus = last?.opt("thermalStatus")?.let {
+                    if (it == JSONObject.NULL) null else it.toString()
+                },
+                gcCount = last?.optJSONObject("gcCumulative")?.optLong("art.gc.gc-count", -1L)?.takeIf { it >= 0L },
+                // Encoded-workload decisions are policy strings, not counted events;
+                // capture interruptions are not exposed by the bounded event history.
+                workloadAdmissionEvents = null,
+                watchdogTransitions = incidents.count {
+                    it.id == "STALL_RECOVERY_SCHEDULED" || it.id == "WATCHDOG_STOP"
+                }.toLong(),
+                captureInterruptions = null
+            )
+        )
+        val input = DiagnosticsReport.Input(
+            appVersion = header.optString("version"),
+            buildFingerprint = header.optString("installedBaseApkSha256").ifBlank { "NOT AVAILABLE" }.take(12),
+            packageName = header.optString("package"),
+            signingSha1 = DiagnosticsReport.NOT_AVAILABLE,
+            generatedAtIso = java.time.Instant.now().toString(),
+            destinations = status.destinations.map { d ->
+                DiagnosticsReport.DestinationRow(
+                    label = "Destination ${d.slot}",
+                    kind = status.route,
+                    status = "SESSION_STATE",
+                    outputState = d.state,
+                    selectedCodec = d.selectedCodec,
+                    verifiedCodec = d.verifiedCodec
+                )
+            },
+            sessionId = status.sessionEpochMs?.let { "epoch=$it" } ?: "",
+            projectionLine = capture?.let { c ->
+                "projection=${c.optBoolean("projectionActive")} virtualDisplay=${c.optBoolean("virtualDisplayActive")} " +
+                    "capturePublishedFrames=${c.optLong("publishedFramesTotal", 0L)} (local capture timestamps; not receiver FPS)"
+            } ?: "",
+            encoderLine = first?.let { d ->
+                val requested = d.originalRequest?.let { r -> "requested ${r.width}x${r.height} @ ${r.fps} fps" }
+                    ?: "requested NOT AVAILABLE"
+                val selected = "${d.selectedWidth ?: "?"}x${d.selectedHeight ?: "?"} @ ${d.selectedFps ?: "?"} fps (selected)"
+                val verified = if (d.canvasWidth != null && d.canvasHeight != null)
+                    " • verified codec canvas ${d.canvasWidth}x${d.canvasHeight}"
+                else " • verified codec canvas NOT AVAILABLE"
+                val producer = if (d.sourceDimensionsBasis == "PRODUCER_MEASURED" &&
+                    d.sourceWidth != null && d.sourceHeight != null)
+                    " • producer source ${d.sourceWidth}x${d.sourceHeight}"
+                else " • producer source NOT AVAILABLE"
+                listOf(requested, selected, verified, producer).joinToString(" • ")
+            } ?: "",
+            evidence = evidence
+        )
+        return DiagnosticsReport.render(input)
+    }
+
     private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)
 
     private fun <T> measurementJson(value: com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.Measurement<T>,
@@ -367,6 +727,12 @@ object PipelineRecording {
             .put("destinationCount", it.destinationCount)
             .put("aggregateEncodedPixelsPerSecond", it.aggregateEncodedPixelsPerSecond)
             .put("aggregateUplinkKbps", it.aggregateUplinkKbps)
+            .put("aggregateAudioKbps", it.upload.audioKbps)
+            .put("aggregateProtocolOverheadKbps", it.upload.protocolOverheadKbps)
+            .put("aggregateSafetyMarginKbps", it.upload.safetyMarginKbps)
+            .put("aggregateTotalKbps", it.upload.totalKbps)
+            .put("measurementFreshness", it.measurementFreshness)
+            .putNullable("aggregateMeasuredEncodedPixelsPerSecond", it.freshMeasuredEncodedPixelsPerSecond)
             .put("groups", JSONArray(it.groups.map { g -> JSONObject()
                 .put("members", JSONArray(g.members))
                 .put("width", g.width).put("height", g.height).put("fps", g.snappedFps)

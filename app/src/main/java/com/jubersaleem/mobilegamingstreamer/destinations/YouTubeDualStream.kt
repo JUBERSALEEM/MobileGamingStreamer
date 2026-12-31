@@ -1,7 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.destinations
 
 import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
-import java.net.URI
 import java.util.Locale
 
 /**
@@ -42,12 +41,8 @@ object YouTubeIngest {
     private val YOUTUBE_INGEST_HOST = Regex("""^(?:([a-z0-9-]+)\.)?rtmps?\.youtube\.com$""")
 
     fun classify(url: String?): Kind {
-        if (url.isNullOrBlank() || !StreamUrlValidator.isValidRtmpServerUrl(url)) return Kind.INVALID
-        val host = try {
-            URI(url.trim()).host?.lowercase(Locale.ROOT)
-        } catch (_: Exception) {
-            null
-        } ?: return Kind.INVALID
+        val endpoint = url?.let(StreamUrlValidator::parseRtmpServerUrl) ?: return Kind.INVALID
+        val host = endpoint.host.trimEnd('.').lowercase(Locale.ROOT)
         val match = YOUTUBE_INGEST_HOST.matchEntire(host) ?: return Kind.NOT_YOUTUBE
         return when (match.groupValues[1]) {
             "a" -> Kind.PRIMARY
@@ -66,11 +61,7 @@ object YouTubeIngest {
      */
     fun streamKeyOf(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        val path = try {
-            URI(url.trim()).path
-        } catch (_: Exception) {
-            return null
-        } ?: return null
+        val path = StreamUrlValidator.parseRtmpServerUrl(url)?.decodedPath ?: return null
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         return if (segments.size >= 2) segments.last() else null
     }
@@ -80,15 +71,13 @@ object YouTubeIngest {
      * effective port, path with trailing slashes removed. Case-insensitive on
      * scheme and host. Query and user info are not part of the identity.
      */
-    fun fingerprint(url: String): String? = try {
-        val uri = URI(url.trim())
-        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
-        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
-        val port = if (uri.port != -1) uri.port else if (scheme == "rtmps") 443 else 1935
-        val path = (uri.path ?: "").trimEnd('/')
-        "$scheme://$host:$port$path"
-    } catch (_: Exception) {
-        null
+    fun fingerprint(url: String): String? {
+        val endpoint = StreamUrlValidator.parseRtmpServerUrl(url) ?: return null
+        val scheme = endpoint.scheme
+        val host = endpoint.host.trimEnd('.').lowercase(Locale.ROOT)
+        val port = endpoint.port ?: if (scheme == "rtmps") 443 else 1935
+        val path = endpoint.decodedPath.trimEnd('/')
+        return "$scheme://$host:$port$path"
     }
 }
 

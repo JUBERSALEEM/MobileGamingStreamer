@@ -53,9 +53,17 @@ class StreamHealthMonitor {
     var senderProgressing: Boolean = false
         private set
 
-    /** True when the socket recently accepted bytes (primary) or bitrate evidence is fresh. */
+    /** True when video socket writes are fresh and no video stall is detected. */
     var transmissionProgressing: Boolean = false
         private set
+
+    /** Video-specific stall classification, distinct from audio-only stalls. */
+    var videoStallKind: VideoStallDetector.Kind = VideoStallDetector.Kind.UNKNOWN
+        private set
+    val videoOnlyStalled: Boolean
+        get() = videoStallKind == VideoStallDetector.Kind.VIDEO_ONLY_STALL
+    val audioOnlyStalled: Boolean
+        get() = videoStallKind == VideoStallDetector.Kind.AUDIO_ONLY_STALL
 
     /** Last accepted queue/drop pressure, separate from low content-dependent bitrate. */
     var queuePressure: Boolean = false
@@ -125,6 +133,7 @@ class StreamHealthMonitor {
         encoderProgressing = false
         senderProgressing = false
         transmissionProgressing = false
+        videoStallKind = VideoStallDetector.Kind.UNKNOWN
         queuePressure = false
         socketWriteBps = null
         sampledTransportGeneration = null
@@ -211,9 +220,16 @@ class StreamHealthMonitor {
         // history, not progress.
         val newPositiveBitrate = sample.lastPositiveBitrateMs > prevPositiveBitrateMs
         prevPositiveBitrateMs = max(prevPositiveBitrateMs, sample.lastPositiveBitrateMs)
-        val progressOnTick = byteDelta > 0L || newPositiveBitrate
-        if (byteDelta > 0L) lastTransmissionProgressMs = max(lastTransmissionProgressMs, now)
-        lastTransmissionProgressMs = max(lastTransmissionProgressMs, sample.lastPositiveBitrateMs)
+        val videoEvidence = sample.videoStallVerdict
+        videoStallKind = videoEvidence?.kind ?: VideoStallDetector.Kind.UNKNOWN
+        val progressOnTick = if (videoEvidence != null) videoEvidence.videoFresh
+            else byteDelta > 0L || newPositiveBitrate
+        if (videoEvidence != null) {
+            if (videoEvidence.videoFresh) lastTransmissionProgressMs = now
+        } else {
+            if (byteDelta > 0L) lastTransmissionProgressMs = max(lastTransmissionProgressMs, now)
+            lastTransmissionProgressMs = max(lastTransmissionProgressMs, sample.lastPositiveBitrateMs)
+        }
         if (sentVideoDelta > 0L || sentAudioDelta > 0L) {
             lastSenderProgressMs = max(lastSenderProgressMs, now)
         }
@@ -230,7 +246,9 @@ class StreamHealthMonitor {
         consecutiveGood = if (!badTick && progressOnTick) consecutiveGood + 1 else 0
         consecutiveProgress = if (progressOnTick) consecutiveProgress + 1 else 0
 
-        transmissionProgressing = lastTransmissionProgressMs > 0L &&
+        transmissionProgressing = if (videoEvidence != null)
+            !videoEvidence.videoStalled && videoEvidence.videoFresh
+        else lastTransmissionProgressMs > 0L &&
             now - lastTransmissionProgressMs < StreamHealthThresholds.STALL_NO_PROGRESS_MS
         senderProgressing = lastSenderProgressMs > 0L &&
             now - lastSenderProgressMs < StreamHealthThresholds.STALL_NO_PROGRESS_MS
@@ -250,8 +268,9 @@ class StreamHealthMonitor {
         val inStartupGrace = now - sessionStartMs < StreamHealthThresholds.STARTUP_GRACE_MS
         val inReconnectGrace = recoveringEndMs > 0L &&
             now - recoveringEndMs < StreamHealthThresholds.RECONNECT_GRACE_MS
-        val stalledByWindow = lastTransmissionProgressMs > 0L &&
-            now - lastTransmissionProgressMs >= StreamHealthThresholds.STALL_NO_PROGRESS_MS
+        val stalledByWindow = if (videoEvidence != null) videoEvidence.videoStalled
+            else lastTransmissionProgressMs > 0L &&
+                now - lastTransmissionProgressMs >= StreamHealthThresholds.STALL_NO_PROGRESS_MS
 
         // A confirmed stall only exits on consecutive progress; anything else
         // holds the verdict so a single stray tick cannot clear it.

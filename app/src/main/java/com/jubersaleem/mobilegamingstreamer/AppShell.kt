@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
@@ -98,6 +99,7 @@ object SettingsRoutes {
     const val ACCOUNTS = "ACCOUNTS"
     const val BROADCAST_MANAGER = "BROADCAST_MANAGER"
     const val APPEARANCE = "APPEARANCE"
+    const val MOTION = "MOTION"
     const val ADVANCED = "ADVANCED"
     const val DIAGNOSTICS = "DIAGNOSTICS"
     const val OUTPUT_ENGINEERING = "OUTPUT_ENGINEERING"
@@ -155,6 +157,8 @@ data class StudioUiState(
      * objects the gate uses.
      */
     val outputPlanLine: String? = null,
+    /** Visible right beside the orientation lanes when a profile save was refused. */
+    val orientationSaveError: String? = null,
     val visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
@@ -193,7 +197,7 @@ data class StudioUiState(
     /** Appearance: surface material (Clay, Glass or Neumorphism). */
     val materialStyle: MgsMaterial = MgsMaterial.CLAY,
     /** Appearance: colour theme (ProGlass, or a fixed studio palette). */
-    val studioPalette: StudioPalette = StudioPalette.DEFAULT,
+    val studioPalette: StudioPalette = StudioPalette.MATTE_BLACK,
     /** Appearance: wallpaper, frost blur and neumorphic extrusion. */
     val styleSettings: MgsStyleSettings = MgsStyleSettings(),
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
@@ -379,6 +383,7 @@ fun StudioShell(
     val sceneHostContext = androidx.compose.ui.platform.LocalContext.current
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
+    val backdropBrush = rememberStudioBackdropBrush(palette, style)
     // UI scroll positions only: never retain an outgoing page or a capture owner.
     val routeScrolls = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
     val routeScroll = remember(state.page) {
@@ -555,7 +560,7 @@ fun StudioShell(
                 enabled = state.page in referenceMainTabs &&
                     state.sceneRoute !is SceneStudioRoute.Editor && !state.startupGuideVisible,
                 onSelect = actions.onPageChange)
-            .drawBehind { drawMgsRootBackground(palette, size, style) }
+            .drawBehind { drawMgsRootBackground(palette, size, style, backdropBrush) }
     ) {
         val liquidGlass = palette.material == MgsMaterial.GLASS || palette.material == MgsMaterial.HYBRID
         val pageGutter = if (liquidGlass) 16.dp else 18.compactSpace
@@ -574,7 +579,9 @@ fun StudioShell(
                     },
                     onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
                     onSettings = { actions.onPageChange("SETTINGS") },
-                    onMaterial = actions.onMaterialChange
+                    onMaterial = actions.onMaterialChange,
+                    onMotion = { actions.onPageChange(SettingsRoutes.MOTION) },
+                    onAbout = { actions.onPageChange("ABOUT") }
                 )
             }
             Column(
@@ -667,6 +674,18 @@ fun StudioShell(
                             // would never receive (for example while live or dual-locked).
                             val assignments = seeded()
                             val evaluated = OrientationAssignment.evaluate(assignments)
+                            state.orientationSaveError?.let { refusal ->
+                                ClaySurface(shape = RoundedCornerShape(18.compactCorner),
+                                    pigment = ClayPigment.Coral) {
+                                    Text(
+                                        text = "Orientation change not applied: $refusal",
+                                        color = LocalMgsPalette.current.warningDeep,
+                                        fontSize = 12.compactSp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(12.compactSpace)
+                                    )
+                                }
+                            }
                             OrientationLanesCard(
                                 assignments = assignments,
                                 conflict = evaluated.conflict?.describe(),
@@ -759,6 +778,9 @@ fun StudioShell(
                         health = state.diagHealth,
                         onBack = { actions.onPageChange("SETTINGS") },
                         onPreview = { actions.onPageChange("STREAM") }
+                    )
+                    SettingsRoutes.MOTION -> MotionSettingsPage(
+                        onBack = { actions.onPageChange("SETTINGS") }
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
@@ -918,6 +940,7 @@ private fun AetherSettingsSlot(state: StudioUiState, actions: StudioActions) {
         onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
         onAbout = { actions.onPageChange("ABOUT") },
         onTerms = { actions.onPageChange("TERMS") },
-        onPrivacy = { actions.onPageChange("PRIVACY") }
+        onPrivacy = { actions.onPageChange("PRIVACY") },
+        onMotion = { actions.onPageChange(SettingsRoutes.MOTION) }
     )
 }

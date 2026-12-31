@@ -20,7 +20,6 @@ import android.util.Log
 import com.pedro.common.VideoCodec
 import com.pedro.common.frame.MediaFrame
 import com.pedro.common.getStartCodeSize
-import com.pedro.common.nal.NalReader
 import com.pedro.common.removeHeader
 import com.pedro.common.removeInfo
 import com.pedro.common.toByteArray
@@ -80,6 +79,21 @@ class H264Packet: BasePacket() {
     header[3] = (cts shr 8).toByte()
     header[4] = cts.toByte()
 
+    fixedBuffer.rewind()
+    val nals = extractAccessUnitNals(fixedBuffer)
+    if (nals.isEmpty()) return
+
+    // In-band SPS/PPS are redundant with the AVCC sequence header, but they can
+    // share an access unit with an IDR slice. Filter only the parameter-set NALs
+    // and inspect every remaining NAL for IDR: inspecting nals[0] used to drop
+    // the whole IDR access unit (or tag it as an inter frame) whenever a codec
+    // emitted AUD/SEI/SPS/PPS before the picture slice.
+    val pictureNals = nals.filter { nal ->
+      val kind = (nal.get(0) and 0x1F).toInt()
+      kind != VideoNalType.SPS.value && kind != VideoNalType.PPS.value
+    }
+    if (pictureNals.isEmpty()) return
+
     var buffer: ByteArray
     if (!configSend) {
       header[0] = ((VideoDataType.KEYFRAME.value shl 4) or VideoFormat.AVC.value).toByte()
@@ -93,25 +107,16 @@ class H264Packet: BasePacket() {
       configSend = true
     }
 
-    fixedBuffer.rewind()
-    val nals = NalReader.extractNals(fixedBuffer, VideoCodec.H264, true)
-    if (nals.isEmpty()) return
+    val size = pictureNals.sumOf { it.capacity() }
+    buffer = ByteArray(header.size + size + naluSize * pictureNals.size)
 
-    val size = nals.sumOf { it.capacity() }
-    buffer = ByteArray(header.size + size + naluSize * nals.size)
-
-    val type: Int = (nals[0].get(0) and 0x1F).toInt()
-    var nalType = VideoDataType.INTER_FRAME.value
-    if (type == VideoNalType.IDR.value || mediaFrame.info.isKeyFrame) {
-      nalType = VideoDataType.KEYFRAME.value
-    } else if (type == VideoNalType.SPS.value || type == VideoNalType.PPS.value) {
-      // we don't need send it because we already do it in video config
-      return
-    }
+    val hasIdr = mediaFrame.info.isKeyFrame ||
+      pictureNals.any { ((it.get(0) and 0x1F).toInt()) == VideoNalType.IDR.value }
+    val nalType = if (hasIdr) VideoDataType.KEYFRAME.value else VideoDataType.INTER_FRAME.value
     header[0] = ((nalType shl 4) or VideoFormat.AVC.value).toByte()
     header[1] = Type.NALU.value
     var offset = header.size
-    nals.forEach {
+    pictureNals.forEach {
       val nalSize = it.capacity()
       buffer.writeUInt32(offset, nalSize)
       it.get(buffer, offset + naluSize, nalSize)
@@ -119,6 +124,45 @@ class H264Packet: BasePacket() {
     }
     System.arraycopy(header, 0, buffer, 0, header.size)
     callback(FlvPacket(buffer, ts, buffer.size, FlvType.VIDEO))
+  }
+
+
+  /**
+   * Annex-B split that preserves AUD/SEI NALs preceding a picture slice.
+   * Upstream NalReader unconditionally drops AUD/SEI, which loses access-unit
+   * framing and breaks IDR detection when an encoder emits them before IDR.
+   */
+  private fun extractAccessUnitNals(buffer: ByteBuffer): List<ByteBuffer> {
+    val array = buffer.array()
+    val offset = buffer.arrayOffset()
+    val start = offset + buffer.position()
+    val limit = offset + buffer.limit()
+    val units = ArrayList<ByteBuffer>()
+    var payloadStart = -1
+    var i = start
+    while (i < limit - 2) {
+      if (array[i] == 0.toByte() && array[i + 1] == 0.toByte() && array[i + 2] == 1.toByte()) {
+        val previousPayloadEnd = if (i > start && array[i - 1] == 0.toByte()) i - 1 else i
+        if (payloadStart != -1 && previousPayloadEnd > payloadStart) {
+          val nal = buffer.duplicate()
+          nal.position(payloadStart - offset)
+          nal.limit(previousPayloadEnd - offset)
+          units.add(nal.slice())
+        }
+        payloadStart = i + 3
+        i += 3
+      } else {
+        i++
+      }
+    }
+    if (payloadStart != -1 && payloadStart < limit) {
+      val nal = buffer.duplicate()
+      nal.position(payloadStart - offset)
+      nal.limit(limit - offset)
+      units.add(nal.slice())
+    }
+    if (units.isEmpty()) units.add(buffer)
+    return units
   }
 
   override fun reset(resetInfo: Boolean) {

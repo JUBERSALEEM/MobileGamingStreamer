@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CAPTURE = ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture"
 ENGINE = (CAPTURE / "DualOutputEngine.kt").read_text()
 PIPELINE = (CAPTURE / "OutputPipeline.kt").read_text()
+SERVICE = (CAPTURE / "RtmpBroadcastService.kt").read_text()
+MAIN_ACTIVITY = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt").read_text()
 
 
 def function(text, signature, next_signature):
@@ -14,18 +16,52 @@ def function(text, signature, next_signature):
 
 
 class MultistreamHardening(unittest.TestCase):
-    def test_codec_handoff_and_retirement_share_barrier_and_cancelled_restore_releases(self):
+    def test_phase09_output_diagnostics_use_destination_ids_and_safe_string_formatting(self):
+        aggregate = function(ENGINE, "val aggregateLine =", "val explanations =")
+        explanations = function(ENGINE, "val explanations =", "var pacingSnapshot:")
+        self.assertIn('"${encodeGroups.size} group(s), configured=${aggregateConfiguredPixels}', aggregate)
+        self.assertIn("groupFor(id).map { member -> member.id to", explanations)
+        self.assertNotIn("map { destinationId -> destinationId to", explanations)
+
+    def test_phase07_capability_cache_binds_platform_reader_to_evidence_parameter(self):
+        cache = function(MAIN_ACTIVITY, "private val capabilityCache by lazy {", "private var encoderProbeGeneration")
+        producer = function(ENGINE, "private fun producerEvidenceCache()", "private fun recoveryCountersFor")
+        self.assertIn("ProductionCapabilityCache(readEvidence = {", cache)
+        self.assertIn("ProductionCapabilityCache(readEvidence = {", producer)
+        self.assertNotIn("capture.ProductionCapabilityCache {", cache)
+        self.assertNotIn("?: ProductionCapabilityCache {", producer)
+
+    def test_android_capacity_and_visibility_references_resolve_to_declared_symbols(self):
+        bad_capacity_symbol = "CustomDestinations.MAX_DESTINATIONS"
+        good_capacity_symbol = "CustomDestinationPolicy.MAX_DESTINATIONS"
+        self.assertNotIn(bad_capacity_symbol, ENGINE + SERVICE)
+        self.assertIn(good_capacity_symbol, ENGINE + SERVICE)
+        self.assertIn("internal class OutputPipeline(", PIPELINE)
+        self.assertNotIn("\nclass OutputPipeline(", PIPELINE)
+
+    def test_codec_handoff_and_retirement_use_admission_bounded_coordinator(self):
         switch = function(ENGINE, "override fun switchToCandidate(candidate:", "override fun readbackApplied()")
         rollback = function(ENGINE, "override fun rollbackToPrior(prior:", "override fun readbackRestored()")
-        release = function(PIPELINE, "    fun release() {", "    companion object {")
-        self.assertIn("output.withCodecReplacement", switch)
-        self.assertIn("output.withCodecReplacement", rollback)
-        self.assertIn("codecRetirementBarrier.withRetirement", release)
-        self.assertIn("if (!restoreAdopted) output.releaseCandidateCodec(restoreCodec)", rollback)
+        release = function(PIPELINE, "internal fun releaseWith(", "companion object {")
+        # Admission BEFORE detach: bounded capacity or the stream defers, never blocks.
+        self.assertIn("retirementCoordinator.reserve()", switch)
+        self.assertIn("retirementCoordinator.reserve()", rollback)
+        self.assertIn("retirementCoordinator.retire(", switch)
+        self.assertIn("retirementCoordinator.retire(", rollback)
+        self.assertIn("coordinator: RetirementCoordinator", release)
+        self.assertNotIn("withCodecReplacement", switch)
+        self.assertNotIn("withCodecReplacement", rollback)
+        self.assertNotIn("withCodecReplacement", ENGINE)
+        self.assertNotIn("releaseCandidateCodec", ENGINE)
+        self.assertNotIn("releaseCandidateCodec", PIPELINE)
+        self.assertNotIn("withRetirement", PIPELINE)
+        self.assertNotIn("codecRetirementBarrier", PIPELINE)
+        # Cancelled-restore path retires the unattached codec through the same coordinator.
+        self.assertIn("if (!restoreAdopted && !restoreCodecRetired) retireUnstartedCodec(output, restoreCodec)", rollback)
 
     def test_real_sender_batch_is_used_for_shared_codec_handoff(self):
         prepare = function(PIPELINE, "internal fun prepareVideoPublicationTransition()", "internal fun cancelVideoPublicationTransition()")
-        switch = function(PIPELINE, "internal fun switchToCandidateCodec(", "internal fun releaseCandidateCodec(")
+        switch = function(PIPELINE, "internal fun switchToCandidateCodec(", "    /** Ask the codec for a keyframe")
         self.assertIn("VideoPublicationBatch.acquire(entries", prepare)
         self.assertIn("paused.commit", switch)
         self.assertLess(switch.index("paused.commit"), switch.index("codec = candidate.codec"))
@@ -103,7 +139,10 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)", ENGINE)
 
     def test_render_failures_do_not_silently_keep_live_state(self):
-        self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
+        # Render failures route through the honest category-aware path, not a raw
+        # INTERNAL failOutput, and never silently keep LIVE state.
+        self.assertIn('outputFaulted(pipeline.id, "render failed (', ENGINE)
+        self.assertIn('EncoderFailureCategory.INTERNAL)', ENGINE)
         self.assertIn("val reason = CaptureFrameGate.failureAfterWait(everCaptured)", ENGINE)
         deadline = ENGINE.split('if (freshness.timedOut(', 1)[1].split('// 2b.', 1)[0]
         self.assertIn('markCaptureSuspended(true)', deadline)
@@ -138,11 +177,22 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("extra.setVideoInfo(sps, pps, vps)", shared)
         self.assertIn("extra.setAudioInfo(sampleRate, isStereo)", shared)
 
-    def test_pipeline_release_has_an_idempotent_guard(self):
-        release = PIPELINE.split("fun release()", 1)[1]
-        self.assertLess(release.index("releaseCompletion.runOnce"), release.index("closed = true"))
-        self.assertIn("}.join()", release)
-        self.assertIn("awaitWorkerExit(drainThread)", release)
+    def test_extra_output_invalid_protocol_reports_to_its_own_checker(self):
+        shared = (CAPTURE / "MultiRtmpStream.kt").read_text()
+        start = function(shared, "fun startExtraStream(", "/** Detach one extra output")
+        self.assertIn("output.checker.onConnectionFailed(", start)
+        self.assertIn("Unsupported protocol. Only RTMP endpoints are supported.", start)
+        self.assertLess(start.index("output.checker.onConnectionFailed("), start.index("output.gate.activate()"))
+
+    def test_release_is_idempotent_and_never_synchronously_waits(self):
+        release = PIPELINE.split("internal fun releaseWith(", 1)[1].split("companion object {", 1)[0]
+        self.assertLess(release.index("retirementFuture"), release.index("return future"))
+        self.assertNotEqual(0, release.count("retirementFuture"))
+        # Cleanup is handed to the coordinator; the caller never joins the drain or presenter.
+        self.assertIn("coordinator.retireEmergency(", release)
+        self.assertNotIn("awaitWorkerExit(drainThread)", release)
+        self.assertNotIn("presentation.awaitCompletion()", release)
+        self.assertNotIn("}.join()", release)
         self.assertNotIn("join(1_000)", release)
 
     def test_shared_encoder_followers_reconnect_and_declare_audio_via_outputs_and_inputs(self):
@@ -160,7 +210,10 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("hasVerifiedVideoFormat(expectedEncoderGen", tx)
         self.assertIn("activeGeneration != encoderGeneration", PIPELINE)
         self.assertIn("actualFormat = null", PIPELINE)
-        self.assertIn("EncoderCapabilityProbe.recordInitResult(", PIPELINE)
+        self.assertIn("EncoderInitConfigurationContext.forEncoder(", PIPELINE)
+        self.assertIn("hardware.name, bitrateBps, iframeSeconds", PIPELINE)
+        self.assertIn("EncoderCapabilityProbe.beginInitAttempt(", PIPELINE)
+        self.assertIn("MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds", PIPELINE)
 
 
 if __name__ == "__main__":

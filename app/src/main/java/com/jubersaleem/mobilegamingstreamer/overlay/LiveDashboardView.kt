@@ -1,37 +1,33 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
 
 /**
- * The normal floating pill: exactly seven elements in ONE horizontal row.
+ * The normal floating state: a genuinely transparent smoked-glass HUD capsule.
  *
  * ```
- * [APP ICON] [STATUS] WATCHING VIEWS MSGS TIME [expand]
+ * [● LIVE]  [eye 1.2K] [play 56.8K] [chat 9] [clock 01:05]  [expand]
  * ```
  *
- * - The element order and the values come from [FloatingPillLayout]. This view
- *   renders that list and decides nothing itself.
- * - Every element is always added and visible. No element is hidden to make the
- *   row fit, and an unavailable value shows "—".
- * - Each metric is a caption above its value, inside one row cell. The row
- *   therefore stays one line high and keeps every metric on screen.
- * - The window is content-sized (see [pillWidthPx]), capped at the screen, so a
- *   wide row can never run off an edge. Only the window width changes; the
- *   row is never wrapped and never scrolled.
- * - The expand control opens the card. Tapping the pill body folds it to the
- *   bubble. Stop is not on the pill; it is only in the card, behind two taps.
+ * Six elements in ONE horizontal row, driven by [FloatingPillLayout]. The app
+ * icon and LIKES were removed from the HUD so the capsule is slim and ~41% of
+ * the game shows through the glass. Every metric uses the shared vector icon
+ * language ([OverlayIcons]) instead of tiny Unicode caption glyphs, while its
+ * contentDescription carries the full label for accessibility.
+ *
+ * - Status is a single line; ASI detail belongs to the card's CONTROL tab.
+ * - The expand button is the only action on the pill (44dp touch target);
+ *   tapping the glass body folds back to the bubble. STOP is never on the pill.
+ * - Width is content-measured, capped to the display, and NEVER permanently
+ *   shrinks cell layout params — value auto-sizing handles narrow screens and
+ *   recovers cleanly on rotation.
  */
 class LiveDashboardView(
     private val context: Context,
@@ -39,239 +35,177 @@ class LiveDashboardView(
     private val onExpand: () -> Unit,
     private val onFold: () -> Unit
 ) {
-    // Must precede statusView/text() initialization; even a lazy delegate is null
-    // until its own property initializer has run.
-    private val studioTypography = OverlayTypography(context)
     private val density = context.resources.displayMetrics.density
+    private val studioTypography = OverlayTypography(context)
 
-    private val iconView: View = buildAppIcon()
-
+    private val statusDot = OverlayIconView(context, OverlayIcon.LIVE_DOT, metrics.liveColor, 10f)
     private val statusView: TextView = text("", metrics.liveTextSp, bold = true).apply {
         setTextColor(metrics.primaryTextColor)
         gravity = Gravity.CENTER
-        setPadding(dp(6f), 0, dp(6f), 0)
-        minHeight = dp(18f)
-        maxLines = 2
-        maxWidth = dp(150f)
+        maxLines = 1
+        maxWidth = dp(96f)
         ellipsize = android.text.TextUtils.TruncateAt.END
-        background = rounded(dp(9f), 0x40000000)
+        setPadding(dp(5f), 0, dp(6f), 0)
+        includeFontPadding = false
+    }
+    private val statusChip = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(6f), dp(4f), dp(2f), dp(4f))
+        background = rounded(dp(12f), 0x26FFFFFF)
+        addView(statusDot)
+        addView(statusView)
     }
 
-    private val watchingValue: TextView = valueText()
-    private val likesValue: TextView = valueText()
-    private val viewsValue: TextView = valueText()
-    private val msgsValue: TextView = valueText()
-    private val timeValue: TextView = valueText()
+    private val watchingValue = valueText()
+    private val viewsValue = valueText()
+    private val msgsValue = valueText()
+    private val timeValue = valueText()
 
-    private val watchingCell: LinearLayout = metricCell("WATCHING", watchingValue)
-    private val likesCell: LinearLayout = metricCell("LIKES", likesValue)
-    private val viewsCell: LinearLayout = metricCell("VIEWS", viewsValue)
-    private val msgsCell: LinearLayout = metricCell("MSGS", msgsValue)
-    private val timeCell: LinearLayout = metricCell("TIME", timeValue)
+    private val watchingCell = metricCell("Watching", OverlayIcon.EYE, watchingValue)
+    private val viewsCell = metricCell("Views", OverlayIcon.PLAY, viewsValue)
+    private val msgsCell = metricCell("Messages", OverlayIcon.CHAT, msgsValue)
+    private val timeCell = metricCell("Live duration", OverlayIcon.CLOCK, timeValue)
 
-    /** The round expand target at the pill's right end. */
-    private val expandView: View = ChevronView(context, metrics.primaryTextColor).apply {
+    /** The one affordance on the right: opens the compact tabbed card. */
+    private val expandView = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
         isClickable = true
         contentDescription = "Expand floating controls"
+        background = FloatingGlassDrawable(
+            fillColor = 0x22FFFFFF,
+            rimLight = metrics.rimLightColor,
+            rimShade = metrics.rimShadeColor,
+            density = density,
+            cornerDp = 20f
+        )
+        addView(OverlayIconView(context, OverlayIcon.CHEVRON_DOWN, metrics.primaryTextColor, 18f))
         setOnClickListener { onExpand() }
+        layoutParams = gapped(dp(40f), dp(40f))
     }
 
     /** The pill root (add to the WindowManager). Body tap folds to the bubble. */
     val root: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(metrics.padHPx, metrics.padVPx, 0, metrics.padVPx)
-        // The glass is the background drawable's own alpha. No elevation:
-        // a shadow on a translucent outline reads as a grey box.
-        background = ClayCapsuleDrawable(metrics.surfaceColor, metrics.rimLightColor, metrics.rimShadeColor, density, 24f * density)
+        setPadding(metrics.padHPx, metrics.padVPx, metrics.padVPx, metrics.padVPx)
+        background = FloatingGlassDrawable(
+            fillColor = metrics.surfaceColor,
+            rimLight = metrics.rimLightColor,
+            rimShade = metrics.rimShadeColor,
+            density = density,
+            cornerDp = metrics.heightPx / density / 2f
+        )
         elevation = 0f
         isClickable = true
         setOnClickListener { onFold() }
-        addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
-        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(statusChip, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(likesCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(expandView, gapped(metrics.heightPx, metrics.heightPx))
+        addView(expandView)
     }
 
-    /**
-     * The pill's own width, capped at [maxPx]. Nothing is removed to fit. The
-     * content is measured without a size constraint, so the answer is the full
-     * row. If that is wider than [maxPx], the window is capped and
-     * [layoutReport] records `clipped=true` so the overflow is never silent.
-     */
-    private var constrainedWidth: Int? = null
-    fun pillWidthPx(maxPx: Int): Int {
-        val measured=measureRow()
-        if(measured>maxPx) {
-            constrainedWidth=maxPx
-            listOf(watchingCell,likesCell,viewsCell,msgsCell,timeCell).forEach {
-                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
-                it.setPadding(0,0,0,0)
-            }
-            listOf(watchingValue,likesValue,viewsValue,msgsValue,timeValue).forEach {
-                it.setAutoSizeTextTypeUniformWithConfiguration(8,metrics.statValueSp.coerceAtLeast(8),1,TypedValue.COMPLEX_UNIT_SP)
-                it.ellipsize=android.text.TextUtils.TruncateAt.END
-                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
-            }
-            statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP,metrics.liveTextSp.toFloat())
-        }
-        return min(constrainedWidth?:measured,maxPx)
-    }
+    /** Content-measured width, capped to [maxPx]; never mutates cell layout params. */
+    fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
 
     private fun measureRow(): Int {
-        root.measure(constrainedWidth?.let { View.MeasureSpec.makeMeasureSpec(it,View.MeasureSpec.EXACTLY) }
-            ?: View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         return root.measuredWidth
     }
 
-    /** Debug-preview and log diagnostics: the measured content and the eight values. */
+    /** Debug-preview and log diagnostics: measured row and all five values. */
     fun layoutReport(maxPx: Int): String {
         val content = measureRow()
         return "window=${root.width}x${root.height} content=$content maxPx=$maxPx " +
-            "status=${statusView.text} watching=${watchingValue.text} likes=${likesValue.text} " +
-            "views=${viewsValue.text} msgs=${msgsValue.text} time=${timeValue.text} " +
-            "clipped=${content > maxPx}"
+            "status=${statusView.text} watching=${watchingValue.text} views=${viewsValue.text} " +
+            "msgs=${msgsValue.text} time=${timeValue.text} clipped=${content > maxPx}"
     }
 
-    /** Render one state snapshot. Every element is set; unavailable values read "—". */
+    private var lastStatusText: String? = null
+    private var lastStatusDesc: String? = null
+    private var lastStatusWord: Int = -1
+    private var lastWatching: String? = null
+    private var lastViews: String? = null
+    private var lastMsgs: String? = null
+    private var lastTime: String? = null
+
     fun render(state: LiveDashboardState, nowMs: Long) {
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = item.value +
-                        state.asiSummary.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
-                    statusView.contentDescription = item.value +
-                        state.asiSummary.takeIf { it.isNotBlank() }?.let { ". ASI: $it. Codec output is local, not receiver playback." }.orEmpty()
-                    statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
-                    statusView.background = rounded(dp(9f), chipColor(state))
+                    val text = item.value
+                    if (text != lastStatusText) {
+                        statusView.text = text
+                        lastStatusText = text
+                    }
+                    val asi = state.asiSummary.takeIf { it.isNotBlank() }
+                    val desc = text + asi?.let { ". ASI: $it. Codec output is local, not receiver playback." }.orEmpty()
+                    if (desc != lastStatusDesc) {
+                        statusChip.contentDescription = desc
+                        lastStatusDesc = desc
+                    }
+                    val word = state.chipWord()
+                    val chip = word.hashCode()
+                    if (chip != lastStatusWord) {
+                        lastStatusWord = chip
+                        val accent = when (word) {
+                            "LIVE" -> metrics.liveColor
+                            "ERROR" -> metrics.dangerColor
+                            else -> metrics.primaryTextColor
+                        }
+                        statusView.setTextColor(accent)
+                        statusDot.setColor(accent)
+                        statusChip.background = rounded(dp(12f), (accent and 0x00FFFFFF) or 0x30)
+                    }
                 }
-                PillElement.WATCHING -> watchingValue.text = item.value
-                PillElement.LIKES -> likesValue.text = item.value
-                PillElement.VIEWS -> viewsValue.text = item.value
-                PillElement.MSGS -> msgsValue.text = item.value
-                PillElement.TIME -> timeValue.text = item.value
-                PillElement.APP_ICON, PillElement.EXPAND -> Unit
+                PillElement.WATCHING -> if (lastWatching != item.value) { lastWatching = item.value; watchingValue.text = item.value }
+                PillElement.VIEWS -> if (lastViews != item.value) { lastViews = item.value; viewsValue.text = item.value }
+                PillElement.MSGS -> if (lastMsgs != item.value) { lastMsgs = item.value; msgsValue.text = item.value }
+                PillElement.TIME -> if (lastTime != item.value) { lastTime = item.value; timeValue.text = item.value }
+                PillElement.EXPAND -> Unit
             }
         }
     }
 
-    private fun chipColor(state: LiveDashboardState): Int {
-        val alpha = 0x40000000
-        val base = when (state.chipWord()) {
-            "LIVE" -> metrics.liveColor
-            "ERROR" -> metrics.dangerColor
-            else -> metrics.secondaryTextColor
-        }
-        return (base and 0x00FFFFFF) or alpha
-    }
-
-    // ---- builders -------------------------------------------------------
-
-    /** A row child with the standard gap before it. */
     private fun gapped(width: Int, height: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(width, height).apply { marginStart = metrics.gapTightPx }
 
-    /** One metric: its caption above its value, in a single row cell. Always visible. */
-    private fun metricCell(caption: String, value: TextView): LinearLayout {
-        val captionView = text(caption, metrics.statLabelSp, bold = true).apply {
-            setTextColor(metrics.secondaryTextColor)
-            maxLines = 1
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        return LinearLayout(context).apply {
+    /** One metric: vector icon + opaque value, with the full label for a11y. */
+    private fun metricCell(caption: String, icon: OverlayIcon, value: TextView): LinearLayout =
+        LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
-            captionView.text = when(caption) { "WATCHING" -> "◉ "; "LIKES" -> "♡ "; "VIEWS" -> "▷ "; "MSGS" -> "▤ "; else -> "◷ " }
-            captionView.contentDescription = caption
-            addView(captionView, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            contentDescription = caption
+            addView(OverlayIconView(context, icon, metrics.secondaryTextColor, 13f))
             addView(value, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            ).apply { marginStart = dp(4f) })
         }
-    }
 
-    /** A metric value. Its text is set by [render]; it starts as "—" so it is never blank. */
     private fun valueText(): TextView = text(LiveDashboardState.UNAVAILABLE, metrics.statValueSp, bold = true).apply {
         setTextColor(metrics.primaryTextColor)
         maxLines = 1
-        gravity = Gravity.CENTER_HORIZONTAL
+        gravity = Gravity.CENTER
+        setAutoSizeTextTypeUniformWithConfiguration(9, metrics.statValueSp, 1, TypedValue.COMPLEX_UNIT_SP)
     }
 
-    /** The real launcher icon. Falls back to a plain round badge if it cannot load. */
-    private fun buildAppIcon(): View {
-        val icon = try {
-            context.packageManager.getApplicationIcon(context.applicationInfo)
-        } catch (_: Exception) {
-            null
-        }
-        val view: View = if (icon != null) {
-            ImageView(context).apply {
-                setImageDrawable(icon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-        } else {
-            View(context).apply {
-                background = rounded(metrics.iconPx / 2, metrics.iconBackground)
-            }
-        }
-        view.contentDescription = "Mobile Gaming Streamer"
-        view.isClickable = true
-        view.setOnClickListener { onExpand() }
-        return view
-    }
-
-    private fun text(value: String, sp: Int, bold: Boolean): TextView {
-        return TextView(context).apply {
-            text = value
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
-            typeface = if (bold) studioTypography.bold else studioTypography.regular
-            includeFontPadding = false
-            // A soft shadow keeps the text legible over bright game frames
-            // without an opaque backing. The text itself stays fully opaque.
-            setShadowLayer(3f * density, 0f, 1f * density, 0x66000000)
-        }
+    private fun text(value: String, sp: Int, bold: Boolean): TextView = TextView(context).apply {
+        text = value
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
+        typeface = if (bold) studioTypography.bold else studioTypography.regular
+        includeFontPadding = false
+        setShadowLayer(3f * density, 0f, 1f * density, 0x88000000.toInt())
     }
 
     private fun dp(value: Float): Int = Math.round(value * density)
 
-    /** Clay capsule: fully rounded ends, translucent fill and a light-to-shade rim. */
-    private fun capsule(color: Int): ClayCapsuleDrawable = ClayCapsuleDrawable(
-        fillColor = color,
-        rimLight = metrics.rimLightColor,
-        rimShade = metrics.rimShadeColor,
-        rimPx = metrics.hairlinePx.toFloat(),
-        cornerPx = metrics.heightPx / 2f
-    )
-
-    private fun rounded(radius: Int, color: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
+    private fun rounded(radius: Int, color: Int) = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         cornerRadius = radius.toFloat()
         setColor(color)
-    }
-
-    /** A small down-chevron, drawn so it needs no icon asset. */
-    private class ChevronView(context: Context, color: Int) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            strokeWidth = context.resources.displayMetrics.density * 2f
-            this.color = color
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val cx = width / 2f
-            val cy = height / 2f
-            val s = min(width, height) * 0.16f
-            canvas.drawLine(cx - s, cy - s / 2f, cx, cy + s / 2f, paint)
-            canvas.drawLine(cx, cy + s / 2f, cx + s, cy - s / 2f, paint)
-        }
     }
 }

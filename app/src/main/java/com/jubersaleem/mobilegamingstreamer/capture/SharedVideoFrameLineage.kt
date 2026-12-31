@@ -22,7 +22,7 @@ import com.pedro.rtmp.rtmp.DeliveryStats
 internal class SharedVideoFrameLineage(
     private val sessionId: Long,
     capacity: Int = 4096,
-    private val socketClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
+    private val socketClockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 ) : GlFrameLineageObserver, VideoCodecLineageObserver {
     init {
         require(sessionId > 0L && capacity in 16..8192)

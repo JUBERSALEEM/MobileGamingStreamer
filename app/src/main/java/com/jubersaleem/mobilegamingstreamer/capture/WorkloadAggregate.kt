@@ -10,17 +10,19 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
  * This is an OBSERVATIONAL metric only: it reports what the configured outputs cost;
  * it never changes resolution, bitrate, FPS, grouping or any streaming behaviour.
  *
- * The two costs are deliberately kept distinct, matching the audit:
+ * The costs are deliberately kept distinct, matching the audit:
  *  - **Encoded pixel rate** is per ENCODER GROUP. A shared encoder produces one picture,
  *    so every destination in a group pays the group's pixel rate once, not N times. Two
  *    independent 1440p60 outputs are 16x the encoded pixel rate of one 720p30 — and that
  *    ratio is the number that matters, not a watt estimate.
- *  - **Uplink** is per DESTINATION. Each RTMP client uploads independently, so the total
- *    uplink multiplies by destination count even when the encoder is shared.
+ *  - **Uplink** is per DESTINATION and is the plain video-bitrate sum (each RTMP client
+ *    uploads independently). The full per-destination demand — video + audio + protocol
+ *    overhead + policy margin — lives in [Summary.upload] ([ActiveWorkloadSummary.UploadDemand]),
+ *    so callers see the whole network requirement, not a bare video sum.
  *
  * Reporting both makes an aggregate workload visible instead of letting it operate silently.
  */
-object WorkloadAggregate {
+internal object WorkloadAggregate {
     data class GroupWorkload(
         val members: List<String>,
         /** One representative profile: all members of a group render/encode identically. */
@@ -44,7 +46,16 @@ object WorkloadAggregate {
         /** Sum of every destination's effective video bitrate (each uploads independently). */
         val aggregateUplinkKbps: Long,
         /** Destination count actually contributing (non-null profile). */
-        val destinationCount: Int
+        val destinationCount: Int,
+        /**
+         * Full per-destination upload demand (video + audio + protocol overhead + safety
+         * margin). Each destination uploads independently, so this is what the network must carry.
+         */
+        val upload: ActiveWorkloadSummary.UploadDemand,
+        /** Fresh-measured pixel rate; null when no group carries trustworthy evidence. */
+        val freshMeasuredEncodedPixelsPerSecond: Long? = null,
+        /** Honest freshness marker for the measurement claim (never implied by order of fields). */
+        val measurementFreshness: String = "UNKNOWN"
     )
 
     /** Configured cost for destinations that can still publish or reconnect.
@@ -78,13 +89,49 @@ object WorkloadAggregate {
         }
         val aggregatePixels = groupWorkloads.sumOf { it.encodedPixelsPerSecond }
         val aggregateUplink = active.sumOf { it.second!!.effectiveVideoBitrateKbps().toLong() }
+        val upload = ActiveWorkloadSummary.UploadDemand.sum(
+            active.map { ActiveWorkloadSummary.UploadDemand.forDestination(it.second!!) })
         return Summary(
             independent = groups.size > 1,
             groupCount = groups.size,
             groups = groupWorkloads,
             aggregateEncodedPixelsPerSecond = aggregatePixels,
             aggregateUplinkKbps = aggregateUplink,
-            destinationCount = active.size
+            destinationCount = active.size,
+            upload = upload,
+            freshMeasuredEncodedPixelsPerSecond = null,
+            measurementFreshness = "CONFIGURED_ONLY"
+        )
+    }
+
+    /** Build an honest live aggregate from the real engine's publication. */
+    fun fromLive(live: ActiveWorkloadSummary.Summary): Summary {
+        val groups = live.groups.map { group ->
+            GroupWorkload(
+                members = group.members,
+                representative = group.representative!!,
+                width = group.width,
+                height = group.height,
+                snappedFps = group.snappedFps,
+                encodedPixelsPerSecond = group.configuredPixelsPerSecond
+            )
+        }
+        // Same per-destination video-bitrate semantics as the configured path;
+        // the full per-destination demand (audio + overhead + margin) stays in [upload].
+        val aggregateUplink = live.groups.sumOf { group ->
+            val rep = group.representative ?: return@sumOf 0L
+            group.members.size.toLong() * rep.effectiveVideoBitrateKbps().toLong()
+        }
+        return Summary(
+            independent = live.independent,
+            groupCount = live.groupCount,
+            groups = groups,
+            aggregateEncodedPixelsPerSecond = live.configuredEncodedPixelsPerSecond,
+            aggregateUplinkKbps = aggregateUplink,
+            destinationCount = live.destinationCount,
+            upload = live.upload,
+            freshMeasuredEncodedPixelsPerSecond = live.freshMeasuredEncodedPixelsPerSecond,
+            measurementFreshness = if (live.freshMeasuredEncodedPixelsPerSecond != null) "FRESH" else "UNKNOWN"
         )
     }
 }

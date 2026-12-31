@@ -50,7 +50,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
         "OUTPUT" -> state.goLiveBlockReason ?: BroadcastMetadata.validate(state.broadcastMetadata) ?: state.startupReview.blockReason ?: state.startupReview.pictureBlock(state.visualMode,state.visualCustom)
         else -> null // A later step must remain reachable to repair an incompatible profile.
     }
-    val title = if(setup) StartupGuide.label(stage) else when(stage) {
+    val title = if(setup) StartupGuide.label(stage, state.streamingMode) else when(stage) {
         "LIVE" -> "Service reports live · verify receivers"
         "PARTIAL" -> "Partly live · check every platform"
         "ERROR" -> "Startup needs attention"
@@ -60,16 +60,25 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
     Dialog(onDismissRequest = actions.onDismissStartupGuide,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ClaySurface(modifier = Modifier.padding(12.compactSpace).widthIn(max=560.dp).fillMaxWidth().heightIn(max=720.dp),
-            shape = RoundedCornerShape(28.compactCorner)) {
+            shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.Lavender) {
             Column(Modifier.padding(18.compactSpace), verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
                 Text("BROADCAST STARTUP",color=p.muted,fontSize=10.compactSp,fontWeight=FontWeight.Bold)
                 Text(title,color=p.text,fontSize=19.compactSp,fontWeight=FontWeight.Bold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                     verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
-                    Text("Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
+                    Text(
+                        if (state.streamingMode == StreamingMode.AUTO)
+                            "Platforms → Broadcast info → Orientation → Scene layouts → Verify → Consent → Encoder → Connection"
+                        else
+                            "Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
                         color=p.muted,fontSize=11.compactSp,lineHeight=17.compactLineSp)
                     if(setup) {
-                        Text("Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",color=p.muted,fontSize=12.compactSp)
+                        Text(if(state.streamingMode == StreamingMode.AUTO)
+                            "Smart Auto searches the full profile ladder against encoder evidence and verified safety limits. A short upload sample on the validated default network may inform the aggregate bitrate budget, including on metered mobile data. It does not test your selected destination or receiver playback, and is not a sustained measurement. Saved resolution/FPS stay unchanged, and explicit bitrate limits still apply."
+                            else "Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",
+                            color=p.muted,fontSize=12.compactSp)
+                        if(state.streamingMode == StreamingMode.AUTO) Text("Smart Auto may send at most 256 KiB of generated test bytes per check to Cloudflare on a validated default network, including metered mobile data, when you continue through the GO LIVE startup guide. Your carrier or network provider may count these bytes or charge for them. Cloudflare receives the request and your IP address under its own policies. No stream key, selected streaming destination URL, account identifier, screen image, or audio is sent. The short estimate is kept in memory for up to 30 seconds; it does not test your streaming destination, receiver playback, or sustained capacity. A skipped, failed, timed-out, unavailable, unvalidated, or network-changed check keeps capacity UNKNOWN. Each later check may send another bounded sample of up to 256 KiB.",
+                            color=p.muted,fontSize=11.compactSp)
                         Text(state.startupDetail,color=p.text,fontSize=12.compactSp)
                         problem?.let { Text(it,color=p.danger,fontSize=12.compactSp) }
                         when(stage) {
@@ -115,10 +124,16 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                             else -> {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
-                                Text("Smart Auto uses available device reports to select a starting profile. It cannot yet predict sustained gameplay or network capacity. Review saved and selected values below; the encoder is prepared after consent.",color=p.muted,fontSize=12.compactSp)
+                                Text(if(state.streamingMode == StreamingMode.AUTO)
+                                    "Smart Auto uses the production selector with fresh encoder evidence and any usable short upload sample. If capacity is UNKNOWN, the 720p30 policy target is not a measurement or guarantee. Review the aggregate demand below; the encoder is prepared only after consent."
+                                    else "This mode uses saved values as its stated preference or ceiling. Review saved and selected values below; the encoder is prepared after consent.",
+                                    color=p.muted,fontSize=12.compactSp)
                                 if(stage=="ORIENTATION") {
                                     StartupButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
                                         enabled=state.startupReview.outputs.size>1 && !state.youTubeDualVertical.enabled,style=ClayButtonStyle.Raised)
+                                    if(state.streamingMode == StreamingMode.AUTO) Text(
+                                        "Resolution, frame rate, and bitrate remain policy-driven selections. Switch to Custom to set exact values before reviewing the full setup.",
+                                        color=p.muted,fontSize=11.compactSp)
                                 }
                             }
                         }
@@ -167,10 +182,10 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
 @Composable
 private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:StudioActions) {
     val p=LocalMgsPalette.current
-    ClaySurface(shape=RoundedCornerShape(20.compactCorner)) {
+    ClaySurface(shape=RoundedCornerShape(20.compactCorner), pigment = ClayPigment.Butter) {
         Column(Modifier.fillMaxWidth().padding(14.compactSpace),verticalArrangement=Arrangement.spacedBy(10.compactSpace)) {
             Text(row.label,color=p.text,fontSize=15.compactSp,fontWeight=FontWeight.Bold)
-            ClayInstrumentBay {
+            ClayInstrumentBay(pigment = ClayPigment.forCard(1)) {
                 ClaySectionLabel("Configuration · not yet applied")
                 Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.compactSp)
                 if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.compactSp)

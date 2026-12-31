@@ -60,12 +60,12 @@ class CapabilityHonestyTest {
 
     @Test
     fun defaultProfileStaysAt1080p30() {
-        assertEquals(8_000_000, BitratePolicy.defaultBitrate("1080p", 30))
+        assertEquals(10_000_000, BitratePolicy.defaultBitrate("1080p", 30))
     }
 
     @Test
     fun userSelected2k60IsPreserved() {
-        assertEquals(18_000_000, BitratePolicy.defaultBitrate("1440p", 60))
+        assertEquals(22_000_000, BitratePolicy.defaultBitrate("1440p", 60))
         assertEquals(18_000_000, BitratePolicy.clampBitrate("1440p", 60, 18_000_000))
     }
 }

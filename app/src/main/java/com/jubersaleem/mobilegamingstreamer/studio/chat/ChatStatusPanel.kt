@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.ClayTextField
@@ -77,7 +78,8 @@ fun ChatStatusPanel() {
     }
     ClaySurface(
         shape = RoundedCornerShape(32.compactCorner),
-        modifier = Modifier.testTag("chat_status_panel")
+        modifier = Modifier.testTag("chat_status_panel"),
+        pigment = ClayPigment.Mint
     ) {
         Column(
             modifier = Modifier
@@ -93,6 +95,7 @@ fun ChatStatusPanel() {
                 lineHeight = 18.compactLineSp
             )
             ProviderCard(
+                pigment = ClayPigment.forCard(1),
                 id = ChatProviderId.YOUTUBE,
                 snap = snap,
                 auth = ytAuth,
@@ -117,6 +120,7 @@ fun ChatStatusPanel() {
                 onUnlink = { manager.unlink(ChatProviderId.YOUTUBE) }
             )
             ProviderCard(
+                pigment = ClayPigment.forCard(2),
                 id = ChatProviderId.TWITCH,
                 snap = snap,
                 auth = twAuth,
@@ -152,6 +156,7 @@ fun ChatStatusPanel() {
 
 @Composable
 private fun ProviderCard(
+    pigment: ClayPigment,
     id: ChatProviderId,
     snap: ChatBus.Snapshot,
     auth: ChatDeviceAuth.State?,
@@ -181,7 +186,8 @@ private fun ProviderCard(
                 "Off — chats stay disconnected and cost nothing."
             },
             checked = enabled,
-            onCheckedChange = onEnabled
+            onCheckedChange = onEnabled,
+            pigment = pigment
         )
         if (enabled) {
             Row(

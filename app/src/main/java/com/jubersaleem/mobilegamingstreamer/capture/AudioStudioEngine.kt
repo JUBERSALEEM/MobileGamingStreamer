@@ -25,7 +25,7 @@ data class AudioStudioSettings(
         gameBass = safe(gameBass, -0.25f, 0.25f, 0f),
         gameClarity = safe(gameClarity, -0.2f, 0.2f, 0f))
     companion object {
-        private fun safe(x: Float, lo: Float, hi: Float, fallback: Float) = if (x.isFinite()) x.coerceIn(lo, hi) else fallback
+        internal fun safe(x: Float, lo: Float, hi: Float, fallback: Float) = if (x.isFinite()) x.coerceIn(lo, hi) else fallback
         fun microphonePreset(name: String) = when (name) {
             "Natural" -> AudioStudioSettings(noiseReduction = false, autoGain = false, clarity = false)
             "Strong Noise Reduction" -> AudioStudioSettings(autoGain = false)
@@ -54,8 +54,13 @@ class StereoGameProcessor(sampleRate: Int, private val channels: Int) {
 
     /** Input is exclusively owned by this producer until it enqueues it. */
     internal fun processOwned(out: ByteArray, settings: AudioStudioSettings): ByteArray {
-        val s = settings.validated()
-        if (!s.game) return out
+        // Zero-allocation sanitization of exactly the fields the chain uses; same
+        // bounds as validated(). Settings are already sanitized at load/save time, so
+        // the hot per-frame path must not re-copy this immutable settings class.
+        if (!settings.game) return out
+        val gameBass = AudioStudioSettings.safe(settings.gameBass, -0.25f, 0.25f, 0f)
+        val gameClarity = AudioStudioSettings.safe(settings.gameClarity, -0.2f, 0.2f, 0f)
+        val gameDynamics = settings.gameDynamics
         val input = out
         val stride = channels * 2
         var i = 0
@@ -65,12 +70,12 @@ class StereoGameProcessor(sampleRate: Int, private val channels: Int) {
             val peak = if (channels == 2) max(abs(x0), abs(x1)) else abs(x0)
             envelope += (peak - envelope) * if (peak > envelope) 0.08f else 0.0005f
             // Linked detector: identical gain on both channels preserves directionality.
-            val compression = if (s.gameDynamics && envelope > 24000f) (24000f / envelope).pow(0.35f) else 1f
+            val compression = if (gameDynamics && envelope > 24000f) (24000f / envelope).pow(0.35f) else 1f
             low[0] += bassAlpha * (x0 - low[0]); high[0] += clarityAlpha * (x0 - high[0])
-            write(out, i, (x0 + low[0] * s.gameBass + (x0 - high[0]) * s.gameClarity) * compression)
+            write(out, i, (x0 + low[0] * gameBass + (x0 - high[0]) * gameClarity) * compression)
             if (channels == 2) {
                 low[1] += bassAlpha * (x1 - low[1]); high[1] += clarityAlpha * (x1 - high[1])
-                write(out, i + 2, (x1 + low[1] * s.gameBass + (x1 - high[1]) * s.gameClarity) * compression)
+                write(out, i + 2, (x1 + low[1] * gameBass + (x1 - high[1]) * gameClarity) * compression)
             }
             i += stride
         }
@@ -88,19 +93,23 @@ class StreamMasterProcessor(private val channels: Int) {
     /** The mixer owns this fresh output; it is not reused after encoder submission. */
     internal fun processOwned(out: ByteArray, settings: AudioStudioSettings): ByteArray {
         val input = out
-        val s = settings.validated(); var blockPeak = 0f
+        // Zero-allocation sanitization of exactly the fields the chain uses; same
+        // bounds as validated().
+        val masterGain = AudioStudioSettings.safe(settings.masterGain, 0f, 1.5f, 1f)
+        val limiter = settings.limiter
+        var blockPeak = 0f
         val stride = channels * 2; var i = 0
         while (i + stride <= out.size) {
             val x0 = read(input, i)
             val x1 = if (channels == 2) read(input, i + 2) else 0f
-            val g0 = x0 * s.masterGain
-            val g1 = x1 * s.masterGain
+            val g0 = x0 * masterGain
+            val g1 = x1 * masterGain
             val p0 = abs(g0)
             val p = if (channels == 2) max(p0, abs(g1)) else p0
             blockPeak = max(blockPeak, p / 32768f)
             if (p > 32767f) clippedSamples++
-            val gain = if (s.limiter && p > 31000f) 31000f / p else 1f
-            if (s.masterGain != 1f || gain != 1f) {
+            val gain = if (limiter && p > 31000f) 31000f / p else 1f
+            if (masterGain != 1f || gain != 1f) {
                 write(out, i, g0 * gain)
                 if (channels == 2) write(out, i + 2, g1 * gain)
             }

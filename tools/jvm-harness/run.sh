@@ -1,96 +1,107 @@
-#!/bin/bash
-# Local JVM harness: compiles the repo's pure-Kotlin main + test
-# sources with the pip-bundled kotlinc and runs every @Test via
-# RunnerKt. Android/Compose/Robolectric files are excluded by import
-# census (only android.media.* is stubbed). Must run with cwd at the
-# REPO ROOT (structural tests read the source tree from disk).
+#!/usr/bin/env bash
+# Broad Android/JVM verification runner. This deliberately delegates source
+# census, generated sources and dependency resolution to the real Gradle
+# project. The pure-Kotlin fast subset remains tools/jvm-harness/run-pipeline.py.
 #
 # Usage: run.sh [repo-dir]
-set -u
+set -uo pipefail
 HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${1:-$HARNESS_DIR/../..}"
 cd "$REPO" || exit 2
 REPO="$(pwd -P)"
 
-DIST="${MGS_KOTLIN_TOOLS:-$REPO/.cache/kotlin-tools}"
-JAVA="$DIST/jdk4py/java-runtime/bin/java"
-shopt -s nullglob
-kernels=("$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)
-stdlibs=()
-for jar in "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-[0-9]*.jar; do
-    [[ "$jar" == *-sources.jar || "$jar" == *-javadoc.jar ]] || stdlibs+=("$jar")
-done
-shopt -u nullglob
-if [[ ! -x "$JAVA" || ${#kernels[@]} -eq 0 || ${#stdlibs[@]} -eq 0 ]]; then
-    echo "Missing local JVM/Kotlin compiler at $DIST; set MGS_KOTLIN_TOOLS. No checks executed." >&2
+if [[ -n "${MGS_GRADLE_EXECUTABLE:-}" ]]; then
+    if [[ ! -x "$MGS_GRADLE_EXECUTABLE" ]]; then
+        echo "Gradle executable is not runnable: $MGS_GRADLE_EXECUTABLE. No checks executed." >&2
+        exit 2
+    fi
+    GRADLE=("$MGS_GRADLE_EXECUTABLE")
+elif [[ -x "$REPO/gradlew" ]]; then
+    GRADLE=("$REPO/gradlew")
+elif command -v gradle >/dev/null 2>&1; then
+    GRADLE=("$(command -v gradle)")
+else
+    echo "Missing Gradle wrapper/system Gradle. Install the pinned project toolchain; no checks executed." >&2
     exit 2
 fi
-KJAR="${kernels[0]}"
-STDLIB="${stdlibs[0]}"
-KOTLINC=( "$JAVA" -Xmx3g --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
 
-# Isolate this destructive build directory from the other focused harnesses.
-OUT="$HARNESS_DIR/out/broad"
-MAIN_CLASSES="$OUT/main-classes"
-TEST_CLASSES="$OUT/test-classes"
-rm -rf "$OUT"
-mkdir -p "$MAIN_CLASSES" "$TEST_CLASSES"
-
-# Import census: a file is harness-compilable unless it imports an
-# unstubbed framework (androidx / non-media android / Robolectric /
-# vendor SDKs / okhttp3 — only test helpers use it) or lives under uitest/.
-is_excluded() {
-    case "$1" in
-        *"/uitest/"*) return 0 ;;
-    esac
-    grep -qP '^import (androidx\.|android\.(?!media)|org\.robolectric|com\.pedro|com\.google|okhttp3)' "$1"
-}
-
-MAIN_LIST="$OUT/main-files.txt"
-TEST_LIST="$OUT/test-files.txt"
-EXCLUDE_LIST="$HARNESS_DIR/exclude-tests.txt"
-: > "$MAIN_LIST"
-: > "$TEST_LIST"
-while IFS= read -r f; do
-    if ! is_excluded "$f"; then printf '%s\n' "$f" >> "$MAIN_LIST"; fi
-done < <(find app/src/main -name "*.kt" | sort)
-while IFS= read -r f; do
-    if ! is_excluded "$f" && ! grep -qxF "$f" "$EXCLUDE_LIST"; then printf '%s\n' "$f" >> "$TEST_LIST"; fi
-done < <(find app/src/test -name "*.kt" | sort)
-echo "main files: $(wc -l < "$MAIN_LIST"), test files: $(wc -l < "$TEST_LIST")"
-
-compile_list() { # $1 = list file, $2 = out dir, $3 = classpath, rest = extra args
-    local list="$1" out="$2" cp="$3"; shift 3
-    "${KOTLINC[@]}" -no-stdlib -cp "$cp" -d "$out" "$@" @"$list" 2>&1 \
-        | grep -vP "^(warning: unable to find kotlin-(stdlib|script-runtime)\.jar|WARNING: )"
-    return "${PIPESTATUS[0]}"
-}
-
-echo "--- compiling stubs + main ---"
-MAIN_ERR="$OUT/main-errors.txt"
-{
-    for s in "$HARNESS_DIR"/stubs/*.kt; do echo "$s"; done
-    cat "$MAIN_LIST"
-} > "$OUT/main-all.txt"
-if ! compile_list "$OUT/main-all.txt" "$MAIN_CLASSES" "$STDLIB" > "$MAIN_ERR"; then
-    echo "MAIN COMPILATION FAILED"; tail -30 "$MAIN_ERR"; exit 1
+EXPECTED_GRADLE_VERSION="8.13"
+GRADLE_VERSION_OUTPUT="$("${GRADLE[@]}" --version 2>&1)"
+GRADLE_VERSION_STATUS=$?
+GRADLE_VERSION="$(printf '%s\n' "$GRADLE_VERSION_OUTPUT" | sed -nE 's/^Gradle ([0-9][^[:space:]]*).*/\1/p' | head -n 1)"
+if [[ "$GRADLE_VERSION_STATUS" -ne 0 || -z "$GRADLE_VERSION" ]]; then
+    echo "Unable to read Gradle version from ${GRADLE[*]} --version. No checks executed." >&2
+    printf '%s\n' "$GRADLE_VERSION_OUTPUT" >&2
+    exit 2
 fi
-if grep -q "error:" "$MAIN_ERR"; then
-    echo "MAIN COMPILATION FAILED"; grep "error:" "$MAIN_ERR" | head -20; exit 1
+if [[ "$GRADLE_VERSION" != "$EXPECTED_GRADLE_VERSION" ]]; then
+    echo "Gradle $EXPECTED_GRADLE_VERSION is required (found $GRADLE_VERSION). No checks executed." >&2
+    exit 2
 fi
 
-echo "--- compiling tests + runner ---"
-TEST_ERR="$OUT/test-errors.txt"
-{
-    echo "$HARNESS_DIR/Runner.kt"
-    cat "$TEST_LIST"
-} > "$OUT/test-all.txt"
-if ! compile_list "$OUT/test-all.txt" "$TEST_CLASSES" "$STDLIB:$MAIN_CLASSES" -Xfriend-paths="$MAIN_CLASSES" > "$TEST_ERR"; then
-    echo "TEST COMPILATION FAILED"; tail -30 "$TEST_ERR"; exit 1
+if ! command -v java >/dev/null 2>&1 || ! command -v javac >/dev/null 2>&1; then
+    echo "Missing JDK runtime/compiler on PATH. Set up the project JDK 17 before running Gradle; no checks executed." >&2
+    exit 2
 fi
-if grep -q "error:" "$TEST_ERR"; then
-    echo "TEST COMPILATION FAILED"; grep "error:" "$TEST_ERR" | head -20; exit 1
+EXPECTED_JAVA_MAJOR="17"
+JAVA_VERSION_OUTPUT="$(java -version 2>&1)"
+JAVA_VERSION_STATUS=$?
+JAVA_MAJOR="$(printf '%s\n' "$JAVA_VERSION_OUTPUT" | sed -nE 's/.*version "([0-9]+)(\.[0-9]+)?.*/\1/p' | head -n 1)"
+JAVAC_VERSION_OUTPUT="$(javac -version 2>&1)"
+JAVAC_VERSION_STATUS=$?
+JAVAC_MAJOR="$(printf '%s\n' "$JAVAC_VERSION_OUTPUT" | sed -nE 's/^javac ([0-9]+).*/\1/p' | head -n 1)"
+if [[ "$JAVA_VERSION_STATUS" -ne 0 || "$JAVAC_VERSION_STATUS" -ne 0 || -z "$JAVA_MAJOR" || -z "$JAVAC_MAJOR" ]]; then
+    echo "Unable to identify both Java runtime and compiler versions. No checks executed." >&2
+    printf '%s\n%s\n' "$JAVA_VERSION_OUTPUT" "$JAVAC_VERSION_OUTPUT" >&2
+    exit 2
 fi
-echo "compilation OK"
+if [[ "$JAVA_MAJOR" != "$EXPECTED_JAVA_MAJOR" || "$JAVAC_MAJOR" != "$EXPECTED_JAVA_MAJOR" ]]; then
+    echo "JDK $EXPECTED_JAVA_MAJOR is required (java=$JAVA_MAJOR, javac=$JAVAC_MAJOR). No checks executed." >&2
+    exit 2
+fi
 
-"$JAVA" -cp "$MAIN_CLASSES:$TEST_CLASSES:$STDLIB" RunnerKt "$TEST_CLASSES"
+OUT="${MGS_JVM_OUTPUT_DIR:-$HARNESS_DIR/out/broad-gradle}"
+mkdir -p "$OUT"
+LOG="$OUT/gradle-test.log"
+SUMMARY="$OUT/test-summary.txt"
+CLASSES="$OUT/test-classes.txt"
+START_NS="$(python3 -c 'import time; print(time.time_ns())')" || exit 2
+
+# All source sets and project/module dependencies are compiled by Android Gradle
+# Plugin/Kotlin, including generated YouTube protobuf, Compose and Android APIs.
+# The three modules with JVM test source sets are all run; project encoder
+# modules are compiled transitively as production dependencies of :app.
+TASKS=(
+    :scene-engine:compileDebugKotlin
+    :rootencoder-encoder:compileDebugKotlin
+    :rootencoder-library:compileDebugKotlin
+    :rtmp-transport:compileDebugKotlin
+    :app:compileDebugKotlin
+    :app:compileDebugAndroidTestKotlin
+    :scene-engine:compileDebugAndroidTestKotlin
+    :app:testDebugUnitTest
+    :scene-engine:testDebugUnitTest
+    :rtmp-transport:testDebugUnitTest
+)
+
+printf 'Broad Gradle verification: %s\n' "${GRADLE[*]}"
+printf 'Project: %s\nOutput: %s\n' "$REPO" "$OUT"
+printf 'Tasks: %s\n' "${TASKS[*]}"
+set +e
+"${GRADLE[@]}" "${TASKS[@]}" --no-daemon --no-parallel --continue --rerun-tasks --console=plain --stacktrace 2>&1 | tee "$LOG"
+GRADLE_STATUS=${PIPESTATUS[0]}
+set -e
+
+set +e
+python3 "$REPO/scripts/report_gradle_test_results.py" \
+    --repo "$REPO" \
+    --output "$SUMMARY" \
+    --classes-file "$CLASSES" \
+    --since-ns "$START_NS"
+REPORT_STATUS=$?
+set -e
+printf '\nGradle exit: %s\nTest-report exit: %s\n' "$GRADLE_STATUS" "$REPORT_STATUS"
+if [[ "$GRADLE_STATUS" -ne 0 || "$REPORT_STATUS" -ne 0 ]]; then
+    exit 1
+fi
+exit 0

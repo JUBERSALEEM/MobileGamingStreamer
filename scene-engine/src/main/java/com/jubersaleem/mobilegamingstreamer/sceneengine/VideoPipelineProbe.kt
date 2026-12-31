@@ -52,11 +52,136 @@ object VideoPipelineProbe {
     private var epoch = 0L
     @Volatile var captureGeneration: Long = 0L
         private set
-    fun captureStarted(generation: Long) { captureGeneration = generation }
+    /**
+     * Session/encoder-generation-bound codec identity evidence from real codec
+     * callbacks. A generation change or [configure] clears it so a new session
+     * never inherits a previous session's MIME, codec name or parameter-set type.
+     * Diagnostics-only, never used to render, encode or configure transport.
+     */
+    data class CodecIdentityEvidence(
+        val generation: Long,
+        val formatMime: String? = null,
+        val formatWidth: Int = -1,
+        val formatHeight: Int = -1,
+        val formatCodecName: String? = null,
+        val parameterSetCodec: String? = null
+    ) {
+        fun forGeneration(expected: Long): CodecIdentityEvidence? =
+            takeIf { generation == expected && expected > 0L }
+        val verifiedCodec: String? get() = when (formatMime?.lowercase()) {
+            "video/avc" -> "avc"
+            "video/hevc" -> "hevc"
+            else -> parameterSetCodec
+        }
+    }
+
+    /**
+     * Single owner-scoped codec evidence registry shared by classic StreamBase,
+     * DisplayBase and every dual-output encoder owner. One monotonic generation
+     * allocator; never a second global mutable "current codec" record.
+     */
+    private const val CLASSIC_OWNER = "classic"
+    private const val MAX_OWNERS = 24
+    private val ownerIdentities = LinkedHashMap<String, CodecIdentityEvidence>()
+    /** Monotonic source of unique, positive codec-identity generations; never reused. */
+    private var nextCodecGeneration = 0L
+
+    /** All owner registry + allocator mutations share the single `lock` monitor. */
+    fun newCodecGeneration(): Long = beginOwnerCodecGeneration(CLASSIC_OWNER)
+
+    /** Begin a fresh generation for one owner, clearing ONLY that owner's evidence. */
+    @JvmStatic
+    fun beginOwnerCodecGeneration(ownerId: String): Long = synchronized(lock) {
+        require(ownerId.isNotBlank())
+        nextCodecGeneration += 1L
+        val gen = nextCodecGeneration
+        ownerIdentities[ownerId] = CodecIdentityEvidence(generation = gen)
+        pruneOwnersLocked(ownerId)
+        gen
+    }
+
+    fun ownerCodecGeneration(ownerId: String): Long = synchronized(lock) {
+        ownerIdentities[ownerId]?.generation ?: 0L
+    }
+
+    @JvmStatic
+    fun ownerCodecEvidence(ownerId: String, generation: Long): CodecIdentityEvidence? = synchronized(lock) {
+        ownerIdentities[ownerId]?.takeIf { generation > 0L && it.generation == generation }
+    }
+
+    @JvmStatic
+    fun clearOwnerCodecEvidence(ownerId: String) = synchronized(lock) {
+        ownerIdentities.remove(ownerId)
+    }
+
+    @JvmStatic
+    fun recordOwnerVideoFormat(ownerId: String, generation: Long, mime: String?,
+                               width: Int = -1, height: Int = -1,
+                               codecName: String? = null) = synchronized(lock) {
+        if (generation <= 0L) return@synchronized
+        val current = ownerIdentities[ownerId] ?: return@synchronized
+        if (current.generation != generation) return@synchronized // retired encoder generation
+        ownerIdentities[ownerId] = current.copy(
+            formatMime = mime?.takeIf { it.equals("video/avc", true) || it.equals("video/hevc", true) },
+            formatWidth = width, formatHeight = height, formatCodecName = codecName
+        )
+    }
+
+    @JvmStatic
+    fun recordOwnerParameterSetCodec(ownerId: String, generation: Long, codec: String) = synchronized(lock) {
+        if (generation <= 0L) return@synchronized
+        val normalized = codec.lowercase().takeIf { it == "avc" || it == "hevc" } ?: return@synchronized
+        val current = ownerIdentities[ownerId] ?: return@synchronized
+        if (current.generation != generation) return@synchronized // retired encoder generation
+        ownerIdentities[ownerId] = current.copy(parameterSetCodec = normalized)
+    }
+
+    private fun pruneOwnersLocked(keep: String) {
+        while (ownerIdentities.size > MAX_OWNERS) {
+            val oldest = ownerIdentities.keys.firstOrNull { it != keep } ?: return
+            ownerIdentities.remove(oldest)
+        }
+    }
+
+    /** Classic single-owner compatibility accessors over the same registry. */
+    fun codecIdentityFor(generation: Long): CodecIdentityEvidence? =
+        ownerCodecEvidence(CLASSIC_OWNER, generation)
+    fun currentCodecGeneration(): Long = ownerCodecGeneration(CLASSIC_OWNER)
+
+    fun captureStarted(generation: Long) {
+        require(generation > 0L)
+        synchronized(lock) {
+            nextCodecGeneration = maxOf(nextCodecGeneration, generation)
+            ownerIdentities[CLASSIC_OWNER] = CodecIdentityEvidence(generation = generation)
+            pruneOwnersLocked(CLASSIC_OWNER)
+        }
+    }
+
+    /** Begin a fresh classic generation, clearing only classic evidence. */
+    fun beginCodecGeneration(generation: Long) {
+        require(generation > 0L)
+        synchronized(lock) {
+            nextCodecGeneration = maxOf(nextCodecGeneration, generation)
+            ownerIdentities[CLASSIC_OWNER] = CodecIdentityEvidence(generation = generation)
+            pruneOwnersLocked(CLASSIC_OWNER)
+        }
+    }
+
+    /** Clear one owner's evidence, or the classic owner when no owner is given. */
+    @JvmOverloads fun clearCodecIdentity(ownerId: String = CLASSIC_OWNER) = synchronized(lock) {
+        ownerIdentities.remove(ownerId)
+    }
+
+    fun recordVideoFormat(generation: Long, mime: String?, width: Int = -1, height: Int = -1,
+                          codecName: String? = null) =
+        recordOwnerVideoFormat(CLASSIC_OWNER, generation, mime, width, height, codecName)
+
+    fun recordObservedParameterSetCodec(generation: Long, codec: String) =
+        recordOwnerParameterSetCodec(CLASSIC_OWNER, generation, codec)
     private val samples = arrayOfNulls<Samples>(Stage.entries.size * 4)
     private val resources = IntArray(Resource.entries.size)
 
-    /** ADB dump command controls collection; capture/render behaviour is unchanged. */
+    /** ADB dump / report sampling toggle. Never touches live codec evidence. */
     fun configure(enable: Boolean) = synchronized(lock) {
         enabled = false
         samples.fill(null)

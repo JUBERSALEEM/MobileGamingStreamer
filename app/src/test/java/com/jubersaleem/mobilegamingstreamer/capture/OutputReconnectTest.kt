@@ -128,6 +128,10 @@ class OutputReconnectTest {
     @Test
     fun everyPermanentFailureGivesUpAtOnce() {
         val permanent = listOf(
+            FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.TLS_DOWNGRADE_BLOCKED,
+            FailureReason.INVALID_ENDPOINT,
+            FailureReason.SERVER_REJECTED,
             FailureReason.AUTH_REFUSED,
             FailureReason.ENCODER_UNAVAILABLE,
             FailureReason.CAPTURE_LOST,
@@ -143,12 +147,71 @@ class OutputReconnectTest {
     }
 
     @Test
-    fun onlyATransportDropIsRecoverable() {
-        assertTrue(FailureReason.TRANSPORT_FAILED.isRecoverable)
-        assertEquals(
-            listOf(FailureReason.TRANSPORT_FAILED),
-            FailureReason.values().filter { it.isRecoverable }
+    fun productionRtmpFailureMarkersStayTerminalAcrossAppReconnectPolicy() {
+        val terminal = mapOf(
+            "TLS_CERTIFICATE_HOSTNAME_VALIDATION_FAILED at SOCKET_CONNECTING" to FailureReason.TLS_VALIDATION_FAILED,
+            "RTMP reconnect rejected (TLS_DOWNGRADE_BLOCKED)" to FailureReason.TLS_DOWNGRADE_BLOCKED,
+            "RTMP endpoint rejected (ENDPOINT_INVALID)" to FailureReason.INVALID_ENDPOINT,
+            "RTMP server rejected a command" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetConnection.Connect.Rejected)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.BadName)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.Denied)" to FailureReason.SERVER_REJECTED,
+            "RTMP server rejected (NetStream.Publish.Rejected)" to FailureReason.SERVER_REJECTED
         )
+        for ((message, expected) in terminal) {
+            val classified = FailureReason.fromRtmpConnectionFailure(message)
+            assertEquals(message, expected, classified)
+            assertFalse("$classified must not be retried", classified.isRecoverable)
+            assertTrue(
+                "$classified must fail without an automatic reconnect",
+                OutputReconnectPolicy.decide(classified, attemptsUsed = 0) is OutputReconnectPolicy.Decision.GiveUp
+            )
+        }
+
+        assertEquals(
+            FailureReason.TRANSPORT_TIMEOUT,
+            FailureReason.fromRtmpConnectionFailure("TRANSPORT_TIMEOUT at SOCKET_CONNECTING")
+        )
+        assertEquals(
+            FailureReason.DNS_LOOKUP_FAILED,
+            FailureReason.fromRtmpConnectionFailure("DNS_LOOKUP_FAILED at SOCKET_CONNECTING")
+        )
+        assertEquals(
+            FailureReason.TLS_NEGOTIATION_FAILED,
+            FailureReason.fromRtmpConnectionFailure("TLS_NEGOTIATION_FAILED at TLS_HANDSHAKE")
+        )
+        assertEquals(
+            FailureReason.TLS_VALIDATION_FAILED,
+            FailureReason.fromRtmpConnectionFailure("TLS_VALIDATION_FAILED at TLS_HANDSHAKE")
+        )
+        assertEquals(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.fromRtmpConnectionFailure("RTMP server rejected (NetStream.Publish.Failed)")
+        )
+        for (reason in terminal.values.distinct()) {
+            assertFalse(reason.describe().contains("PRIVATE_KEY"))
+            assertFalse(reason.recovery().contains("PRIVATE_KEY"))
+            assertFalse(reason.recovery().contains("://"))
+        }
+    }
+
+    @Test
+    fun onlyTransportLayerFailuresAreRecoverable() {
+        val recoverable = listOf(
+            FailureReason.TRANSPORT_FAILED,
+            FailureReason.DNS_LOOKUP_FAILED,
+            FailureReason.TRANSPORT_TIMEOUT,
+            FailureReason.TLS_NEGOTIATION_FAILED
+        )
+        recoverable.forEach { assertTrue("$it must be recoverable", it.isRecoverable) }
+        assertEquals(recoverable, FailureReason.values().filter { it.isRecoverable })
+        for (reason in recoverable) {
+            assertTrue(
+                "$reason must be retried within budget",
+                OutputReconnectPolicy.decide(reason, attemptsUsed = 0) is OutputReconnectPolicy.Decision.Retry
+            )
+        }
+        assertFalse(FailureReason.TLS_VALIDATION_FAILED.isRecoverable)
     }
 
     @Test

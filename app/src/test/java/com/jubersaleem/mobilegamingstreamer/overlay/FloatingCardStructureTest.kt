@@ -43,50 +43,62 @@ class FloatingCardStructureTest {
     private val panel: String by lazy { member(service, "private fun createPanel(") }
 
     @Test
-    fun theLauncherIconIsTheFirstItemInsideTheCardHeader() {
-        val iconAt = panel.indexOf("getApplicationIcon(applicationInfo)")
-        val titlesAt = panel.indexOf("val titles = LinearLayout")
-        assertTrue("icon must be in the card", iconAt > 0)
-        assertTrue("icon must be added before the titles", iconAt < panel.indexOf("header.addView(titles"))
-        assertTrue("icon must be above the titles", titlesAt > 0)
-        assertTrue("header must be part of the card content", panel.contains("content.addView(header)"))
+    fun theCardHeaderHasStatusAndMinimizeAndHideIcons() {
+        assertTrue("live status pulse in header", panel.contains("OverlayIcon.LIVE_DOT"))
+        assertTrue("minimize icon action", panel.contains("OverlayIcon.CHEVRON_DOWN"))
+        assertTrue("close icon action", panel.contains("OverlayIcon.CLOSE"))
+        assertTrue("minimize collapses to the pill", panel.contains("collapseCard()"))
+        assertTrue("hide dismisses the bubble", panel.contains("dismissBubbleByDrag()"))
+        assertTrue("header is part of the one card root", panel.contains("root.addView(header)"))
+        assertTrue("pinned action bar is part of the one card root", panel.contains("root.addView(actionBar)"))
     }
 
     @Test
-    fun theCardIsOneSurfaceWithNoNestedCard() {
-        assertEquals("one card surface", 1, Regex("""panelSurfaceBackground\(\)""").findAll(panel).count())
-        assertEquals("one scroll root", 1, Regex("""ScrollView\(this\)""").findAll(panel).count())
-        assertEquals("content added to the root once", 1, Regex("""addView\(content\)""").findAll(panel).count())
-        // Metric cells are small inset tiles, not panels of their own.
+    fun theCardIsOneCompactTranslucentSurfaceWithOneScrollingBody() {
+        assertEquals("one glass root", 1, Regex("""FloatingGlassDrawable\(hudFill""").findAll(panel).count())
+        assertEquals("one scrolling body", 1, Regex("""ScrollView\(this\)""").findAll(panel).count())
+        assertTrue("compact height cap", panel.contains("FloatingDeckTabs.MAX_HEIGHT_DP"))
+        assertTrue("compact width cap", panel.contains("FloatingDeckTabs.MAX_WIDTH_DP"))
+        assertTrue("glass fill uses HUD_CARD_ALPHA", panel.contains("HUD_CARD_ALPHA"))
+        assertTrue("pixel format is translucent", panel.contains("PixelFormat.TRANSLUCENT"))
+        // Inset metric tiles and chips are translucent glass, never the card surface.
         val tile = member(service, "private fun addMetricTile(")
-        assertFalse("tiles must not use the card surface", tile.contains("panelSurfaceBackground"))
+        assertTrue("tiles use light glass", tile.contains("FloatingGlassDrawable(0x1AFFFFFF"))
     }
 
     @Test
-    fun metricsAreOrganisedAsTilesNotTextLines() {
+    fun metricsAreOrganisedAsCompactTilesAndTabsAreFixed() {
         assertEquals("seven metric tiles", 7, Regex("""addMetricTile\(""").findAll(panel).count())
         listOf("metricWatching", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
             assertTrue("$it must be bound to a tile", panel.contains("$it = addMetricTile("))
         }
         assertFalse("old unstructured session lines must be gone", service.contains("sessLine("))
         assertFalse("old statistics line must be gone", service.contains("statsLine()"))
+        assertEquals("three fixed tab buttons", 3, Regex("""tabButtons\[tab.title\] = button""").findAll(panel).count())
+        assertTrue("fixed tab contract", panel.contains("FloatingDeckTabs.ORDER.forEach"))
+        assertFalse("no horizontal tab strip", panel.contains("HorizontalScrollView"))
+        assertFalse("no merged long page", service.contains("mergedPanel"))
     }
 
     @Test
     fun threeSwitchesWithTheirRealStateAndTheWholeRowAsTheTarget() {
         assertEquals("three pill switches in the card", 3, Regex("""pillSwitch\(\)""").findAll(panel).count())
-        assertEquals("three labelled rows", 3, Regex("""toggleRow\(""").findAll(panel).count())
+        assertEquals("three icon-driven rows", 3, Regex("""toggleRow\(""").findAll(panel).count())
         assertTrue("row is the touch target", service.contains("setOnClickListener { sw.performClick() }"))
         assertTrue("state word beside the switch", service.contains("sw.stateLabel = stateText"))
+        assertTrue("unified vector icon language", service.contains("OverlayIcon.SPEAKER"))
     }
 
     @Test
-    fun chatRevealsTheChatSectionInsideTheCard() {
-        assertTrue(panel.contains("revealChatSection()"))
+    fun chatSwitchesTheSingleCardBodyAndNeverOpensASecondWindow() {
+        assertTrue(panel.contains("chatSectionView = chatSection"))
         val reveal = member(service, "private fun revealChatSection(")
-        assertTrue("must scroll the card, not open a second window", reveal.contains("smoothScrollTo(0, section.top)"))
+        assertTrue("switches to the chat tab", reveal.contains("FloatingDeckTabs.Tab.CHAT.title"))
+        assertTrue("resets body scroll", reveal.contains("tabBody?.smoothScrollTo(0, 0)"))
         assertFalse("must not create a second window", reveal.contains("wm.addView"))
-        assertTrue("chat section is the one the card built", panel.contains("chatSectionView = chatSection"))
+        val layout = member(service, "private fun applyPanelLayout(")
+        assertTrue("body swaps one child", layout.contains("body.removeAllViews()"))
+        assertTrue("focus follows visible chat only", service.contains("activeTab == FloatingDeckTabs.Tab.CHAT.title && panel?.visibility == View.VISIBLE"))
     }
 
     @Test
@@ -108,9 +120,11 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun stopFromTheCardRequiresTwoTaps() {
+    fun stopFromTheCardRequiresTwoTapsAndIsPinnedOnEveryTab() {
         assertTrue("first tap goes through the confirmation", panel.contains("stopConfirm.onTap(now, attempt)"))
         assertTrue("the confirmation is not bypassed", panel.indexOf("stopConfirm.onTap(now, attempt)") < panel.indexOf("RtmpBroadcastService.requestStop"))
+        assertTrue("action bar is pinned outside the scrolling body", panel.contains("root.addView(actionBar)"))
+        assertTrue("pinned settings icon", panel.contains("OverlayIcon.SETTINGS"))
     }
 
     @Test
@@ -125,6 +139,7 @@ class FloatingCardStructureTest {
         val compact = member(service, "private fun createCompact(")
         assertTrue("the width is the measured row, capped to the screen", compact.contains("CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)"))
         assertTrue("the usable width leaves a screen margin", compact.contains("OverlayBarFit.availablePx"))
+        assertTrue("the view paints the one glass capsule", compact.contains("LiveDashboardView already paints the one smoked-glass capsule"))
         val measure = member(read("overlay/LiveDashboardView.kt"), "private fun measureRow(")
         assertTrue("content is measured without a size constraint", measure.contains("View.MeasureSpec.UNSPECIFIED"))
         assertFalse("no fixed info-column width", read("overlay/LiveDashboardView.kt").contains("INFO_MAX_DP"))
@@ -151,13 +166,14 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun thePillCarriesTheSevenElementsAndNoSecondChatControl() {
-        // The labels come from the shared layout that the view renders.
+    fun thePillCarriesTheSixEssentialElementsAndNoSecondChatControl() {
         val layout = read("overlay/FloatingPillLayout.kt")
         assertTrue("views is a pill element", layout.contains("\"VIEWS\""))
         assertTrue("messages is a pill element", layout.contains("\"MSGS\""))
         assertTrue("watching is a pill element", layout.contains("\"WATCHING\""))
         assertTrue("time is a pill element", layout.contains("\"TIME\""))
+        assertFalse("app icon removed from the HUD", layout.contains("APP_ICON"))
+        assertFalse("likes removed from the HUD", layout.contains("LIKES"))
         val view = read("overlay/LiveDashboardView.kt")
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
     }
@@ -165,10 +181,9 @@ class FloatingCardStructureTest {
     @Test
     fun theCardCarriesEveryRequiredField() {
         // Stream title, destination, watching, total views, messages, duration,
-        // resolution, FPS, measured bitrate, connection status. The app icon,
-        // the three audio switches, Chat, Settings and Stop are checked below.
+        // prepared resolution, codec FPS, measured bitrate, connection status.
         listOf("\"TITLE\"", "\"WATCHING\"", "\"VIEWS\"", "\"MESSAGES\"", "\"DURATION\"",
-            "\"RESOLUTION\"", "\"FPS\"", "\"BITRATE\"").forEach {
+            "\"PREPARED\"", "\"CODEC FPS\"", "\"BITRATE\"").forEach {
             assertTrue("card must show $it", panel.contains(it))
         }
         assertTrue("destination is bound", panel.contains("destinationLabel = TextView("))
@@ -214,7 +229,7 @@ class FloatingCardStructureTest {
         assertTrue(render.contains("floatingStatusFor("))
         listOf("FloatingStatus.LIVE", "FloatingStatus.STOPPING", "FloatingStatus.RECONNECTING", "FloatingStatus.STARTING", "FloatingStatus.ERROR", "FloatingStatus.IDLE")
             .forEach { assertTrue("$it must be rendered", render.contains(it)) }
-        assertTrue("stop request is cleared only when not live or starting", service.contains("if (!broadcastActive && !broadcastStarting) stopRequested = false"))
+        assertTrue("stop request is cleared only when not live or starting", service.contains("if (!broadcastActive && !broadcastStarting) {\n                stopRequested = false"))
     }
 
     @Test

@@ -45,17 +45,21 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
     val view = AsiControlModel.render(snapshot, now, sessionPresent)
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         ClayPageHeader("Adaptive streaming intelligence", "ASI Control Center",
-            "Real observations, protection and decision history for this session.")
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            "Real observations, protection and decision history for this session.",
+            accent = ClayAccent.Info)
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Coordinator status")
+                ClaySectionLabel("Coordinator status", tone = ClayTone.Info)
                 Text(view.status.uppercase(), color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                 Text(view.detail, color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
-                ClayInstrumentBay {
-                    ClayKeyValueRow("Configured streaming mode", mode.label)
-                    ClayKeyValueRow("Automatic bitrate preference", if (abrEnabled) "Enabled" else "Disabled")
+                ClayInstrumentBay(pigment = ClayPigment.forCard(1)) {
+                    ClayKeyValueRow("Configured streaming mode", mode.label,
+                        pigment = ClayPigment.forCard(2))
+                    ClayKeyValueRow("Automatic bitrate preference", if (abrEnabled) "Enabled" else "Disabled",
+                        pigment = ClayPigment.forCard(3))
                     ClayKeyValueRow("Active session setting", if (!sessionPresent || actualAuto == null) "Not confirmed"
-                        else if (actualAuto == true) "Enabled" else "Disabled")
+                        else if (actualAuto == true) "Enabled" else "Disabled",
+                        pigment = ClayPigment.forCard(4))
                     Text("Thermal and capture safety remain active independently of the bitrate setting.",
                         color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
                 }
@@ -83,20 +87,20 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
             AsiControlModel.Row("Local output ${index + 1}", text)
         }.orEmpty(), "Fresh render-owner reports are local only; they do not establish receiver playback or game smoothness.")
         AsiSection("Changes and verification", view.commands, "Setter return and later codec output are not proof that the requested rate took effect.")
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(1)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Recovery")
+                ClaySectionLabel("Recovery", tone = ClayTone.Warning)
                 Text(view.recovery, color = p.text, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
                 Text("Upward bitrate changes are cautious probes, not proof of unused network capacity.", color = p.muted,
                     fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
             }
         }
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(2)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                ClaySectionLabel("Recent decisions · this session")
+                ClaySectionLabel("Recent decisions · this session", tone = ClayTone.Active)
                 if (view.history.isEmpty()) Text("No decision history for this session yet.", color = p.muted, fontSize = 12.compactSp)
-                view.history.forEach { event ->
-                    ClayInstrumentBay {
+                view.history.forEachIndexed { index, event ->
+                    ClayInstrumentBay(pigment = ClayPigment.forCard(index + 1)) {
                         Text(event.title, color = p.text, fontSize = 12.compactSp, fontWeight = FontWeight.Bold)
                         Text(event.detail, color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
                         val age = (now - event.atMs).coerceAtLeast(0) / 1000
@@ -114,14 +118,16 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
 @Composable
 private fun AsiSection(title: String, rows: List<AsiControlModel.Row>, note: String) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+    ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(3)) {
         Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
             ClaySectionLabel(title)
             if (rows.isEmpty()) Text("Not assessed", color = p.muted, fontSize = 12.compactSp)
-            rows.forEach { row ->
-                ClayInstrumentBay {
-                    Text(row.label, color = p.muted, fontSize = 10.compactSp, fontWeight = FontWeight.Bold)
-                    Text(row.value, color = p.text, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
+            rows.forEachIndexed { index, row ->
+                val rowPigment = ClayPigment.forCard(index + 3)
+                val rowPalette = p.forPigment(rowPigment)
+                ClayInstrumentBay(pigment = rowPigment) {
+                    Text(row.label, color = rowPalette.muted, fontSize = 10.compactSp, fontWeight = FontWeight.Bold)
+                    Text(row.value, color = rowPalette.text, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
                 }
             }
             Text(note, color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)

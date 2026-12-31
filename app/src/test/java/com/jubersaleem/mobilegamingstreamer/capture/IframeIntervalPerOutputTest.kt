@@ -57,7 +57,7 @@ class IframeIntervalPerOutputTest {
             id = "x", label = "x", profile = DestinationProfile(), url = "rtmp://e/x"
         )
         assertEquals(EncoderConfig.DEFAULT_IFRAME_SECONDS, plain.iframeSeconds)
-        assertEquals(2, plain.iframeSeconds)
+        assertEquals(1, plain.iframeSeconds)
     }
 
     @Test
@@ -71,8 +71,8 @@ class IframeIntervalPerOutputTest {
     fun outOfWindowRequestsAreCoercedNotPassedThrough() {
         // The pipeline applies the same coercion, so a bad request never
         // reaches MediaCodec as a 0 or 99-second interval.
-        assertEquals(2, EncoderConfig.iframeOrDefault(0))
-        assertEquals(2, EncoderConfig.iframeOrDefault(-3))
+        assertEquals(1, EncoderConfig.iframeOrDefault(0))
+        assertEquals(1, EncoderConfig.iframeOrDefault(-3))
         assertEquals(4, EncoderConfig.iframeOrDefault(99))
     }
 
@@ -88,7 +88,7 @@ class IframeIntervalPerOutputTest {
             pipeline.contains("val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)")
         )
         assertTrue(
-            "the hard-coded two-second interval must be gone from the destination encoder",
+            "no hard-coded interval may bypass the pipeline setting",
             !pipeline.contains("KEY_I_FRAME_INTERVAL, 2)")
         )
     }
@@ -103,17 +103,22 @@ class IframeIntervalPerOutputTest {
     }
 
     @Test
-    fun theServiceReadsTheWorkspaceSettingForTheDualPathToo() {
+    fun theServiceUsesTheWorkspaceIntervalForSharedAndIndependentPaths() {
         val service = src("capture/RtmpBroadcastService.kt")
-        val reader = "EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))"
-        val occurrences = Regex(Regex.escape(reader)).findAll(service).count()
+        val startup = src("capture/StartupOutputPipeline.kt")
         assertTrue(
-            "the workspace setting must be read on the single path and the dual path",
-            occurrences >= 2
+            "the shared path must resolve the workspace interval before encoder setup",
+            service.contains("iframeSeconds = intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0)") &&
+                service.contains("val iframeSeconds = startupConfig.iframeSeconds") &&
+                startup.contains("iframeSeconds = EncoderConfig.iframeOrDefault(iframeSeconds)")
         )
         assertTrue(
-            "the dual path must give every PipelineInput the workspace value",
-            service.contains("iframeSeconds = iframeSeconds")
+            "the independent path must read the same workspace interval and pass it through its typed inputs",
+            service.contains("val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))") &&
+                service.contains("StartupOutputInputs.independent(plan, iframeSeconds)") &&
+                service.contains("iframeSeconds = output.iframeSeconds") &&
+                startup.contains("val interval = EncoderConfig.iframeOrDefault(iframeSeconds)") &&
+                startup.contains("IndependentOutputInput(entry.destinationId, entry.label, entry.toProfile(), entry.url, interval)")
         )
     }
 }

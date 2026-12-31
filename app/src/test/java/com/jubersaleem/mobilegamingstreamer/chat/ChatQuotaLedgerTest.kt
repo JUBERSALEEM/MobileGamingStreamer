@@ -15,6 +15,14 @@ class ChatQuotaLedgerTest {
     }
 
     @Test
+    fun reservationsUseOverflowSafeArithmetic() {
+        val now = 1_800_000_000_000L
+        val today = ChatQuotaLedger.dayKey(now)
+        assertNull(ChatQuotaLedger(today, Int.MAX_VALUE).trySpend(now, 1, Int.MAX_VALUE))
+        assertNull(ChatQuotaLedger(today, Int.MAX_VALUE - 1).trySpend(now, 5, Int.MAX_VALUE))
+    }
+
+    @Test
     fun garbageDecodesNull() {
         assertNull(ChatQuotaLedger.decode(null))
         assertNull(ChatQuotaLedger.decode(""))

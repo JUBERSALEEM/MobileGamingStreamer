@@ -1,5 +1,7 @@
 package org.junit
 
+import kotlin.reflect.KClass
+
 /**
  * Minimal JUnit4 surface for the local JVM harness: @Test plus the
  * Assert members the repo's pure tests use. Message-first overloads
@@ -8,7 +10,10 @@ package org.junit
  */
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
-annotation class Test
+annotation class Test(val expected: KClass<out Throwable> = None::class) {
+    /** Matches JUnit 4's no-exception expectation sentinel. */
+    class None : Throwable()
+}
 
 /** Runs before every @Test method in the class (JUnit4 semantics). */
 @Target(AnnotationTarget.FUNCTION)
@@ -99,6 +104,14 @@ object Assert {
 
     @JvmStatic fun assertNotEquals(expected: Any?, actual: Any?) {
         if (expected == actual) throw AssertionError("expected not equal but both were <$actual>")
+    }
+
+    @JvmStatic fun assertSame(expected: Any?, actual: Any?) {
+        if (expected !== actual) throw AssertionError("expected identical but were distinct")
+    }
+
+    @JvmStatic fun assertNotSame(unexpected: Any?, actual: Any?) {
+        if (unexpected === actual) throw AssertionError("expected distinct but were identical")
     }
 
     @JvmStatic fun assertNotEquals(message: String, expected: Any?, actual: Any?) {

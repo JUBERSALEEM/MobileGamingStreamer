@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -128,6 +129,57 @@ class ChatReceivedCounterTest {
         ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.LIVE)
         ChatBus.postNote(ChatProviderId.YOUTUBE, "quota", "7")
         assertEquals(1L, ChatBus.current.totalReceived())
+    }
+
+    @Test
+    fun duplicateAndRepeatedStateOrNotePostsPreserveSnapshotIdentity() {
+        ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.DISCONNECTED)
+        val initial = ChatBus.current
+        ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.DISCONNECTED)
+        assertTrue("redundant state must not allocate a snapshot", ChatBus.current === initial)
+        ChatBus.postNote(ChatProviderId.YOUTUBE, "poll", "ok")
+        val withNote = ChatBus.current
+        ChatBus.postNote(ChatProviderId.YOUTUBE, "poll", "ok")
+        assertTrue("redundant note must not allocate a snapshot", ChatBus.current === withNote)
+
+        assertTrue(ChatBus.postMessage(message("new")))
+        val withMessage = ChatBus.current
+        assertFalse("duplicate delivery must report no new message", ChatBus.postMessage(message("new")))
+        assertTrue("duplicate delivery must not invalidate UI fast path", ChatBus.current === withMessage)
+        ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.LIVE)
+        val live = ChatBus.current
+        ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.LIVE)
+        assertTrue("repeated LIVE must not allocate a snapshot", ChatBus.current === live)
+        assertEquals(1L, ChatBus.current.totalReceived())
+    }
+
+    @Test
+    fun clearingMessagesAtSessionEndKeepsProviderStatesAndNotes() {
+        ChatBus.postState(ChatProviderId.YOUTUBE, ChatConnectionState.LIVE)
+        ChatBus.postNote(ChatProviderId.YOUTUBE, "quota", "7")
+        ChatBus.postMessage(message("a"))
+        ChatBus.postMessage(message("b"))
+        ChatBus.clearMessages()
+        assertEquals(0L, ChatBus.current.totalReceived())
+        assertTrue(ChatBus.current.messages.isEmpty())
+        assertEquals(
+            ChatConnectionState.LIVE,
+            ChatBus.current.providers[ChatProviderId.YOUTUBE]!!.state
+        )
+        assertEquals("7", ChatBus.current.notes["YOUTUBE:quota"])
+    }
+
+    @Test
+    fun sameIdWithChangedContentMovesToTheTailWithoutRecounting() {
+        ChatBus.postMessage(message("a"))
+        ChatBus.postMessage(message("b"))
+        assertFalse(ChatBus.postMessage(message("a").copy(text = "edited")))
+        assertEquals(
+            listOf("b", "a"),
+            ChatBus.current.messages.map { it.id }
+        )
+        assertEquals("edited", ChatBus.current.messages.last().text)
+        assertEquals(2L, ChatBus.current.totalReceived())
     }
 }
 

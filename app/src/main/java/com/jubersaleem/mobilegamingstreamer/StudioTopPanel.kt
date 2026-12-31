@@ -14,9 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,20 +31,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 
 /** Reference hierarchy: one brand/back capsule and one three-finish selector.
- * Overflow preserves settings and light/dark actions without a competing icon row.
+ * The top-right vertical three-dot overflow opens the shared ARCSTREAM-style
+ * ACTIONS list popup (settings, motion, theme, about).
  * Narrow/large-text windows wrap the selector instead of shrinking labels or targets.
  */
 @Composable
 internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
     onToggleMode: () -> Unit, onSettings: () -> Unit, compact: Boolean = false,
-    onMaterial: ((MgsMaterial) -> Unit)? = null) {
+    onMaterial: ((MgsMaterial) -> Unit)? = null,
+    onMotion: (() -> Unit)? = null,
+    onAbout: (() -> Unit)? = null) {
     val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    var actionsOpen by remember { mutableStateOf(false) }
+    val motionConfig = LocalMgsMotion.current
     val modeLabel = if (p.isDark) "Switch to light mode" else "Switch to dark mode"
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -60,32 +62,48 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
                     Text("$status · $MgsVersionName", color = p.muted, fontSize = 11.sp, lineHeight = 15.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box {
-                    IconButton(onClick = { haptics.click(); actionsOpen = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.MoreHoriz, "App actions", tint = p.primaryInk, modifier = Modifier.size(20.dp))
-                    }
-                    // Surfaced clay action cards, not plain unstructured menu items: each action
-                    // is its own raised clay pill with an icon and label on a 48dp touch target.
-                    if (actionsOpen) {
-                        Popup(
-                            onDismissRequest = { actionsOpen = false },
-                            properties = PopupProperties(usePlatformDefaultWidth = false)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .then(clayRaisedModifier(RoundedCornerShape(24.dp), ClayDepth.Deep))
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                ClayMenuAction(icon = Icons.Rounded.Settings, label = "Settings",
-                                    p = p, onClick = { actionsOpen = false; onSettings() })
-                                ClayMenuAction(icon = if (p.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    label = modeLabel, p = p, onClick = { actionsOpen = false; onToggleMode() })
-                            }
+                MgsOverflowMenu(
+                    entries = buildList {
+                        add(MgsMenuEntry(
+                            id = "settings",
+                            title = "Settings",
+                            subtitle = "Palettes, routing and studio feel",
+                            icon = Icons.Rounded.Settings,
+                            pigment = ClayPigment.Lavender,
+                            onClick = onSettings
+                        ))
+                        if (onMotion != null) {
+                            add(MgsMenuEntry(
+                                id = "motion",
+                                title = "Motion",
+                                subtitle = "${motionConfig.pattern.label} · ${motionConfig.speed}x",
+                                icon = Icons.Rounded.AutoAwesome,
+                                pigment = ClayPigment.Mint,
+                                checked = motionConfig.enabled,
+                                onClick = onMotion
+                            ))
                         }
-                    }
-                }
+                        add(MgsMenuEntry(
+                            id = "theme",
+                            title = modeLabel,
+                            subtitle = "Appearance follows your choice",
+                            icon = if (p.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            pigment = ClayPigment.Sky,
+                            onClick = onToggleMode
+                        ))
+                        if (onAbout != null) {
+                            add(MgsMenuEntry(
+                                id = "about",
+                                title = "About MGS",
+                                subtitle = "v${MgsVersionName} · ${p.material.name}",
+                                icon = Icons.Rounded.Info,
+                                pigment = ClayPigment.Blush,
+                                onClick = onAbout
+                            ))
+                        }
+                    },
+                    contentDescription = "App actions"
+                )
             }
         }
         if (stacked) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -166,10 +184,10 @@ private fun ClayMenuAction(icon: ImageVector, label: String, p: MgsPalette, onCl
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .then(clayInsetModifier(RoundedCornerShape(12.dp))),
+                .clayMaterial(p, CircleShape, p.primarySoft, rank = ClayRank.Control, drop = false),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.primary)
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.primaryInk)
         }
         Text(label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }

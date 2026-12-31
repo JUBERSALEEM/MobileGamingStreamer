@@ -1,6 +1,8 @@
 # Network and complete real RTMPS source path
 
-**Status: PARTIAL. Direct JAVA hostname-identification gap established S/U; exact packaged binary execution NOT VERIFIED.** No handshake/exploit tests/code changes.
+> The initial findings below record the 2026-11 audit state. See the dated **Phase 02 follow-up** at the end for the current source/JVM remediation disposition; neither section claims Android-package or real-provider verification.
+
+**Initial audit status (2026-11-25): PARTIAL. Direct JAVA hostname-identification gap established S/U; exact packaged binary execution NOT VERIFIED.** No handshake/exploit tests/code changes had been run at that checkpoint.
 
 ## Construction and dependency selection
 
@@ -47,4 +49,14 @@ Controlled Android trust fixture/private CA on actual local client/socket:
 8 Reconnect revalidates/no insecure downgrade/stale callback falseLIVE.
 
 No local APK/AAB/AAR/JAR, JDK/SDK/Gradle; Maven/JitPack access outside allowed network. Packaged behavior cannot be confirmed here without supplied exact-source binary or authorized isolated build+tool access. Older release metadata not current source evidence. No release built/downloaded/published.
+
+---
+
+## Phase 02 follow-up — source/JVM closure (2026-12-15)
+
+The source-level disabled-host-verification finding above has a remediation in the current worktree. `TcpSocket` routes secure RTMPS through `VerifiedTlsTcpStreamSocket` for either configured backend; the TLS stack performs chain validation and `TlsPeerHostnameVerifier` independently requires a matching SAN (no common-name fallback). RTMPTS uses the same strict peer-name verifier with its supplied/default trust manager, bounded HTTP requests, and redirects disabled. A caller setting the legacy host-verification flag false does not bypass the direct RTMPS checks.
+
+Evidence executed locally: `VerifiedTlsTcpStreamSocketTest` passed its matching-host, wrong-host, untrusted-chain, SAN/IP/wildcard, and legacy-flag cases; `TcpTunneledSocketTest` passed matching-host/custom-trust, wrong-host-before-request, and no-redirect cases. `RtmpEndpointPolicyTest` passed default-port equivalence and endpoint-bound one-shot credential cases. The focused RTMP JVM runner and `scripts/verify_rtmp_transport.py` both passed (RTMP 2.8.1: 69 exact files + 7 documented adaptations). Full run results are recorded in `TEST-COVERAGE-AND-VALIDATION.md` and `evidence/phase02-python-unittest-2026-12-15.txt`.
+
+**Disposition:** the earlier source finding is addressed at source/JVM level, not proven in an Android package or against a real provider. Wrong-host/untrusted-provider interoperability, packaged dependency identity, actual SNI/provider behavior, Android TLS runtime, real ingest, and receiver delivery remain NOT VERIFIED. The older notes on Ktor/common binary provenance, RTMP command/AMF/logging, retry against external providers, and actual release artifact inspection remain open; this follow-up does not close them by inference.
 

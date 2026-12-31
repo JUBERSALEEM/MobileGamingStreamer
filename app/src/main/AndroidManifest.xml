@@ -29,9 +29,14 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity android:name=".AudioStudioActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Keep the live Activity through orientation/inset changes while a
+             broadcast runs: recreating it flashes the window(splash) on both
+             the phone and the captured stream. Compose recomposes on config
+             changes without losing the service handoff or capture consent. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

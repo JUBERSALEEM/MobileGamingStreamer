@@ -17,7 +17,7 @@ internal class IsolatedEncoderSurface(
     private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit,
     private val diagnosticLane: Int = 1,
     private val slotCount: Int = 2
-) {
+) : RetireablePresenter {
     val mailbox = OutputFrameMailbox(slotCount)
     // Incremented only after a successful codec-window swap on the consumer.
     private val presented = java.util.concurrent.atomic.AtomicLong()
@@ -107,7 +107,7 @@ internal class IsolatedEncoderSurface(
         // delete shared textures or let its parent EGL lease be released.
         if (!producerCompletionUnknown) producerRetired.countDown()
     }
-    fun awaitCompletion() {
+    override fun awaitCompletion() {
         awaitWorkerExit(worker)
         check(cleanupSucceeded) { "Encoder EGL worker exited without proving native cleanup" }
     }
@@ -153,7 +153,10 @@ internal class IsolatedEncoderSurface(
     private fun consume() {
         Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, 1)
         var context = EGL14.EGL_NO_CONTEXT
-        val program = OutputGlProgram(false)
+        // 1:1 blit of the already-sharpened producer slot into the codec window.
+        // A second unsharp pass here would double halo overshoot and amplify
+        // H.264 ringing/macroblocks on bright high-motion game effects.
+        val program = OutputGlProgram(false, applyClarity = false)
         try {
             context = EGL14.eglCreateContext(display, config, parent, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
             check(context != EGL14.EGL_NO_CONTEXT && EGL14.eglMakeCurrent(display, window, window, context))

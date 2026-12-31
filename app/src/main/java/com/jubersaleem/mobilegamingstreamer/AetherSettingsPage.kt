@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,18 +55,14 @@ import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Dot
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Plate
 import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Toggle
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderResolver
 
 private val YT_RED = Color(0xFFFF0033)
-private val TWITCH_PURPLE = Color(0xFF9146FF)
-private val TIKTOK_CYAN = Color(0xFF25F4EE)
-private val KICK_GREEN = Color(0xFF53FC18)
-private val FB_BLUE = Color(0xFF1877F2)
-private val IG_PINK = Color(0xFFF472B6)
-private val CUSTOM_SKY = Color(0xFF0284C7)
 
 /** Dot color for the studio-palette swatches (each palette's accent). */
 private fun paletteDot(palette: StudioPalette): Color = when (palette) {
-    StudioPalette.MATTE_BLACK -> Color(0xFF33353B)
+    StudioPalette.MATTE_BLACK -> Color(0xFF2563EB)
     StudioPalette.DEFAULT -> Color(0xFFC7A8F5)
     StudioPalette.SLATE -> Color(0xFFBCEAF5)
     StudioPalette.PASTEL -> Color(0xFFCDC8FF)
@@ -73,20 +71,6 @@ private fun paletteDot(palette: StudioPalette): Color = when (palette) {
     StudioPalette.OBSIDIAN -> Color(0xFFF5CAE4)
     StudioPalette.AMBER -> Color(0xFFFFD9A0)
     StudioPalette.IRIS -> Color(0xFFD9C2FF)
-}
-
-/** Platform accent + monogram for a destination row (real rows only). */
-private fun platformLook(id: String, name: String): Pair<Color, String> = when {
-    id == CustomDestinationPolicy.YOUTUBE_ID -> YT_RED to "YT"
-    else -> when {
-        name.contains("twitch", true) -> TWITCH_PURPLE to "TW"
-        name.contains("tiktok", true) -> TIKTOK_CYAN to "TT"
-        name.contains("kick", true) -> KICK_GREEN to "K"
-        name.contains("facebook", true) || name.contains("meta", true) -> FB_BLUE to "f"
-        name.contains("instagram", true) -> IG_PINK to "IG"
-        name.contains("youtube", true) -> YT_RED to "YT"
-        else -> CUSTOM_SKY to name.trim().take(2).uppercase().ifBlank { "R" }
-    }
 }
 
 private sealed interface AetherSheet {
@@ -128,6 +112,7 @@ fun AetherSettingsPage(
     onAbout: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
+    onMotion: () -> Unit = {},
     showBrandHeader: Boolean = true
 ) {
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Routing") }
@@ -149,12 +134,15 @@ fun AetherSettingsPage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val plateShape = RoundedCornerShape(26.compactCorner)
+                val brandPigment = ClayPigment.Lavender
+                val brandPalette = eventPalette.forPigment(brandPigment)
+                CompositionLocalProvider(LocalMgsPalette provides brandPalette) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(plateShape)
-                        .settingsMaterial(plateShape)
-                        .background(SettingsThemeTokens.raisedBrush, plateShape)
+                        .clayMaterial(eventPalette, plateShape, brandPigment.stops(eventPalette)[1],
+                            rank = ClayRank.Control, pigment = brandPigment)
                         .padding(horizontal = 14.compactSpace, vertical = 10.compactSpace),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
@@ -164,7 +152,7 @@ fun AetherSettingsPage(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "Mobile Gaming Streamer",
-                                color = SettingsThemeTokens.ink,
+                                color = brandPalette.text,
                                 fontSize = 14.compactSp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -196,18 +184,19 @@ fun AetherSettingsPage(
                 Row(
                     modifier = Modifier
                         .clip(clusterShape)
-                        .settingsMaterial(clusterShape)
-                        .background(SettingsThemeTokens.raisedBrush, clusterShape)
+                        .clayMaterial(eventPalette, clusterShape, brandPigment.stops(eventPalette)[1],
+                            rank = ClayRank.Control, pigment = brandPigment)
                         .padding(8.compactSpace),
                     horizontalArrangement = Arrangement.spacedBy(6.compactSpace),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NeuIconWellButton(icon = Icons.Rounded.Add, tint = SettingsThemeTokens.skyEyebrow) {
+                    NeuIconWellButton(icon = Icons.Rounded.Add, tint = brandPalette.primaryInk) {
                         sheet = AetherSheet.AddRtmp
                     }
-                    NeuIconWellButton(icon = Icons.Rounded.Tune, tint = SettingsThemeTokens.ink) {
+                    NeuIconWellButton(icon = Icons.Rounded.Tune, tint = brandPalette.text) {
                         onAppearance()
                     }
+                }
                 }
             }
 
@@ -215,13 +204,7 @@ fun AetherSettingsPage(
             ClayOptionGroup("Settings section", listOf("Routing", "Studio", "App"), section, { section = it })
             // ---- Heading block ----
             Column(Modifier.padding(horizontal = 4.compactSpace)) {
-                Text(
-                    "SETTINGS",
-                    color = SettingsThemeTokens.skyEyebrow,
-                    fontSize = 11.compactSp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.7.sp
-                )
+                ClaySectionLabel("Settings", tone = ClayTone.Accent)
                 Text(
                     "Studio controls",
                     color = SettingsThemeTokens.ink,
@@ -240,6 +223,7 @@ fun AetherSettingsPage(
             if (section == "Routing") {
             // ---- Streaming destinations ----
             Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
+                ClaySectionLabel("Streaming destinations", tone = ClayTone.Live)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.compactSpace),
                     verticalAlignment = Alignment.Top,
@@ -298,10 +282,10 @@ fun AetherSettingsPage(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
-                    destinations.forEach { dest ->
+                    destinations.forEachIndexed { destIndex, dest ->
                         val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                         val record = customRecords.firstOrNull { it.id == dest.id }
-                        val (badgeTint, badge) = platformLook(dest.id, dest.name)
+                        val providerIdentity = RtmpProviderResolver.forDestination(dest.id, record?.serverUrl)
                         val meta = NeuSettingsPresenter.present(
                             isYouTube = isYouTube,
                             linked = dest.selectable,
@@ -315,8 +299,8 @@ fun AetherSettingsPage(
                         AetherDestCard(
                             dest = dest,
                             meta = meta,
-                            badge = badge,
-                            badgeTint = badgeTint,
+                            providerIdentity = providerIdentity,
+                            pigment = ClayPigment.forCard(destIndex),
                             onCardClick = {
                                 when {
                                     isYouTube -> sheet = AetherSheet.YouTube(dest)
@@ -358,8 +342,8 @@ fun AetherSettingsPage(
                     Row(
                         modifier = Modifier
                             .clip(addShape)
-                            .settingsMaterial(addShape, blur = 9.dp, distance = 3.dp)
-                            .background(SettingsThemeTokens.raisedBrush, addShape)
+                            .clayMaterial(eventPalette, addShape, ClayPigment.Lavender.stops(eventPalette)[1],
+                                rank = ClayRank.Control, pigment = ClayPigment.Lavender)
                             .neuScaleOnPress(addInteractions)
                             .clickable(
                                 interactionSource = addInteractions, indication = null
@@ -428,14 +412,16 @@ fun AetherSettingsPage(
                     } else {
                         "Not linked — tap to sign in with Google"
                     },
-                    onClick = { if (youtubeLinked) onManageAccounts() else onYouTubeSignIn() }
+                    onClick = { if (youtubeLinked) onManageAccounts() else onYouTubeSignIn() },
+                    pigment = ClayPigment.Blush
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.Group,
                     iconTint = SettingsThemeTokens.skyEyebrow,
                     title = "Manage accounts",
                     subtitle = "Grants, linked providers and privacy controls.",
-                    onClick = onManageAccounts
+                    onClick = onManageAccounts,
+                    pigment = ClayPigment.Sky
                 )
             }
 
@@ -443,24 +429,21 @@ fun AetherSettingsPage(
             if (section == "Studio") {
             // ---- Appearance / studio card ----
             val cardShape = RoundedCornerShape(28.compactCorner)
+            val studioPigment = ClayPigment.Butter
+            val studioCardPalette = eventPalette.forPigment(studioPigment)
+            CompositionLocalProvider(LocalMgsPalette provides studioCardPalette) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .settingsMaterial(cardShape)
-                    .background(SettingsThemeTokens.raisedBrush, cardShape)
+                    .clayMaterial(eventPalette, cardShape, studioPigment.stops(eventPalette)[1],
+                        rank = ClayRank.Card, pigment = studioPigment)
                     .padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            "APPEARANCE",
-                            color = SettingsThemeTokens.skyEyebrow,
-                            fontSize = 10.5.compactSp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.7.sp
-                        )
+                        ClaySectionLabel("Appearance", tone = ClayTone.Active)
                         Text(
                             "Theme studio",
                             color = SettingsThemeTokens.ink,
@@ -498,24 +481,25 @@ fun AetherSettingsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
-                    StudioPalette.values().forEach { palette ->
+                    StudioPalette.values().forEachIndexed { swatchIndex, palette ->
                         Box(Modifier.weight(1f)) {
                             NeuSwatchPill(
                                 selected = palette == studioPalette,
                                 dotColor = paletteDot(palette),
-                                contentDescription = palette.label
-                            ) {
-                                onStudioPaletteChange(palette)
-                            }
+                                contentDescription = palette.label,
+                                pigment = ClayPigment.forCard(swatchIndex + 2),
+                                onClick = { onStudioPaletteChange(palette) }
+                            )
                         }
                     }
                 }
                 Text(
                     "Swatches switch the studio palette for every themed screen. No account, no cloud theme and no extra downloads.",
-                    color = SettingsThemeTokens.inkFaint,
+                    color = studioCardPalette.muted,
                     fontSize = 11.5.compactSp,
                     lineHeight = 15.compactLineSp
                 )
+            }
             }
 
             // ---- APP SETTINGS ----
@@ -526,28 +510,41 @@ fun AetherSettingsPage(
                     iconTint = SettingsThemeTokens.skyEyebrow,
                     title = "Appearance",
                     subtitle = "Palettes, surface style, wallpapers and frost.",
-                    onClick = onAppearance
+                    onClick = onAppearance,
+                    pigment = ClayPigment.Sky
+                )
+                NeuRowCard(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = SettingsThemeTokens.emeraldBadge,
+                    title = "Motion",
+                    subtitle = "One switch for every transition · pattern and speed.",
+                    onClick = onMotion,
+                    pigment = ClayPigment.Mint,
+                    badge = LocalMgsMotion.current.pattern.label.uppercase()
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.Cast,
                     iconTint = SettingsThemeTokens.emeraldBadge,
                     title = "Broadcast Manager",
                     subtitle = "Stream presets, metadata and destination profiles.",
-                    onClick = onBroadcastManager
+                    onClick = onBroadcastManager,
+                    pigment = ClayPigment.Mint
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.Tune,
                     iconTint = Color(0xFF4F46E5),
                     title = "Advanced Settings",
                     subtitle = "Bitrate governor, keyframes and encoder options.",
-                    onClick = onAdvanced
+                    onClick = onAdvanced,
+                    pigment = ClayPigment.Butter
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.MonitorHeart,
                     iconTint = SettingsThemeTokens.emeraldBadge,
                     title = "Stream Diagnostics",
                     subtitle = "Measured session telemetry. No secrets shown.",
-                    onClick = onDiagnostics
+                    onClick = onDiagnostics,
+                    pigment = ClayPigment.Blush
                 )
             }
 
@@ -561,21 +558,45 @@ fun AetherSettingsPage(
                     iconTint = SettingsThemeTokens.skyEyebrow,
                     title = "About Mobile Gaming Streamer",
                     subtitle = "The relay engine, build info and studio architecture.",
-                    onClick = onAbout
+                    onClick = onAbout,
+                    pigment = ClayPigment.Lavender,
+                    badge = "V${BuildConfig.VERSION_CODE}",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("about", "About MGS", "v${BuildConfig.VERSION_NAME} · studio details",
+                            Icons.Rounded.Info, ClayPigment.Lavender, onClick = onAbout),
+                        MgsMenuEntry("motion", "Motion", "Patterns and speed",
+                            Icons.Rounded.AutoAwesome, ClayPigment.Mint, onClick = onMotion)
+                    )
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.Lock,
                     iconTint = SettingsThemeTokens.rose,
                     title = "Privacy Policy",
                     subtitle = "What the app captures, stores and shares.",
-                    onClick = onPrivacy
+                    onClick = onPrivacy,
+                    pigment = ClayPigment.Coral,
+                    badge = "10 SECTIONS",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("privacy", "Read Privacy Policy", "10 numbered sections",
+                            Icons.Rounded.Lock, ClayPigment.Coral, onClick = onPrivacy),
+                        MgsMenuEntry("about", "About MGS", "v${BuildConfig.VERSION_NAME} · studio details",
+                            Icons.Rounded.Info, ClayPigment.Lavender, onClick = onAbout)
+                    )
                 )
                 NeuRowCard(
                     icon = Icons.Rounded.VerifiedUser,
                     iconTint = SettingsThemeTokens.amber,
                     title = "Terms & Conditions",
                     subtitle = "The rules that apply when you broadcast.",
-                    onClick = onTerms
+                    onClick = onTerms,
+                    pigment = ClayPigment.Sky,
+                    badge = "10 SECTIONS",
+                    overflowEntries = listOf(
+                        MgsMenuEntry("terms", "Read Terms & Conditions", "10 numbered sections",
+                            Icons.Rounded.VerifiedUser, ClayPigment.Sky, onClick = onTerms),
+                        MgsMenuEntry("privacy", "Privacy Policy", "What the app captures and shares",
+                            Icons.Rounded.Lock, ClayPigment.Coral, onClick = onPrivacy)
+                    )
                 )
             }
 
@@ -664,7 +685,7 @@ fun AetherSettingsPage(
     }
 }
 
-/** Compact inset-well icon button for the top action cluster. */
+/** Circular tinted clay icon button for the top action cluster. */
 @Composable
 private fun NeuIconWellButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -673,11 +694,13 @@ private fun NeuIconWellButton(
     onClick: () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val p = LocalMgsPalette.current
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(16.compactCorner))
-            .neuInset(RoundedCornerShape(16.compactCorner))
+            .clayMaterial(p, CircleShape, ClayPigment.Lavender.badgeFill(p),
+                rank = ClayRank.Control, drop = false)
+            .clip(CircleShape)
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() },
         contentAlignment = Alignment.Center
@@ -700,81 +723,104 @@ private fun Dot.color(): Color = when (this) {
 private fun AetherDestCard(
     dest: OutputLayoutDestination,
     meta: NeuSettingsPresenter.Meta,
-    badge: String,
-    badgeTint: Color,
+    providerIdentity: RtmpProviderIdentity,
+    pigment: ClayPigment,
     onCardClick: () -> Unit,
     onToggle: () -> Unit
 ) {
+    val p = LocalMgsPalette.current
+    val cardPalette = p.forPigment(pigment)
+    val usePigment = p.material == MgsMaterial.CLAY
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .then(
-                if (meta.plate == Plate.DISABLED) {
-                    Modifier.neuInset(shape)
-                } else {
-                    Modifier.settingsMaterial(shape).background(SettingsThemeTokens.raisedBrush, shape)
-                }
-            )
-            .neuScaleOnPress(interactions, 0.97f)
-            .clickable(interactionSource = interactions, indication = null) { onCardClick() }
-            .padding(start = 10.compactSpace, end = 14.compactSpace, top = 10.compactSpace, bottom = 10.compactSpace),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CompositionLocalProvider(LocalMgsPalette provides cardPalette) {
         Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .then(
+                    if (meta.plate == Plate.DISABLED) {
+                        Modifier.neuInset(shape)
+                    } else if (usePigment) {
+                        Modifier.clayMaterial(
+                            p, shape, pigment.stops(p)[1], rank = ClayRank.Control, pigment = pigment
+                        )
+                    } else {
+                        Modifier.settingsMaterial(shape).background(SettingsThemeTokens.raisedBrush, shape)
+                    }
+                )
+                .neuScaleOnPress(interactions, 0.97f)
+                .clickable(interactionSource = interactions, indication = null) { onCardClick() }
+                .padding(start = 10.compactSpace, end = 14.compactSpace, top = 10.compactSpace, bottom = 10.compactSpace),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            NeuPlatformMark(badge, badgeTint)
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
+            ) {
+                // White circular clay pedestal around the brand-colour provider orb,
+                // matching the reference's white icon badges while keeping white
+                // provider vector glyphs legible.
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clayMaterial(p, CircleShape, pigment.badgeFill(p), rank = ClayRank.Chip, drop = false),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ProviderMark(providerIdentity, size = 42.dp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            dest.name,
+                            color = cardPalette.text,
+                            fontSize = 14.5.compactSp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(meta.dot.color())
+                        )
+                    }
                     Text(
-                        dest.name,
-                        color = SettingsThemeTokens.ink,
-                        fontSize = 14.5.compactSp,
-                        fontWeight = FontWeight.ExtraBold,
+                        meta.subtitle,
+                        color = cardPalette.muted,
+                        fontSize = 11.5.compactSp,
                         maxLines = 1
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(meta.dot.color())
-                    )
                 }
-                Text(
-                    meta.subtitle,
-                    color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 11.5.compactSp,
-                    maxLines = 1
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NeuStateLabel(
+                    meta.stateText,
+                    when (meta.dot) {
+                        Dot.EMERALD -> cardPalette.successDeep
+                        Dot.AMBER -> cardPalette.warningDeep
+                        Dot.SLATE -> cardPalette.muted
+                        Dot.ROSE -> cardPalette.dangerDeep
+                        Dot.SKY -> cardPalette.skyInk()
+                    },
+                    pigment = ClayPigment.Butter
+                )
+                Spacer(Modifier.width(8.dp))
+                NeuPillToggle(
+                    checked = meta.toggle == Toggle.ON,
+                    enabled = meta.toggle != Toggle.LOCKED,
+                    onCheckedChange = onToggle,
+                    contentDescription = "Toggle ${dest.name}"
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            NeuStateLabel(
-                meta.stateText,
-                when (meta.dot) {
-                    Dot.EMERALD -> SettingsThemeTokens.emeraldBadge
-                    Dot.AMBER -> SettingsThemeTokens.amberText
-                    Dot.SLATE -> SettingsThemeTokens.inkMuted
-                    Dot.ROSE -> SettingsThemeTokens.rose
-                    Dot.SKY -> SettingsThemeTokens.skyEyebrow
-                }
-            )
-            Spacer(Modifier.width(8.dp))
-            NeuPillToggle(
-                checked = meta.toggle == Toggle.ON,
-                enabled = meta.toggle != Toggle.LOCKED,
-                onCheckedChange = onToggle,
-                contentDescription = "Toggle ${dest.name}"
-            )
-        }
     }
 }
+
+/** Information ink for the sky/signal status role on a pigmented card. */
+private fun MgsPalette.skyInk(): Color = accentDeep
 
 /** Platform quick-preset chip row inside the Add sheet. */
 @Composable
@@ -785,14 +831,20 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
-        NeuSettingsPresenter.PRESETS.forEach { preset ->
+        NeuSettingsPresenter.PRESETS.forEachIndexed { index, preset ->
             val shape = RoundedCornerShape(50)
+            val chipPigment = ClayPigment.forCard(index + 1)
+            val p = LocalMgsPalette.current
+            val chipPalette = p.forPigment(chipPigment)
             val interactions = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .clip(shape)
                     .then(
-                        if (preset.available) {
+                        if (preset.available && p.material == MgsMaterial.CLAY) {
+                            Modifier.clayMaterial(p, shape, chipPigment.stops(p)[1],
+                                rank = ClayRank.Control, pigment = chipPigment)
+                        } else if (preset.available) {
                             Modifier.settingsMaterial(shape, blur = 6.dp, distance = 2.dp)
                                 .background(SettingsThemeTokens.raisedBrush, shape)
                         } else {
@@ -807,21 +859,20 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
-                val (tint, badge) = platformLook(preset.id, preset.label)
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (preset.available) tint else SettingsThemeTokens.soonDot)
-                )
+                val identity = RtmpProviderResolver.fromPresetEndpoint(preset.serverUrl)
+                Box(Modifier.size(28.dp).clayMaterial(p, CircleShape,
+                    chipPigment.badgeFill(p), rank = ClayRank.Chip, drop = false),
+                    contentAlignment = Alignment.Center) {
+                    ProviderMark(identity, size = 22.dp)
+                }
                 Text(
                     preset.label,
-                    color = if (preset.available) SettingsThemeTokens.ink else SettingsThemeTokens.inkMuted,
+                    color = if (preset.available) chipPalette.text else SettingsThemeTokens.inkMuted,
                     fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.Bold
                 )
                 if (!preset.available) {
-                    NeuStateLabel("SOON", SettingsThemeTokens.inkMuted)
+                    NeuStateLabel("SOON", chipPalette.muted, pigment = ClayPigment.Butter)
                 }
             }
         }
@@ -889,7 +940,7 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
-            NeuPlatformMark("+", SettingsThemeTokens.skyEyebrow)
+            ProviderMark(RtmpProviderResolver.fromServerUrl(url), size = 46.dp)
             Column {
                 Text(
                     "Add RTMP Destination",
@@ -960,9 +1011,9 @@ private fun EditRtmpSheetContent(
     onSave: (String, String, String, String?) -> Unit,
     onRemove: (String, String) -> Unit
 ) {
-    var name by remember { mutableStateOf(record.displayName()) }
-    var url by remember { mutableStateOf(record.serverUrl) }
-    var key by remember { mutableStateOf("") }
+    var name by remember(record.id, record.displayName()) { mutableStateOf(record.displayName()) }
+    var url by remember(record.id, record.serverUrl) { mutableStateOf(record.serverUrl) }
+    var key by remember(record.id) { mutableStateOf("") }
     val incidentPalette = LocalMgsPalette.current
     var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
@@ -973,8 +1024,8 @@ private fun EditRtmpSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                val (tint, badge) = platformLook(record.id, record.displayName())
-                NeuPlatformMark(badge, tint)
+                val identity = RtmpProviderResolver.forDestination(record.id, url)
+                ProviderMark(identity, size = 46.dp)
                 Column {
                     Text(
                         record.displayName(),
@@ -1073,7 +1124,7 @@ private fun YouTubeSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
-                NeuPlatformMark("YT", YT_RED)
+                ProviderMark(RtmpProviderIdentity.YOUTUBE, size = 46.dp)
                 Column {
                     Text(
                         "YouTube Live",

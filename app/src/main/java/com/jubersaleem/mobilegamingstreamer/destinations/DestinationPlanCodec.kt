@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.destinations
 
+import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
+
 /**
  * Sensitive in-memory destination handoff. v3 carries every selected media
  * field, an output count, and strict record lengths. A malformed or truncated
@@ -9,6 +11,13 @@ package com.jubersaleem.mobilegamingstreamer.destinations
  */
 object DestinationPlanCodec {
 
+    const val MAX_OUTPUTS = CustomDestinationPolicy.MAX_DESTINATIONS + 2
+    const val MAX_ENCODED_CHARS = 64_000
+    const val MAX_ENDPOINT_CHARS = 8_200
+    const val MAX_LABEL_CHARS = 96
+    private const val MAX_ID_CHARS = 128
+    private const val MAX_SCENE_ID_CHARS = 256
+    private const val MAX_ENCODER_NAME_CHARS = 256
     private const val VERSION = "v3"
     private const val LEGACY_VERSION = "v2"
     private const val FIELDS = 11
@@ -119,8 +128,11 @@ object DestinationPlanCodec {
 
     fun encode(decoded: Decoded): String {
         require(decoded.completeConfiguration && decoded.entries.isNotEmpty())
-        require(decoded.entries.all { it.destinationId.isNotBlank() && it.url.isNotBlank() })
+        require(decoded.entries.size <= MAX_OUTPUTS)
         require(decoded.entries.map { it.destinationId }.distinct().size == decoded.entries.size)
+        require(decoded.entries.all(::isSafeEntry)) {
+            "Destination plan contains an invalid or over-limit field"
+        }
         val lines = mutableListOf("$VERSION\t${decoded.entries.size}")
         for (entry in decoded.entries) {
             lines.add(
@@ -142,18 +154,22 @@ object DestinationPlanCodec {
                 ).joinToString("\t")
             )
         }
-        return lines.joinToString("\n")
+        val wire = lines.joinToString("\n")
+        require(wire.length <= MAX_ENCODED_CHARS) {
+            "Destination plan exceeds the $MAX_ENCODED_CHARS-character handoff limit"
+        }
+        return wire
     }
 
     fun decode(raw: String?): Decoded? {
-        if (raw.isNullOrBlank()) return null
+        if (raw.isNullOrBlank() || raw.length > MAX_ENCODED_CHARS) return null
         return try {
             val lines = raw.lines()
             val header = lines.firstOrNull()?.split("\t") ?: return null
             val complete = header.firstOrNull() == VERSION
             val expected = if (complete) {
                 if (header.size != 2) return null
-                header[1].toIntOrNull()?.takeIf { it in 1..64 } ?: return null
+                header[1].toIntOrNull()?.takeIf { it in 1..MAX_OUTPUTS } ?: return null
             } else {
                 if (header.size != 1 || header[0] != LEGACY_VERSION) return null
                 null
@@ -161,6 +177,7 @@ object DestinationPlanCodec {
             val entries = mutableListOf<Entry>()
             for (line in lines.drop(1)) {
                 if (line.isBlank()) continue
+                if (entries.size >= MAX_OUTPUTS) return null
                 val parts = line.split("\t")
                 // Trailing field count is a corruption guard: a record
                 // truncated by an OS intent limit is dropped rather than
@@ -190,34 +207,64 @@ object DestinationPlanCodec {
                 if (channels != "stereo" && channels != "mono") continue
                 val audioBitrate = if (complete) parts[15].toIntOrNull() ?: continue else DestinationProfileRules.DEFAULT_AUDIO_KBPS
                 val audioRate = if (complete) parts[16].toIntOrNull() ?: continue else DestinationProfileRules.DEFAULT_SAMPLE_RATE
-                entries.add(
-                    Entry(
-                        destinationId = id,
-                        label = label,
-                        quality = quality,
-                        fps = fps,
-                        orientation = if (orientation == "PORTRAIT") "PORTRAIT" else "LANDSCAPE",
-                        videoBitrateKbps = bitrate,
-                        scaling = scaling,
-                        cropPanPercent = pan,
-                        cropTiltPercent = tilt,
-                        route = route,
-                        url = url,
-                        sceneId = if (count > FIELDS) dec(parts[11]) else "",
-                        videoCodec = if (complete) dec(parts[12]) else VideoCodecs.AVC,
-                        encoderName = if (complete) dec(parts[13]) else "",
-                        audioCodec = if (complete) dec(parts[14]) else AudioCodecs.AAC,
-                        audioBitrateKbps = audioBitrate,
-                        audioSampleRate = audioRate,
-                        audioStereo = channels == "stereo"
-                    )
+                val entry = Entry(
+                    destinationId = id,
+                    label = label,
+                    quality = quality,
+                    fps = fps,
+                    orientation = if (orientation == "PORTRAIT") "PORTRAIT" else "LANDSCAPE",
+                    videoBitrateKbps = bitrate,
+                    scaling = scaling,
+                    cropPanPercent = pan,
+                    cropTiltPercent = tilt,
+                    route = route,
+                    url = url,
+                    sceneId = if (count > FIELDS) dec(parts[11]) else "",
+                    videoCodec = if (complete) dec(parts[12]) else VideoCodecs.AVC,
+                    encoderName = if (complete) dec(parts[13]) else "",
+                    audioCodec = if (complete) dec(parts[14]) else AudioCodecs.AAC,
+                    audioBitrateKbps = audioBitrate,
+                    audioSampleRate = audioRate,
+                    audioStereo = channels == "stereo"
                 )
+                if (!isSafeEntry(entry)) return null
+                entries.add(entry)
             }
             if (entries.isEmpty() || (complete && (entries.size != expected || entries.map { it.destinationId }.distinct().size != entries.size))) null
             else Decoded(entries, complete)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Check that the plan's ordered endpoint rows are exactly the endpoints
+     * the service will receive through legacy scalar extras. Extras represent
+     * outputs #3+, so they cannot exist without a secondary output.
+     */
+    fun matchesScalarEndpoints(
+        plan: Decoded,
+        primaryUrl: String?,
+        secondaryUrl: String?,
+        extraUrls: List<String>
+    ): Boolean {
+        if (!plan.completeConfiguration || extraUrls.size > MAX_OUTPUTS - 2 ||
+            primaryUrl == null || primaryUrl.length > MAX_ENDPOINT_CHARS ||
+            (secondaryUrl?.length ?: 0) > MAX_ENDPOINT_CHARS ||
+            extraUrls.any { it.length > MAX_ENDPOINT_CHARS }) return false
+        val primary = primaryUrl.trim()
+        if (!isValidEndpoint(primary)) return false
+        val secondary = secondaryUrl?.trim().orEmpty()
+        if (secondary.isBlank() && extraUrls.isNotEmpty()) return false
+        if (secondary.isNotBlank() && !isValidEndpoint(secondary)) return false
+        val extras = extraUrls.map { it.trim() }
+        if (extras.any { !isValidEndpoint(it) }) return false
+        val ordered = buildList {
+            add(primary)
+            if (secondary.isNotBlank()) add(secondary)
+            addAll(extras)
+        }
+        return ordered.size <= MAX_OUTPUTS && plan.entries.map { it.url } == ordered
     }
 
     /**
@@ -230,7 +277,11 @@ object DestinationPlanCodec {
         bound: List<BoundOutput>,
         labels: Map<String, String> = emptyMap()
     ): Decoded {
-        require(bound.isNotEmpty() && bound.all { it.destinationId.isNotBlank() && it.url.isNotBlank() })
+        require(bound.isNotEmpty() && bound.size <= MAX_OUTPUTS)
+        require(bound.all {
+            it.destinationId.isNotBlank() && it.url.length <= MAX_ENDPOINT_CHARS &&
+                isValidEndpoint(it.url.trim())
+        })
         require(bound.map { it.destinationId }.distinct().size == bound.size)
         val entries = bound.map { output ->
             val url = output.url
@@ -251,7 +302,7 @@ object DestinationPlanCodec {
                 cropPanPercent = profile.cropPanPercent,
                 cropTiltPercent = profile.cropTiltPercent,
                 route = if (output.independent) Route.PIPELINE else Route.SHARED,
-                url = url,
+                url = url.trim(),
                 sceneId = profile.sceneId,
                 videoCodec = profile.videoCodec,
                 encoderName = profile.encoderName,
@@ -260,6 +311,9 @@ object DestinationPlanCodec {
                 audioSampleRate = profile.audioSampleRate,
                 audioStereo = profile.audioStereo
             )
+        }
+        require(entries.all(::isSafeEntry)) {
+            "Destination plan contains an invalid or over-limit field"
         }
         return Decoded(entries)
     }
@@ -275,6 +329,29 @@ object DestinationPlanCodec {
         override fun toString(): String =
             "BoundOutput($destinationId, ${profile.quality}, independent=$independent)"
     }
+
+    private fun isValidEndpoint(raw: String): Boolean =
+        raw.isNotEmpty() && raw.length <= MAX_ENDPOINT_CHARS &&
+            raw == raw.trim() && StreamUrlValidator.isValidRtmpServerUrl(raw)
+
+    private fun isSafeEntry(entry: Entry): Boolean {
+        val profile = entry.toProfile()
+        return entry.destinationId.isNotBlank() && safeText(entry.destinationId, MAX_ID_CHARS) &&
+            safeText(entry.label, MAX_LABEL_CHARS) &&
+            entry.quality in DestinationProfileRules.QUALITIES &&
+            entry.fps in setOf(30, 60) &&
+            entry.orientation in setOf("PORTRAIT", "LANDSCAPE") &&
+            entry.videoBitrateKbps in DestinationProfileRules.MIN_VIDEO_KBPS..DestinationProfileRules.MAX_VIDEO_KBPS &&
+            entry.cropPanPercent in -100..100 && entry.cropTiltPercent in -100..100 &&
+            entry.sceneId.length <= MAX_SCENE_ID_CHARS && safeText(entry.sceneId, MAX_SCENE_ID_CHARS) &&
+            entry.encoderName.length <= MAX_ENCODER_NAME_CHARS && safeText(entry.encoderName, MAX_ENCODER_NAME_CHARS) &&
+            safeText(entry.videoCodec, 32) && safeText(entry.audioCodec, 32) &&
+            DestinationProfileRules.validate(profile) == null &&
+            isValidEndpoint(entry.url)
+    }
+
+    private fun safeText(value: String, maxChars: Int): Boolean =
+        value.length <= maxChars && value.none { it.isISOControl() }
 
     private fun enc(value: String): String = try {
         java.net.URLEncoder.encode(value, "UTF-8")

@@ -55,15 +55,16 @@ fun AdvancedSettingsPage(
         ClayPageHeader(
             eyebrow = "Settings · Advanced",
             title = "Advanced",
-            subtitle = "Detailed video and per-output settings. Most people never need these."
+            subtitle = "Detailed video and per-output settings. Most people never need these.",
+            accent = ClayAccent.Warning
         )
         streamSettings?.invoke()
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
-                ClaySectionLabel("Encoder test")
+                ClaySectionLabel("Encoder test", tone = ClayTone.Warning)
                 Text(
                     text = "Tests the H.264 encoder without connecting to a streaming platform. " +
                         "Not available while a broadcast is running.",
@@ -92,7 +93,7 @@ fun AdvancedSettingsPage(
         }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), pigment = ClayPigment.forCard(1)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
@@ -102,7 +103,7 @@ fun AdvancedSettingsPage(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
-                        ClaySectionLabel("Floating controls")
+                        ClaySectionLabel("Floating controls", tone = ClayTone.Info)
                         Text(
                             text = "Broadcast overlay",
                             color = p.text,

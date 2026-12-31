@@ -12,7 +12,10 @@ import android.os.Build
  * App and Share Entire Screen (`createConfigForUserChoice()` is the
  * documented explicit form of the default user-choice dialog). The app
  * never restricts the choice and never reads back which scope the user
- * picked (Android exposes no mode-query API).
+ * picked (Android exposes no mode-query API). Whether an audio-sharing
+ * toggle is offered is platform-controlled; `MediaProjectionConfig.Builder
+ * .setAudioRequested(boolean)` is API 37+ only, so this app cannot force
+ * audio consent on API 34–36 and must never pretend it did.
  *
  * Pre-34: the legacy plain intent — entire-display capture is the only
  * mode the platform offers there.

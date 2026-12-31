@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StartupGuideTest {
+    @Test fun autoNavigationOmitsOptionalTuningButKeepsMetadataAndOrientation() {
+        assertEquals(listOf("DESTINATIONS", "METADATA", "ORIENTATION", "SCENES", "OUTPUT"),
+            StartupGuide.stepsFor(StreamingMode.AUTO))
+        assertEquals("METADATA", StartupGuide.next("DESTINATIONS", StreamingMode.AUTO))
+        assertEquals("ORIENTATION", StartupGuide.next("METADATA", StreamingMode.AUTO))
+        assertEquals("ORIENTATION", StartupGuide.previous("SCENES", StreamingMode.AUTO))
+        assertEquals("Step 3 / 5 · Orientation", StartupGuide.label("ORIENTATION", StreamingMode.AUTO))
+        assertEquals("Optional tuning · Resolution", StartupGuide.label("RESOLUTION", StreamingMode.AUTO))
+    }
+
     @Test fun setupNavigationIsBidirectionalAndStopsBeforeConsent() {
         assertEquals(null, StartupGuide.previous("DESTINATIONS"))
         assertEquals(null, StartupGuide.next("OUTPUT"))
@@ -48,7 +58,7 @@ class StartupGuideTest {
         StartupNetworkEvidence.State.entries.forEach { state ->
             val note = StartupNetworkEvidence.describe(state)
             assertTrue(note.contains("not a destination connection test"))
-            assertTrue(note.contains("upload capacity and receiver playback are not measured"))
+            assertTrue(note.contains("receiver playback is not measured"))
             assertTrue(note.contains("can change before publication"))
         }
         val unknown = StartupGuideReview(networkNote = StartupNetworkEvidence.describe(StartupNetworkEvidence.State.UNKNOWN))

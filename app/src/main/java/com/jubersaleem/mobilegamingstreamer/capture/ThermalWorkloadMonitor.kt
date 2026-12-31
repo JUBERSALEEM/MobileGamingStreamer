@@ -13,13 +13,53 @@ import kotlinx.coroutines.flow.asStateFlow
 object ThermalWorkloadMonitor {
     private val mutable = MutableStateFlow(ThermalWorkloadPolicy.Budget())
     val state = mutable.asStateFlow()
-    @Volatile var previewFps: Int = 60
+    /** Maximum refresh reported by the phone's display modes; local monitor only. */
+    @Volatile var displayMaxPreviewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
+        private set
+    internal fun publishDisplayMaxPreviewFps(fps: Int) {
+        displayMaxPreviewFps = RefreshRatePolicy.displayMaxFps(
+            fps.toFloat().takeIf { it > 0f }, emptyList())
+    }
+    @Volatile var previewFps: Int = RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS
         private set
     // Replaced at service teardown so retired render threads cannot mutate a new session.
     private val autoBitrateMutable = MutableStateFlow<Boolean?>(null)
     internal val autoBitrate = autoBitrateMutable.asStateFlow()
     internal fun publishAutoBitrate(enabled: Boolean) { autoBitrateMutable.value = enabled }
     internal fun currentSessionId(): Long = asi.sessionId
+
+    /** Advisory Smart Auto decision for the active session, published by heartbeat tick sites. */
+    @Volatile internal var smartAutoDecision: RuntimeAdaptationCoordinator.Decision? = null; private set
+    /** True while the advisory caps optional work (background/overlay/effects). */
+    @Volatile internal var optionalWorkOff: Boolean = false; private set
+    /** True while the advisory allows scene-switch effects/animations to render. */
+    @Volatile internal var sceneEffectsAllowed: Boolean = true; private set
+    /** Session-scoped cap applied to published encoded FPS caps (min with the plan-driven caps). */
+    @Volatile private var smartAutoAdvisoryCapFps: Int? = null
+
+    /**
+     * Apply the advisory Smart Auto decision to viewable actuation surfaces.
+     * Only tightens: never raises preview/effect limits above what the plan already chose.
+     */
+    @Synchronized
+    internal fun applySmartAuto(decision: RuntimeAdaptationCoordinator.Decision?) {
+        smartAutoDecision = decision
+        optionalWorkOff = SmartAutoAdvisory.optionalWorkOff(decision)
+        sceneEffectsAllowed = SmartAutoAdvisory.sceneEffectsAllowed(decision)
+        if (decision != null) {
+            previewFps = minOf(previewFps, SmartAutoAdvisory.previewCap(previewFps, decision))
+            smartAutoAdvisoryCapFps = SmartAutoAdvisory.encodedCap(decision)
+        } else {
+            smartAutoAdvisoryCapFps = null
+        }
+    }
+
+    private fun clearAdvisory() {
+        smartAutoDecision = null
+        optionalWorkOff = false
+        sceneEffectsAllowed = true
+        smartAutoAdvisoryCapFps = null
+    }
     // Process-unique and renewed per service session; retained through stop so
     // its final status remains readable. No device or destination identity.
     @Volatile internal var statusOwnerId: String = java.util.UUID.randomUUID().toString()
@@ -35,7 +75,7 @@ object ThermalWorkloadMonitor {
             }
         }
     }
-    private fun newCoordinator() = AsiCoordinator(nextObserver())
+    private fun newCoordinator() = AsiCoordinator(nextObserver(), displayMaxPreviewFps)
     @Volatile internal var asi = newCoordinator(); private set
     private var power: PowerManager? = null
     private var activityManager: android.app.ActivityManager? = null
@@ -44,6 +84,7 @@ object ThermalWorkloadMonitor {
     private val memoryInfo = android.app.ActivityManager.MemoryInfo()
     private var lastMemoryMs = Long.MIN_VALUE / 2
     @Volatile private var status: Int? = null
+    @Volatile private var listenerStatusAtMs: Long = Long.MIN_VALUE
     data class Observation(val status: Int?, val atMs: Long,
         val headroom: Float? = null, val headroomAtMs: Long? = null)
     @Volatile var observation = Observation(null, 0L); private set
@@ -52,8 +93,19 @@ object ThermalWorkloadMonitor {
     internal data class EncodedCaps(val sessionId: Long, val fps: List<Int>)
     @Volatile internal var encodedCaps = EncodedCaps(0, emptyList()); private set
     val encodedAdmissionCaps: List<Int> get() = encodedCaps.fps
+    /**
+     * One session-wide advisory clamp shared by the source submission cadence
+     * and the published encoded caps. Applying it in both places prevents the
+     * classic GL render loop from drawing frames that VideoEncoder.fpsLimiter
+     * will immediately drop, while never raising a limit above the ASI plan.
+     */
+    internal fun effectiveEncodedCap(commandedFps: Int): Int {
+        val advisory = smartAutoAdvisoryCapFps
+        return (if (advisory != null) minOf(commandedFps, advisory) else commandedFps).coerceIn(1, 120)
+    }
     internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
-        encodedCaps = EncodedCaps(sessionId, caps.take(3).map { it.coerceIn(1, 120) })
+        // Up to 8 independent encoder groups (EncoderWorkloadAdmission's hard bound).
+        encodedCaps = EncodedCaps(sessionId, caps.map { effectiveEncodedCap(it) }.take(8))
     }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
@@ -105,15 +157,26 @@ object ThermalWorkloadMonitor {
 
     /** Called from the service main thread. Idempotent, no Activity retained. */
     fun start(context: Context) {
+        // Publish the display ceiling before stop() builds the fresh coordinator so
+        // its preview policy starts on the right refresh bound without a double swap.
+        publishDisplayMaxPreviewFps(DisplayRefreshProvider.read(context.applicationContext)
+            ?: RefreshRatePolicy.DEFAULT_DISPLAY_MAX_FPS)
         stop()
         appContext = context.applicationContext
+        previewFps = displayMaxPreviewFps
+        mutable.value = ThermalWorkloadPolicy.Budget(displayMaxPreviewFps)
         cpuBaseline = DeviceVitals.cpuBaseline()
         power = context.applicationContext.getSystemService(PowerManager::class.java)
         activityManager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
         startAudioTopology(context.applicationContext)
         val ticket = generation
         val observer = PowerManager.OnThermalStatusChangedListener { value ->
-            if (ticket == generation) status = value
+            if (ticket == generation) {
+                status = value
+                // Only a real OS callback earns a fresh observation timestamp;
+                // a later heartbeat without a new callback must not age-reset it.
+                listenerStatusAtMs = SystemClock.elapsedRealtime()
+            }
         }
         listener = observer
         try {
@@ -130,8 +193,10 @@ object ThermalWorkloadMonitor {
         next = asi.nextSession(nextObserver(active = true), automaticWorkload) { sample ->
             AdaptiveWorkloadStore.observe(next.sessionId, sample)
         }
+        EncoderCapabilityProbe.beginInitSession(next.sessionId)
         // The old coordinator is retired before clearing its published values.
         // Its render callbacks cannot republish after nextSession returns.
+        clearAdvisory()
         encodedCaps = EncodedCaps(next.sessionId, emptyList())
         outputMutable.value = emptyMap()
         outputEvidenceMutable.value = null
@@ -142,6 +207,8 @@ object ThermalWorkloadMonitor {
 
     /** Invalidate both control and presentation before native teardown. */
     internal fun retireSession() {
+        clearAdvisory()
+        EncoderCapabilityProbe.retireInitSession(asi.sessionId)
         asi.retire()
         AdaptiveWorkloadStore.retire()
         controlFeed.begin(false)
@@ -185,12 +252,14 @@ object ThermalWorkloadMonitor {
         // A listener value is only as old as the callback, not this heartbeat. Read the
         // platform status afresh before assigning a heartbeat timestamp; failed reads
         // become unknown instead of silently refreshing a cached cool status.
-        val observedStatus = try { power?.currentThermalStatus }
+        val callbackStatus = status.takeIf { listenerStatusAtMs >= 0L && now - listenerStatusAtMs <= 2_000L }
+        val observedStatus = callbackStatus ?: try { power?.currentThermalStatus }
             catch (_: RuntimeException) { null }
+        val statusAtMs = if (callbackStatus != null) listenerStatusAtMs else now
         status = observedStatus
-        observation = Observation(observedStatus, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
-        val evaluation = asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)
-        previewFps = evaluation.plan.previewFps
+        observation = Observation(observedStatus, statusAtMs, headroom, lastHeadroomMs.takeIf { it >= 0L })
+        val evaluation = asi.evaluateThermal(now, observedStatus, statusAtMs, headroom, observation.headroomAtMs)
+        previewFps = RefreshRatePolicy.effectivePreviewCap(displayMaxPreviewFps, evaluation.plan.previewFps)
         val budget = if (evaluation.plan.memoryPreviewLimited) evaluation.preview.copy(
             previewFps = evaluation.plan.previewFps, constrained = true,
             message = "OS low-memory pressure: optional preview capped at ${evaluation.plan.previewFps} FPS; stream quality unchanged. Clear memory evidence is required before recovery.")
@@ -209,13 +278,15 @@ object ThermalWorkloadMonitor {
         power = null; activityManager = null; appContext = null; cpuBaseline = null; lastMemoryMs = Long.MIN_VALUE / 2
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
+        clearAdvisory()
+        EncoderCapabilityProbe.retireInitSession(asi.sessionId)
         asi.retire()
         AdaptiveWorkloadStore.retire()
         autoBitrateMutable.value = null
         outputEvidenceMutable.value = null
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedCaps = EncodedCaps(0, emptyList()); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
-        asi = newCoordinator(); previewFps = 60
-        mutable.value = ThermalWorkloadPolicy.Budget()
+        asi = newCoordinator(); previewFps = displayMaxPreviewFps
+        mutable.value = ThermalWorkloadPolicy.Budget(displayMaxPreviewFps)
     }
 }

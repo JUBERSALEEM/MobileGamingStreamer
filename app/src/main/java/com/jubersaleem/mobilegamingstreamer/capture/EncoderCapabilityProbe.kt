@@ -3,6 +3,9 @@ package com.jubersaleem.mobilegamingstreamer.capture
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.os.Build
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * M2 pre-flight encoder capability probe (Android thin layer).
@@ -11,8 +14,9 @@ import android.media.MediaFormat
  * — the same filter [H264SurfaceEncoder] has always used, now shared
  * — and answers [VideoCapabilityGate] through
  * `VideoCapabilities.areSizeAndRateSupported`. Runs on a background
- * thread (MediaCodecList queries can take tens of ms); results are
- * cached per process per orientation.
+ * thread (MediaCodecList queries can take tens of ms); advertised results
+ * are cached per process per orientation, while real init outcomes live in
+ * a separate bounded ledger fenced to the active capture session.
  *
  * Honest states: a combo is SUPPORTED only when a readable encoder
  * reports it, UNSUPPORTED only when every readable encoder declines
@@ -23,8 +27,9 @@ import android.media.MediaFormat
  */
 object EncoderCapabilityProbe {
     private val cacheLock = Any()
-    private val initResultsLock = Any()
-    private val recordedInitResults = LinkedHashMap<String, CapabilityState>()
+    private val initResultLedger = EncoderInitResultLedger()
+    /** Diagnostic capture sessions use negative IDs; broadcast ASI sessions use positive IDs. */
+    private val standaloneSessionIds = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
 
     @Volatile
     private var cachedPortrait: Map<String, CapabilityState>? = null
@@ -32,21 +37,99 @@ object EncoderCapabilityProbe {
     @Volatile
     private var cachedLandscape: Map<String, CapabilityState>? = null
 
-    /** Record a real runtime MediaCodec configure/start outcome for [width]x[height]@[fps]. */
-    fun recordInitResult(width: Int, height: Int, fps: Int, state: CapabilityState) {
-        if (width <= 0 || height <= 0 || fps <= 0) return
-        synchronized(initResultsLock) {
-            recordedInitResults["${width}x${height}@${fps}"] = state
+    /** Start a fresh, session-fenced epoch for real MediaCodec configure/start evidence. */
+    internal fun beginInitSession(sessionId: Long) {
+        initResultLedger.beginSession(sessionId, currentDeviceContextFingerprint())
+        invalidateProbeCache()
+    }
+
+    /** Stop accepting evidence from the session while keeping its completed snapshot readable. */
+    internal fun retireInitSession(sessionId: Long): Boolean {
+        val retired = initResultLedger.retireSession(sessionId)
+        if (retired) invalidateProbeCache()
+        return retired
+    }
+
+    /** Reserve a real codec initialization attempt for one exact configuration. */
+    internal fun beginInitAttempt(
+        sessionId: Long,
+        width: Int,
+        height: Int,
+        fps: Int,
+        configurationContext: String = ""
+    ): EncoderInitResultLedger.AttemptToken? =
+        initResultLedger.beginAttempt(sessionId, width, height, fps, configurationContext)
+
+    /** Complete only the session's exact issued attempt; stale completions are ignored. */
+    internal fun completeInitAttempt(
+        token: EncoderInitResultLedger.AttemptToken?,
+        state: CapabilityState
+    ): Boolean {
+        val completed = initResultLedger.complete(token, state)
+        if (completed) invalidateProbeCache()
+        return completed
+    }
+
+    /** Abandon a reservation when no configure/start verdict was obtained. */
+    internal fun cancelInitAttempt(token: EncoderInitResultLedger.AttemptToken?): Boolean =
+        initResultLedger.cancel(token)
+
+    /** Snapshot of completed init evidence for this device/encoder inventory. */
+    fun initResultsSnapshot(deviceContext: String? = null): Map<String, CapabilityState> =
+        initResultLedger.snapshot(deviceContext)
+
+    /**
+     * Contextual fence for the device and advertised codec inventory. A system
+     * image, ABI, encoder inventory, or format-contract change invalidates old
+     * init results instead of reusing them as if they still applied.
+     */
+    internal fun deviceContextFingerprint(
+        infos: Array<MediaCodecInfo>,
+        codecListReadable: Boolean = true
+    ): String = buildDeviceContextFingerprint(infos, codecListReadable)
+
+    private fun currentDeviceContextFingerprint(): String {
+        val infos = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        } catch (_: Exception) {
+            return buildDeviceContextFingerprint(emptyArray(), codecListReadable = false)
         }
+        return buildDeviceContextFingerprint(infos, codecListReadable = true)
+    }
+
+    private fun buildDeviceContextFingerprint(
+        infos: Array<MediaCodecInfo>,
+        codecListReadable: Boolean
+    ): String {
+        val inventory = infos.map { info ->
+            val name = try { info.name } catch (_: Exception) { "<unknown-name>" }
+            val encoder = try { info.isEncoder.toString() } catch (_: Exception) { "?" }
+            val hardware = try { info.isHardwareAccelerated.toString() } catch (_: Exception) { "?" }
+            val types = try {
+                info.supportedTypes.map { it.lowercase(Locale.ROOT) }.sorted().joinToString(",")
+            } catch (_: Exception) { "?" }
+            "$name|$encoder|$hardware|$types"
+        }.sorted()
+        val raw = buildString {
+            append(Build.FINGERPRINT).append('\n')
+            append(Build.DEVICE).append('|').append(Build.MANUFACTURER).append('|').append(Build.MODEL).append('\n')
+            append(Build.VERSION.SDK_INT).append('|').append(Build.SUPPORTED_ABIS.joinToString(",")).append('\n')
+            append("codec-list-readable=").append(codecListReadable).append('\n')
+            append(EncoderInitConfigurationContext.FORMAT_VERSION).append('\n')
+            inventory.forEach { append(it).append('\n') }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte.toInt() and 0xff) }
+    }
+
+    /** Unique namespace for diagnostic H.264 sessions, disjoint from positive ASI IDs. */
+    internal fun newStandaloneInitSessionId(): Long = standaloneSessionIds.incrementAndGet()
+
+    private fun invalidateProbeCache() {
         synchronized(cacheLock) {
             cachedPortrait = null
             cachedLandscape = null
         }
-    }
-
-    /** Snapshot of real runtime MediaCodec configure/start verdicts recorded in this process. */
-    fun initResultsSnapshot(): Map<String, CapabilityState> = synchronized(initResultsLock) {
-        LinkedHashMap(recordedInitResults)
     }
 
     /**

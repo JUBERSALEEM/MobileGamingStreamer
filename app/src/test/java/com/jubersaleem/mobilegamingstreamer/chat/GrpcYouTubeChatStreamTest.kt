@@ -40,6 +40,24 @@ class GrpcYouTubeChatStreamTest {
             assertFalse(client.open)
         } finally { client.close(); server.shutdownNow() }
     }
+    @Test fun cleanServerCompletionMapsToNormalShortLivedClose() {
+        val name = InProcessServerBuilder.generateName()
+        val server = InProcessServerBuilder.forName(name).directExecutor().addService(
+            ServerServiceDefinition.builder("youtube.api.v3.V3DataLiveChatMessageService")
+                .addMethod(GrpcYouTubeChatStream.METHOD, ServerCalls.asyncServerStreamingCall<W.LiveChatMessageListRequest, W.LiveChatMessageListResponse> { _, observer ->
+                    observer.onCompleted()
+                }).build()).build().start()
+        val client = GrpcYouTubeChatStream { InProcessChannelBuilder.forName(name).directExecutor().build() }
+        try {
+            client.start("token", "chat", null)
+            val ended = client.next(1000) as YouTubeChatApi.ApiOutcome.Error
+            assertEquals(200, ended.error.code)
+            assertEquals("stream_SERVER_CLOSED", ended.error.reason)
+            assertEquals("liveChatMessages.streamList", ended.error.endpoint)
+            assertFalse(client.open)
+        } finally { client.close(); server.shutdownNow() }
+    }
+
     @Test fun authFailureMapsToExistingRenewalWithoutExposingServerDescription() {
         val name = InProcessServerBuilder.generateName()
         val server = InProcessServerBuilder.forName(name).directExecutor().addService(

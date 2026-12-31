@@ -31,21 +31,40 @@ class YouTubeDualWiringStructureTest {
     }
 
     @Test
-    fun preflightRunsBeforeRoutingAndRefusesByName() {
+    fun reviewRouteIsFrozenAndIngestPreflightStillPrecedesFinalHandoff() {
         val activity = src("MainActivity.kt")
-        val preflight = activity.indexOf("YouTubeDualStreamPolicy.preflight(planned)")
-        val route = activity.indexOf("DestinationRouting.route(", startIndex = preflight)
-        assertTrue("preflight call missing", preflight > 0)
-        assertTrue("preflight must come before routing", route > preflight)
-        assertTrue(activity.contains("DestinationRouting.Refusal.IngestConflict(reason)"))
+        val route = activity.indexOf("private fun routeStartupReview(")
+        val transactionStart = activity.indexOf("private fun buildStartupReviewTransaction()")
+        val transactionEnd = activity.indexOf("private fun currentStartupReviewInputs()", transactionStart)
+        assertTrue("review route missing", route > 0)
+        assertTrue("startup transaction builder missing", transactionStart > 0 && transactionEnd > transactionStart)
+        val transaction = activity.substring(transactionStart, transactionEnd)
+        val report = transaction.indexOf("val report = selectStartupProfiles(environment.requests, environment.conditions)")
+        val routed = transaction.indexOf("val routed = routeStartupReview(report)")
+        val frozen = transaction.indexOf("StartupReviewTransactionPolicy.create(")
+        assertTrue("selection report must precede routing", report >= 0)
+        assertTrue("route must be frozen from that report", routed > report)
+        assertTrue("transaction must retain the routed report", frozen > routed && transaction.contains("environment.inputs, report, routed"))
+
+        val handoffStart = activity.indexOf("private fun resolveReviewedDestinationPlan(")
+        val handoffEnd = activity.indexOf("private fun liveCapabilityProbe(", handoffStart)
+        assertTrue("reviewed-plan resolver missing", handoffStart > 0 && handoffEnd > handoffStart)
+        val reviewedPlan = activity.substring(handoffStart, handoffEnd)
+        val preflight = reviewedPlan.indexOf("YouTubeDualStreamPolicy.preflight(planned)")
+        val handoff = reviewedPlan.indexOf("StartupSelectionPipeline.handoff(")
+        assertTrue("ingest preflight missing", preflight > 0)
+        assertTrue("ingest preflight must precede final wire handoff", handoff > preflight)
+        assertTrue("final handoff must use the transaction's frozen route", reviewedPlan.contains("transaction.routed"))
+        assertFalse("final handoff must not re-route after review", reviewedPlan.contains("StartupSelectionPipeline.route("))
+        assertTrue(reviewedPlan.contains("DestinationRouting.Refusal.IngestConflict(reason)"))
     }
 
     @Test
     fun verticalNeverFallsBackToManualUrl() {
         val activity = src("MainActivity.kt")
-        val start = activity.indexOf("private fun resolveDestinationPlan(")
+        val start = activity.indexOf("private fun resolveReviewedDestinationPlan(")
         assertTrue(start > 0)
-        val body = activity.substring(start, activity.indexOf("private fun customOutputUrl", start))
+        val body = activity.substring(start, activity.indexOf("private fun liveCapabilityProbe", start))
         val verticalBranch = body.indexOf("output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->")
         val customBranch = body.indexOf("else -> customOutputUrl(output).orEmpty()")
         assertTrue("vertical URL branch missing", verticalBranch > 0)

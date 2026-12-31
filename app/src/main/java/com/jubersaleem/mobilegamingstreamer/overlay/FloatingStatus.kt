@@ -25,9 +25,15 @@ fun floatingStatusFor(
     kind: BroadcastStatusKind,
     active: Boolean,
     message: String,
-    stopRequested: Boolean
+    stopRequested: Boolean,
+    capturePhase: String = "ACTIVE"
 ): FloatingStatus = when {
     active && stopRequested -> FloatingStatus.STOPPING
+    active && com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy.isInterrupted(
+        runCatching { com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.valueOf(capturePhase) }
+            .getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.ACTIVE)
+    ) -> if (capturePhase == com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.RECOVERING.name)
+        FloatingStatus.RECONNECTING else FloatingStatus.DEGRADED
     message.startsWith(BroadcastStatusMessages.DEGRADED_PREFIX) -> FloatingStatus.DEGRADED
     active -> FloatingStatus.LIVE
     // A dual session with some outputs live and some not. It is never LIVE, and

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -207,30 +208,12 @@ fun NeuPillToggle(
     }
 }
 
-/** Circular raised platform badge with the colored monogram. */
+/** Small uppercase state label (SIGN IN / ON / OFF / SOON) on a soft clay pill. */
 @Composable
-fun NeuPlatformMark(badge: String, tint: Color, modifier: Modifier = Modifier) {
-    val shape = CircleShape
-    Box(
-        modifier
-            .size(46.dp)
-            .neuRaised(shape, blur = 7.dp, distance = 3.dp)
-            .clip(shape)
-            .background(SettingsThemeTokens.sheetBrush, shape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = badge,
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
-}
-
-/** Small uppercase state label (SIGN IN / ON / OFF / SOON). */
-@Composable
-fun NeuStateLabel(text: String, color: Color) {
+fun NeuStateLabel(text: String, color: Color, pigment: ClayPigment? = null) {
+    val p = LocalMgsPalette.current
+    val fill = if (pigment != null && p.material == MgsMaterial.CLAY)
+        pigment.stops(p).first() else p.primarySoft
     Text(
         text = text,
         color = color,
@@ -239,7 +222,7 @@ fun NeuStateLabel(text: String, color: Color) {
         letterSpacing = 0.8.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(LocalMgsPalette.current.primarySoft)
+            .background(fill)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }
@@ -247,14 +230,25 @@ fun NeuStateLabel(text: String, color: Color) {
 /** Eyebrow section header. */
 @Composable
 fun NeuSectionEyebrow(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        color = SettingsThemeTokens.skyEyebrow,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.7.sp,
-        modifier = modifier.padding(start = 6.dp)
-    )
+    Row(
+        modifier = modifier.padding(start = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(SettingsThemeTokens.sky)
+        )
+        Text(
+            text = text,
+            color = SettingsThemeTokens.skyEyebrow,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.7.sp
+        )
+    }
 }
 
 /** A settings row card (icon well + title/subtitle + chevron). */
@@ -264,41 +258,84 @@ fun NeuRowCard(
     iconTint: Color,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    pigment: ClayPigment? = null,
+    /** Compact trailing badge, e.g. "10 SECTIONS" or "120 HZ". */
+    badge: String? = null,
+    /** Optional top-right vertical three-dot list popup entries. */
+    overflowEntries: List<MgsMenuEntry> = emptyList()
 ) {
+    val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
+    val rowPalette = if (usePigment) p.forPigment(pigment!!) else p
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .neuRaised(shape, blur = 10.dp, distance = 4.dp)
-            .clip(shape)
-            .legacyNeuWash(shape)
-            .neuScaleOnPress(interactions, 0.98f)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
-            .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        NeuInsetWell(RoundedCornerShape(16.dp), modifier = Modifier.size(42.dp)) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
+    CompositionLocalProvider(LocalMgsPalette provides rowPalette) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clayMaterial(
+                    p, shape,
+                    if (usePigment) pigment!!.stops(p)[1] else p.surface,
+                    rank = ClayRank.Control, drop = true,
+                    neutralFill = !usePigment, pigment = pigment
+                )
+                .clip(shape)
+                .neuScaleOnPress(interactions, 0.98f)
+                .clickable(interactionSource = interactions, indication = null) { onClick() }
+                .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clayMaterial(
+                        p, CircleShape,
+                        if (usePigment) pigment!!.badgeFill(p)
+                        else mixColor(p.inset, p.surface, 0.18f),
+                        rank = ClayRank.Control, drop = false
+                    )
+                    .border(
+                        1.dp,
+                        if (usePigment) pigment!!.badgeInk(p).copy(alpha = 0.35f)
+                        else iconTint.copy(alpha = 0.45f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon, contentDescription = null,
+                    tint = if (usePigment) pigment!!.badgeInk(p) else iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = rowPalette.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(subtitle, color = rowPalette.muted, fontSize = 11.5.sp, maxLines = 1)
+            }
+            if (badge != null) MgsBadge(badge, pigment = pigment ?: ClayPigment.Lavender)
+            if (overflowEntries.isNotEmpty()) {
+                MgsOverflowMenu(
+                    entries = overflowEntries,
+                    title = "ACTIONS",
+                    contentDescription = "$title actions"
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = rowPalette.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = SettingsThemeTokens.ink,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-            Text(subtitle, color = SettingsThemeTokens.inkSecondary, fontSize = 11.5.sp, maxLines = 1)
-        }
-        Icon(
-            Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = SettingsThemeTokens.inkMuted,
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 
@@ -308,8 +345,11 @@ fun NeuSwatchPill(
     selected: Boolean,
     dotColor: Color,
     contentDescription: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    pigment: ClayPigment? = null
 ) {
+    val p = LocalMgsPalette.current
+    val usePigment = pigment != null && p.material == MgsMaterial.CLAY
     val shape = RoundedCornerShape(16.dp)
     val interactions = remember { MutableInteractionSource() }
     Box(
@@ -318,7 +358,10 @@ fun NeuSwatchPill(
             .fillMaxWidth()
             .clip(shape)
             .then(
-                if (selected) {
+                if (usePigment) Modifier.clayMaterial(
+                    p, shape, pigment!!.stops(p)[1], rank = ClayRank.Control, pigment = pigment
+                )
+                else if (selected) {
                     Modifier.neuInset(shape)
                 } else {
                     Modifier.neuRaised(shape, blur = 6.dp, distance = 2.dp)
@@ -539,14 +582,23 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
     }
 }
 
-/** Shared Mobile Gaming Streamer controller/broadcast mark. */
+/** Shared Mobile Gaming Streamer controller/broadcast mark in a circular clay orb. */
 @Composable
 fun NeuBrandEmblem(modifier: Modifier = Modifier, tile: Dp = 44.dp) {
-    androidx.compose.foundation.Image(
-        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
-        contentDescription = null,
-        modifier = modifier.size(tile)
-    )
+    val p = LocalMgsPalette.current
+    Box(
+        modifier = modifier
+            .size(tile)
+            .clayMaterial(p, CircleShape, p.primary, rank = ClayRank.Control)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(0.76f)
+        )
+    }
 }
 
 /**

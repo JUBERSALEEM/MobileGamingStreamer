@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 class SharedAudioEvidenceTest {
     @Test fun oldOwnerAndOutOfOrderSamplesCannotReplaceCurrentEvidence() {
-        val tracker = SharedAudioEvidence<Any>()
+        val tracker = SharedAudioEvidence<Any> { 0L }
         val owner = Any(); val input = Any(); val oldOwner = Any()
         tracker.bind(owner, input)
         fun sample(who: Any, time: Long) = tracker.sample(who, time,
@@ -28,7 +28,7 @@ class SharedAudioEvidenceTest {
     }
 
     @Test fun replacementDuringSamplingCannotPublishOldInput() {
-        val tracker = SharedAudioEvidence<Any>()
+        val tracker = SharedAudioEvidence<Any> { 0L }
         val owner = Any(); val old = Any(); val next = Any()
         tracker.bind(owner, old)
         val started = CountDownLatch(1); val release = CountDownLatch(1)

@@ -46,6 +46,7 @@ class FloatingStatusDeliveryTest {
     @Test fun ownerFenceAcceptsMatchingAndRejectsMissingMismatchedAndStaleBroadcasts() {
         val controller = Robolectric.buildService(FloatingControlService::class.java).create()
         val service = controller.get()
+        var monitorSessionStarted = false
         try {
             val label = TextView(service)
             service.javaClass.getDeclaredField("statusLabel").apply { isAccessible = true }.set(service, label)
@@ -100,10 +101,12 @@ class FloatingStatusDeliveryTest {
             assertEquals(true, get(service, "broadcastActive"))
             assertEquals(42L, get(service, "statsConcurrent"))
 
-            // 5. After ThermalWorkloadMonitor rotates statusOwnerId for a new session,
-            // late broadcasts carrying the old owner are rejected while the new owner succeeds.
-            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId = "rotated-$owner1"
-            val owner2 = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId
+            // 5. A real session transition rotates statusOwnerId; late broadcasts
+            // carrying the old owner are rejected while the new owner succeeds.
+            val monitor = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor
+            monitor.beginSession()
+            monitorSessionStarted = true
+            val owner2 = monitor.statusOwnerId
             receiver.onReceive(service, Intent(Capture.ACTION_STATUS)
                 .putExtra(Capture.EXTRA_STATUS_OWNER, owner1)
                 .putExtra(Capture.EXTRA_STATUS_SESSION_WALL_START, 4_000L)
@@ -120,7 +123,12 @@ class FloatingStatusDeliveryTest {
                 .putExtra(Capture.EXTRA_STATUS_STATS_CONCURRENT, 64L))
             assertEquals(64L, get(service, "statsConcurrent"))
             assertEquals(owner2, get(service, "lastAcceptedStatusOwner"))
-        } finally { controller.destroy() }
+        } finally {
+            if (monitorSessionStarted) {
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.retireSession()
+            }
+            controller.destroy()
+        }
     }
 
     @Test fun persistedSharedPreferencesRequireMatchingCurrentOwner() {

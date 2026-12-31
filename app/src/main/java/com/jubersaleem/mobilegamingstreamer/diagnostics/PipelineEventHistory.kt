@@ -3,7 +3,9 @@ package com.jubersaleem.mobilegamingstreamer.diagnostics
 /** Fixed, key-free categories only. Do not add free-form exception/status strings here. */
 enum class PipelineEvent {
     RECORDING_STARTED, RECORDING_STOPPED, OUTPUT_STATE_CHANGED,
-    CLEANUP_STARTED, CLEANUP_COMPLETED, CLEANUP_FAILED, SAMPLING_FAILED
+    CLEANUP_STARTED, CLEANUP_COMPLETED, CLEANUP_FAILED, SAMPLING_FAILED,
+    // Phase 03B follow-up: bounded enum-only watchdog/recovery transitions.
+    STALL_RECOVERY_SCHEDULED, STREAM_RETRY_FIRED, WATCHDOG_STOP
 }
 enum class DiagnosticOutputState { DEGRADED, IDLE, CONNECTING, LIVE, RECONNECTING, FAILED, STOPPED, NOT_MEASURED }
 

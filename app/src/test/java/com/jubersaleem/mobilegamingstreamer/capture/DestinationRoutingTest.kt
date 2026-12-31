@@ -119,6 +119,34 @@ class DestinationRoutingTest {
     }
 
     @Test
+    fun independentRoutingPreservesPublishOrderWhenProfilesRepeatNonAdjacently() {
+        val landscape = landscape()
+        val portrait = portrait()
+        val requested = listOf(
+            req("a", "A", landscape),
+            req("b", "B", portrait),
+            req("c", "C", landscape)
+        )
+
+        val routed = DestinationRouting.route(requested)
+
+        assertTrue(routed.isStartable)
+        assertEquals(listOf("a", "b", "c"), routed.bound.map { it.destinationId })
+        assertEquals("a", routed.bound.first { it.destinationId == "c" }.encoderGroupId)
+    }
+
+    @Test
+    fun repeatedDestinationIdsRefuseAnAmbiguousPlan() {
+        val routed = DestinationRouting.route(listOf(
+            req("same", "First", landscape()),
+            req("same", "Second", portrait())
+        ))
+
+        assertFalse(routed.isStartable)
+        assertTrue(routed.refusal is DestinationRouting.Refusal.DuplicateDestination)
+    }
+
+    @Test
     fun matchingPortraitSubgroupSharesAlongsideIndependentLandscape() {
         val routed = DestinationRouting.route(listOf(req("youtube", "YouTube", landscape()),
             req("default", "RTMP A", portrait()), req("d2", "RTMP B", portrait())))

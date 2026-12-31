@@ -6,15 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DarkClayDefaultTest {
-    @Test fun defaultDarkClayUsesTheActualBlackPaletteAtTheThemeBoundary() {
+    @Test fun freshInstallDarkClayUsesGraphiteAndBlueIndigoBrandTokensAtTheThemeBoundary() {
         val palette = resolveStudioPalette(ThemePrefs.decodePalette(null), true, ThemePrefs.decodeMaterial(null))
         assertEquals(MgsMaterial.CLAY, palette.material)
         assertEquals(ClayDarkPalette.background, palette.background)
         assertEquals(Color(0xFF060608), palette.background)
-        assertEquals(Color(0xFF15161A), palette.surface)
-        assertEquals(Color(0xFF202126), palette.elevated)
-        assertEquals(Color(0xFF08090B), palette.inset)
-        assertEquals(Color(0xFFE6E8EC), palette.primary)
+        val graphite = Color(0xFF171D27)
+        val edgeLight = Color(0xFF344256)
+        val shadow = Color(0xFF060A11)
+        assertEquals(graphite, palette.surface)
+        assertEquals(mixColor(graphite, edgeLight, .14f), palette.elevated)
+        assertEquals(mixColor(graphite, shadow, .4f), palette.inset)
+        assertEquals(Color(0xFF2563EB), palette.primary)
+        assertEquals(Color(0xFF5143B9), palette.primaryDeep)
+        assertEquals(Color.White, palette.onPrimary)
+        assertEquals(ClayDarkPalette.secondary, palette.secondary)
         assertEquals(StudioPalette.MATTE_BLACK, ThemePrefs.decodePalette(null))
         assertEquals(ThemeMode.DARK, ThemePrefs.decode(null))
         assertTrue(ThemePrefs.isDark(ThemeMode.SYSTEM, true))
@@ -37,10 +43,14 @@ class DarkClayDefaultTest {
             clayLowerTone(palette, palette.surface, false, ClayRank.Card, shade))
     }
 
-    @Test fun lightClayLowerTonesRemainUnchanged() {
+    @Test fun lightClayLowerTonesUseTheCurrentMaterialMixes() {
         val palette = resolveStudioPalette(StudioPalette.DEFAULT, false, MgsMaterial.CLAY)
-        assertEquals(mixColor(palette.surface, palette.primary, .40f),
+        // Light cards stay luminous; their lower half uses a restrained pigment
+        // so the 50/50 action/selection gradients do not darken neutral surfaces.
+        assertEquals(mixColor(palette.surface, palette.primary, .16f),
             clayLowerTone(palette, palette.surface, false, ClayRank.Card, .22f))
+        assertEquals(mixColor(palette.surface, palette.primary, .10f),
+            clayLowerTone(palette, palette.surface, false, ClayRank.Control, .14f))
         assertEquals(mixColor(palette.primary, palette.primaryDeep, .14f),
             clayLowerTone(palette, palette.primary, true, ClayRank.Control, .14f))
     }

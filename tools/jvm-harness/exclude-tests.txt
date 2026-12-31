@@ -1,16 +1,11 @@
-# Test files excluded from the local JVM harness, one path per line.
-#
-# The harness compiles only main sources that avoid non-stubbed frameworks
-# (see the import census in run.sh). A test that reaches INTO an excluded
-# main class (e.g. LiveDashboardMetrics, which imports androidx.compose)
-# cannot compile here, so it is listed below and runs only under Gradle
-# (`testDebugUnitTest` in CI / Android Studio).
-#
-# Keep this list minimal: every line below is verification the JVM harness
-# does NOT run.
+# Historical exclusions from the retired hand-rolled kotlinc source-census runner.
+# This file is NOT read by tools/jvm-harness/run.sh: the broad runner now invokes
+# the real Gradle source sets, generated sources, resolved project dependencies and
+# all app/scene-engine/rtmp-transport JVM unit tests. The entries below remain as
+# a provenance note for the focused local subset; they must never filter Gradle.
 app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayLegibilityTest.kt
 app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardLayoutTest.kt
-# Depends on the okhttp3-backed MockYouTubeApiServer (excluded by the census).
+# Depends on the okhttp3-backed MockYouTubeApiServer in the full Gradle app graph.
 app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/MockYouTubeIntegrationTest.kt
-# Constructs DualOutputEngine.PipelineInput (the Android glue class is census-excluded).
+# Constructs DualOutputEngine.PipelineInput from Android glue in the full Gradle app graph.
 app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/IframeIntervalPerOutputTest.kt

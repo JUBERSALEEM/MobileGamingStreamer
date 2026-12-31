@@ -38,7 +38,20 @@ fun main(args: Array<String>) {
                     setup.invoke(instance)
                 }
                 method.isAccessible = true
-                method.invoke(instance)
+                val expected = method.getAnnotation(org.junit.Test::class.java).expected.java
+                var thrown: Throwable? = null
+                try {
+                    method.invoke(instance)
+                } catch (e: InvocationTargetException) {
+                    thrown = e.targetException
+                }
+                if (expected == org.junit.Test.None::class.java) {
+                    if (thrown != null) throw InvocationTargetException(thrown)
+                } else if (thrown == null) {
+                    throw AssertionError("expected ${expected.name} but no exception was thrown")
+                } else if (!expected.isInstance(thrown)) {
+                    throw InvocationTargetException(thrown)
+                }
                 passed++
             } catch (e: InvocationTargetException) {
                 failed++

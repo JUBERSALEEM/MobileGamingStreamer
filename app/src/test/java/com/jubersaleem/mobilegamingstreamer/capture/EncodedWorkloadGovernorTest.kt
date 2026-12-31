@@ -2,7 +2,6 @@ package com.jubersaleem.mobilegamingstreamer.capture
 import org.junit.Assert.*
 import org.junit.Test
 class EncodedWorkloadGovernorTest {
-    private fun signal(id: String = "a", pressure: Boolean = false, fps: Int = 60) = EncodedWorkloadGovernor.Signal(id, fps, pressure)
     @Test fun normalAndUnknownObservationsDoNotInventPressure() {
         val g = EncodedWorkloadGovernor()
         assertEquals(60, g.update(0, null, null, null, listOf(signal())).getValue("a").fps)
@@ -24,11 +23,25 @@ class EncodedWorkloadGovernorTest {
         g.update(0, 4, 0, null, listOf(signal()))
         assertEquals(15, g.update(200_000, null, null, null, listOf(signal())).getValue("a").fps)
         g.update(210_000, 0, 210_000, null, listOf(signal()))
-        assertEquals(15, g.update(329_999, 0, 329_999, null, listOf(signal())).getValue("a").fps)
-        assertEquals(30, g.update(330_000, 0, 330_000, null, listOf(signal())).getValue("a").fps)
-        assertEquals(45, g.update(450_000, 0, 450_000, null, listOf(signal())).getValue("a").fps)
-        assertEquals(60, g.update(570_000, 0, 570_000, null, listOf(signal())).getValue("a").fps)
+        assertEquals(15, g.update(229_999, 0, 229_999, null, listOf(signal())).getValue("a").fps)
+        assertEquals(30, g.update(230_000, 0, 230_000, null, listOf(signal())).getValue("a").fps)
+        assertEquals(45, g.update(260_000, 0, 260_000, null, listOf(signal())).getValue("a").fps)
+        assertEquals(60, g.update(290_000, 0, 290_000, null, listOf(signal())).getValue("a").fps)
     }
+    @Test fun provenCodecDeficitStepsDownAndRecoversInBoundedSteps() {
+        val g = EncodedWorkloadGovernor()
+        val pressured = signal(encoderBelowBand = true)
+        val healthy = signal()
+        assertEquals(60, g.update(0, 0, 0, null, listOf(pressured)).getValue("a").fps)
+        assertEquals(30, g.update(10_000, 0, 10_000, null, listOf(pressured)).getValue("a").fps)
+        assertEquals(30, g.update(200_000, 0, 200_000, null, listOf(healthy)).getValue("a").fps)
+        assertEquals(30, g.update(210_000, 0, 210_000, null, listOf(healthy)).getValue("a").fps)
+        assertEquals(45, g.update(230_000, 0, 230_000, null, listOf(healthy)).getValue("a").fps)
+        assertEquals(60, g.update(260_000, 0, 260_000, null, listOf(healthy)).getValue("a").fps)
+    }
+    private fun signal(id: String = "a", pressure: Boolean = false, fps: Int = 60,
+                       encoderBelowBand: Boolean = false) =
+        EncodedWorkloadGovernor.Signal(id, fps, pressure, encoderBelowBand = encoderBelowBand)
     @Test fun capNeverRaisesLowRequestedProfiles() {
         assertEquals(10, EncodedWorkloadGovernor().update(0, 4, 0, null, listOf(signal(fps=10))).getValue("a").fps)
     }
@@ -45,18 +58,13 @@ class EncodedWorkloadGovernorTest {
         assertNull(freshThermalHeadroom(10, Float.NaN, 10))
         assertNull(freshThermalHeadroom(10, -1f, 10))
     }
-    @Test fun staleForecastCannotTriggerPressureOrUndoAnExistingForecastCap() {
+    @Test fun forecastHeatProxyCannotStepDownAHealthyEncoder() {
         val g = EncodedWorkloadGovernor()
         val signals = listOf(signal(fps = 30))
         g.update(0, 0, 0, freshThermalHeadroom(0, .95f, 0), signals)
-        assertEquals(15, g.update(10_000, 0, 10_000,
+        assertEquals(30, g.update(10_000, 0, 10_000,
             freshThermalHeadroom(10_000, .95f, 10_000), signals).getValue("a").fps)
-        assertEquals(15, g.update(200_000, 0, 200_000,
-            freshThermalHeadroom(200_000, .95f, 10_000), signals).getValue("a").fps)
-        assertEquals(15, g.update(400_000, 0, 400_000, null, signals).getValue("a").fps)
-        g.update(401_000, 0, 401_000, freshThermalHeadroom(401_000, .4f, 401_000), signals)
-        assertEquals(30, g.update(521_000, 0, 521_000,
-            freshThermalHeadroom(521_000, .4f, 521_000), signals).getValue("a").fps)
+        assertEquals(30, g.update(400_000, 0, 400_000, null, signals).getValue("a").fps)
         val staleOnly = EncodedWorkloadGovernor()
         staleOnly.update(100_000, 0, 100_000, freshThermalHeadroom(100_000, .95f, 1), signals)
         assertEquals(30, staleOnly.update(120_000, 0, 120_000,
@@ -84,25 +92,24 @@ class EncodedWorkloadGovernorTest {
         g2.update(0, 3, 0, null, listOf(sig48))
         assertEquals(24, g2.update(10_000, 3, 10_000, null, listOf(sig48)).getValue("a").fps)
     }
-    // T03: forecast headroom (>=0.9f) constrains the encoded target without any OS status.
-    @Test fun forecastHeadroomConstrainsEncodedTargetWithoutOsStatus() {
+    // Heat forecast trims optional work (preview/effects/slots) but never halves
+    // a proven-healthy 60 FPS encoder on its own.
+    @Test fun forecastHeadroomNeverHalvesHealthyEncodedCadence() {
         val g = EncodedWorkloadGovernor()
         val sig = signal(fps = 30)
         assertEquals(30, g.update(0, null, null, 0.95f, listOf(sig)).getValue("a").fps)
-        // Sustained forecast pressure (>= 10s): encoded target drops to 15, tier is CONSTRAINED not CRITICAL.
         val d = g.update(10_000, null, null, 0.95f, listOf(sig)).getValue("a")
-        assertEquals(15, d.fps)
-        assertEquals(EncodedWorkloadGovernor.Tier.CONSTRAINED, d.tier)
+        assertEquals(30, d.fps)
+        assertEquals(EncodedWorkloadGovernor.Tier.NORMAL, d.tier)
         assertTrue(d.message.contains("forecastPressure=true"))
     }
-    // T03: forecast pressure triggers the severe (not critical) cap for a 60 FPS stream.
-    @Test fun forecastPressureUsesSevereCapNotCritical() {
+    @Test fun forecastPressureNeverDowngradesSixtyFpsOutput() {
         val g = EncodedWorkloadGovernor()
         val sig = signal(fps = 60)
         g.update(0, null, null, 0.95f, listOf(sig))
         val d = g.update(10_000, null, null, 0.95f, listOf(sig)).getValue("a")
-        assertEquals(30, d.fps)
-        assertEquals(EncodedWorkloadGovernor.Tier.CONSTRAINED, d.tier)
+        assertEquals(60, d.fps)
+        assertEquals(EncodedWorkloadGovernor.Tier.NORMAL, d.tier)
     }
     // Forecast must never escalate to CRITICAL (OS-only signal) and low headroom is not pressure.
     @Test fun lowForecastIsNotPressureAndForecastNeverEscalatesToCritical() {

@@ -56,6 +56,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
 
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
+    /** Actual pixels drawn by DirectSceneGlRenderer for this shared output, or null. */
+    internal fun diagnosticActualGeometry(): DirectSceneGlRenderer.ActualOutputGeometry? =
+        session?.renderer?.diagnosticActualGeometry("shared")
+
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
         width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0 && fps > 0
 
@@ -111,6 +115,11 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var offeredFrames = 0L
         var submittedFrames = 0L
         var appliedFps = fps
+        // Scene-continuous decisions are stable for a scene revision; re-scanning
+        // every frame per tick re-walks the source list for zero gain.
+        var continuousScene: com.arcstream.studio.ui.model.SceneState? = null
+        var continuousRevision = Long.MIN_VALUE
+        var continuousSceneKnown = false
         val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
         val captureCadence = com.jubersaleem.mobilegamingstreamer.capture.CaptureCadenceTracker()
         val encodedCadence = com.jubersaleem.mobilegamingstreamer.capture.EncoderCadenceTracker()
@@ -129,17 +138,27 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val matrix = FloatArray(16)
         val renderer = DirectSceneGlRenderer()
         val preview = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreview()
+        val sizeSettler = com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeSettler()
         val callback = object : MediaProjection.Callback() {
             override fun onStop() { fail(CaptureFailure.ANDROID_PROJECTION_STOP) }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (active && width > 0 && height > 0) {
-                    sizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
-                    scheduleTick(0)
+                    val settled = sizeSettler.observe(width, height, android.os.SystemClock.elapsedRealtime())
+                    if (settled != null) {
+                        sizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                        scheduleTick(0)
+                    } else if (sizeSettler.pending() != null) {
+                        // Wake once the newest size has been stable long enough,
+                        // even when Android sends no further callbacks.
+                        scheduleTick(sizeSettler.nextDueDelayMs(android.os.SystemClock.elapsedRealtime())
+                            .coerceAtLeast(20L))
+                    }
                 }
             }
         }
         fun initialize() {
             check(active)
+            sizeSettler.reset(captureWidth, captureHeight, android.os.SystemClock.elapsedRealtime())
             Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, 1); counted = true
             libraryTexture.setDefaultBufferSize(outWidth, outHeight)
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -212,12 +231,22 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             override fun run() {
                 if (!active) return
                 try {
+                    sizeSettler.flush(android.os.SystemClock.elapsedRealtime())?.let { settled ->
+                        sizes.offer(settled.width, settled.height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                    }
                     sizes.take()?.let { size ->
                         // An initial/same-size callback is not a resize. In
                         // particular opening a window must not discard the
                         // currently valid frame or start a false deadline.
                         if (size.differsFrom(captureWidth, captureHeight)) {
                             hasFrame = false
+                            if (!com.jubersaleem.mobilegamingstreamer.capture.CaptureSizePolicy.requiresSurfaceRebind(
+                                    captureWidth, captureHeight, size.width, size.height)) {
+                                // Same-orientation system-inset jitter: do NOT
+                                // detach the VirtualDisplay or reset capture
+                                // freshness; the attached producer stays live.
+                                return
+                            }
                             captureSequence = 0L
                             lastProducerTimestampNs = -1L
                             lastCaptureAcquiredAtMs = -1L
@@ -234,6 +263,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             vd.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
                             captureWidth = size.width; captureHeight = size.height
                             vd.setSurface(checkNotNull(inputSurface))
+                            sizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
                         }
                     }
                     val fresh = notified
@@ -334,39 +364,65 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 false
                             }
                         }) { accepted ->
-                            val plan = accepted.plan
+                            val acceptedPlan = accepted.plan
+                            val commanded = acceptedPlan.groups.getValue("shared")
+                            // Coherence with the classic encoded actuator: the Smart Auto
+                            // advisory cap is also applied to the source submission clock,
+                            // so GL does not render frames that VideoEncoder.fpsLimiter
+                            // will drop after T04 publishes the same effective cap.
+                            val effectiveCap = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor
+                                .effectiveEncodedCap(commanded.commandedFps)
+                            val effectivePlan = commanded.copy(
+                                recommendedFps = minOf(commanded.recommendedFps, effectiveCap),
+                                commandedFps = effectiveCap)
+                            val plan = acceptedPlan.copy(
+                                groups = acceptedPlan.groups + ("shared" to effectivePlan))
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
                                 clock, plan.groups.getValue("shared"))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
-                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(appliedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
                                 "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + (audio?.encoded ?: "UNKNOWN"))))
                             swapPressure = false
                         }
                     }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
-                    val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
-                    val transition = ReferenceScenes.transition(profile?.sceneId.orEmpty())
+                    val sceneId = profile?.sceneId.orEmpty()
+                    val scene = ReferenceScenes.programme(sceneId)
+                    // hasTransition() is the volatile-read gate: the frame path must
+                    // never pay a synchronized map lookup + timeline frame allocation
+                    // when no transition is in flight. transition() itself still runs
+                    // on every frame where one is, so the chokes (and their cleanup)
+                    // are untouched.
+                    val transition = if (ReferenceScenes.hasTransition(sceneId)) ReferenceScenes.transition(sceneId) else null
                     // IMAGE remains conservative until every animated-image decode has
                     // a generation notification; no animation/widget feature is disabled.
-                    val continuous = transition != null || scene.sources.any { layer ->
-                        layer.visible && when (layer.kind) {
-                            com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
-                            com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
-                            com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
-                            com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
-                            com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
-                            com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
-                            else -> false
+                    val revision = ReferenceScenes.programmeRevision
+                    if (continuousScene !== scene || continuousRevision != revision) {
+                        continuousScene = scene
+                        continuousRevision = revision
+                        continuousSceneKnown = scene.sources.any { layer ->
+                            layer.visible && when (layer.kind) {
+                                com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
+                                com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
+                                com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
+                                com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
+                                com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
+                                com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
+                                else -> false
+                            }
                         }
                     }
+                    // A live transition is always continuous; the cache covers only
+                    // the static scene-source walk, never the transition state.
+                    val continuous = transition != null || continuousSceneKnown
                     if (hasFrame && clock.take(now, fresh || continuous)) {
                         offeredFrames++
                         val at = Probe.start()
                         renderer.draw("shared", outWidth, outHeight, scene,
                             transition, texture, matrix, captureWidth, captureHeight)
                         Probe.record(Probe.Stage.SCENE_DRAW, at)
-                        lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
+                        lastPts = SessionMediaClock.videoPresentationNs(clock.lastPresentedDueNs(), epoch, lastPts)
                         val sampled = renderer.sampledScreen
                         val offeredLineage = videoLineage?.offerSceneFrame(
                             captureGeneration,

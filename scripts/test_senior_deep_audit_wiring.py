@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Static guards for the deep senior audit fixes (clock, heat, keyframe, geometry)."""
+from pathlib import Path
+import unittest
+
+APP = Path(__file__).resolve().parents[1] / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+CAP = APP / 'capture'
+
+
+class SeniorDeepAuditWiring(unittest.TestCase):
+    def test_output_clock_uses_period_quantised_shared_timebase(self):
+        clock = (CAP / 'OutputFrameClock.kt').read_text(encoding='utf-8')
+        for token in (
+            'private var periodsSinceOrigin = 0L',
+            'val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L) +\n            periodsSinceOrigin * periodNs',
+            'internal fun lastPts(): Long = lastPtsNs',
+            'internal fun rollbackPresentation(previousPtsNs: Long)',
+            'if (nextDueNs > 0L) nextDueNs = maxOf(nextDueNs, lastPresentNs) + period',
+            'originNs = if (lastPresentNs > 0L) lastPresentNs else 0L',
+            'periodsSinceOrigin = (presentedDueNs - originNs + periodNs / 2) / periodNs',
+        ):
+            self.assertIn(token, clock)
+
+    def test_sustained_heat_verdict_survives_single_dropped_sample(self):
+        asi = (CAP / 'AsiCoordinator.kt').read_text(encoding='utf-8')
+        for token in (
+            'val freshHeat = sustainedMultiStreamHeatAtMs?.let { now - it in 0..15_000L } == true',
+            'val sustainedHeatNow = multiStreamSustainedExcess || freshHeat',
+            'aggregatePixelsPerSecond, sustainedHeatNow)',
+            'aggregatePixelsPerSecond, sustainedHeatNow,',
+            '@Synchronized fun sustainedMultiStreamHeat(now: Long): Boolean',
+        ):
+            self.assertIn(token, asi)
+        self.assertNotIn('aggregatePixelsPerSecond, multiStreamSustainedExcess)', asi)
+
+    def test_keyframe_retry_has_explicit_bounded_deadline(self):
+        retry = (CAP / 'KeyframeRetryPolicy.kt').read_text(encoding='utf-8')
+        for token in ('maxAwaitingMs: Long = 8_000L', 'fun expired(nowMs: Long): Boolean',
+                      'val awaitingDurationMs'):
+            self.assertIn(token, retry)
+        pipeline = (CAP / 'OutputPipeline.kt').read_text(encoding='utf-8')
+        self.assertIn('if (keyframeRetry.expired(nowDrainMs)) {', pipeline)
+        self.assertIn('Log.w(TAG, "[$id] keyframe withhold deadline exceeded', pipeline)
+
+    def test_output_orientation_contract_rejects_rotated_pixels(self):
+        contract = (CAP / 'OutputOrientationContract.kt').read_text(encoding='utf-8')
+        self.assertIn('rotated == 0 &&', contract)
+        self.assertIn('actualWidth == expectedWidth && actualHeight == expectedHeight', contract)
+
+    def test_manual_precision_and_exact_quality_contracts_preserved(self):
+        bitrate = (CAP / 'BitratePolicy.kt').read_text(encoding='utf-8')
+        self.assertIn('const val GLOBAL_MAX_BPS = 25_000_000', bitrate)
+        self.assertIn('"1440p" -> if (sixty) Range(12_000_000, 22_000_000, 25_000_000)', bitrate)
+        profile = (APP / 'destinations/DestinationProfile.kt').read_text(encoding='utf-8')
+        self.assertIn('const val MAX_VIDEO_KBPS = 25_000', profile)
+
+
+if __name__ == '__main__':
+    unittest.main()

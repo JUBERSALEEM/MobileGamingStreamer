@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayDepth
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
@@ -32,6 +33,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Co
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.EndpointState
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Platform
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Readiness
+import com.jubersaleem.mobilegamingstreamer.destinations.RtmpProviderIdentity
 
 /**
  * Phase 4: the streaming-destination section of Settings.
@@ -87,7 +89,7 @@ fun DestinationSettingsSection(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClaySectionLabel("Streaming destinations")
 
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), depth = ClayDepth.Deep, pigment = ClayPigment.forCard(0)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -97,6 +99,7 @@ fun DestinationSettingsSection(
                 // ---- YouTube ----
                 MgsPlatformRow(
                     initial = "YT",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.YOUTUBE, size = 24.dp) },
                     name = "YouTube",
                     detail = youTubeDetail(
                         connection = youTubeConnection,
@@ -137,6 +140,7 @@ fun DestinationSettingsSection(
                 // ---- Custom RTMP ----
                 MgsPlatformRow(
                     initial = "R",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.GENERIC_RTMP, size = 24.dp) },
                     name = rtmpDisplayName(rtmpName),
                     detail = rtmpDetail(rtmpEndpointState),
                     chipText = rtmpChip(rtmp),
@@ -163,6 +167,7 @@ fun DestinationSettingsSection(
                 // ---- Coming soon: visible, explained, inert ----
                 MgsPlatformRow(
                     initial = "FB",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.FACEBOOK, size = 24.dp) },
                     name = Platform.FACEBOOK.displayName,
                     detail = "Coming soon",
                     chipText = "Coming soon",
@@ -174,6 +179,7 @@ fun DestinationSettingsSection(
                 Rule()
                 MgsPlatformRow(
                     initial = "TW",
+                    accent = { com.jubersaleem.mobilegamingstreamer.ProviderMark(RtmpProviderIdentity.TWITCH, size = 24.dp) },
                     name = Platform.TWITCH.displayName,
                     detail = "Coming soon",
                     chipText = "Coming soon",

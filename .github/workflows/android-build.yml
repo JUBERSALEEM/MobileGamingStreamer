@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_emulator:
+        description: 'Skip emulator install/render verification when the runner emulator environment is unavailable; release build gates still run'
+        required: false
+        default: false
+        type: boolean
       release_verification_only:
         description: 'Build/lint the exact release variant as an artifact; never publish or attach to a release'
         required: false
@@ -116,6 +121,12 @@ jobs:
           printf 'MobileGamingStreamer %s (versionCode %s). Pre-release test build; physical device and receiver validation remain outstanding.\n\nCommit: %s\nWorkflow run: https://github.com/%s/actions/runs/%s\nAPK SHA-256: %s\nSigning: repository development key, not a Play production key.\n\n%s\n' "$VERSION" "$CODE" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$SHA256" "$CHANGES" > release-notes.txt
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MobileGamingStreamer $TAG — test build" --notes-file release-notes.txt
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # Prove GitHub serves the exact attested APK bytes (same check as
+          # android-prerelease-publish.yml; no rebuild, no clobbered asset).
+          mkdir -p verify-asset
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$APK")" --dir verify-asset
+          DOWNLOADED="$(sha256sum "verify-asset/$(basename "$APK")" | cut -d' ' -f1)"
+          test "$DOWNLOADED" = "$SHA256" || { echo "::error::Published APK asset differs from the verified build"; exit 1; }
           echo "::notice title=Published APK SHA256::$SHA256"
 
   verify-release-artifact:
@@ -253,34 +264,11 @@ jobs:
           python3 scripts/verify_scene_engine_upstream.py
           python3 scripts/verify_rtmp_transport.py
 
-      - name: Pre-cache Robolectric android-all jar (SDK 34)
-        run: |
-          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
-          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
-          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
-          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
-          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
-          # tests never fetch it at runtime. Idempotent: skipped if already cached.
-          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          mkdir -p "$M2"
-          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          for ext in jar pom; do
-            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
-              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
-                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
-            fi
-          done
-          ls -la "$M2"
+      - name: Pre-cache Robolectric android-all jars (SDK 34 and 35)
+        run: python3 scripts/precache_robolectric_sdks.py
 
-      - name: Run unit tests
-        run: |
-          # --no-parallel: the app (Robolectric 4.17, SDK 35) and scene-engine
-          # (Robolectric 4.14.1, SDK 34) suites fetch different android-all jars
-          # from Maven at runtime. Running sequentially makes each fetch reliable
-          # and lets the second suite reuse the first's cached jar. The SDK 34 jar
-          # is also pre-cached above, so its (flaky) runtime fetch never happens.
-          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee unit-test.log
-          exit ${PIPESTATUS[0]}
+      - name: Run broad Gradle JVM verification
+        run: bash tools/jvm-harness/run.sh
 
       - name: Build real compositor pixel probes
         if: github.event_name == 'workflow_dispatch'
@@ -316,6 +304,15 @@ jobs:
           python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
           python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
 
+      - name: Upload broad JVM verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broad-jvm-release-${{ github.sha }}
+          path: tools/jvm-harness/out/broad-gradle/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload Scene Studio screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -333,12 +330,12 @@ jobs:
         if: failure()
         run: |
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
-          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 250
+          [ -f tools/jvm-harness/out/broad-gradle/gradle-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" tools/jvm-harness/out/broad-gradle/gradle-test.log || true) | emit gradle-test.log 250
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
           (ls app/build/test-results/testDebugUnitTest/ 2>&1 || true) | emit reports-dir 4
-          [ -f unit-test.log ] && tail -8 unit-test.log | emit testlog-tail 8
+          [ -f tools/jvm-harness/out/broad-gradle/gradle-test.log ] && tail -8 tools/jvm-harness/out/broad-gradle/gradle-test.log | emit testlog-tail 8
           echo "::notice::FAILURE-EXCERPT-EMITTER-BEGIN"
           ls app/build/test-results/testDebugUnitTest/ | head -5 || echo "::notice::results dir missing"
           python3 -u scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -60 || true
@@ -467,8 +464,13 @@ jobs:
           VERSION="${{ steps.meta.outputs.version_name }}"
           APK="app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}"
           if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            EXPECTED_SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
             gh release upload "v$VERSION" "$APK" --clobber -R "$GITHUB_REPOSITORY"
-            echo "::notice::APK attached to release v$VERSION"
+            mkdir -p attached-verify
+            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$APK")" --dir attached-verify
+            ACTUAL_SHA="$(sha256sum "attached-verify/$(basename "$APK")" | cut -d' ' -f1)"
+            test "$ACTUAL_SHA" = "$EXPECTED_SHA" || { echo "::error::Attached release APK differs from the verified build"; exit 1; }
+            echo "::notice::APK attached to release v$VERSION (SHA-256 verified)"
           else
             echo "::notice::No existing release v$VERSION; nothing attached (this workflow never creates releases)."
           fi
@@ -497,7 +499,13 @@ jobs:
             echo "- native code: $(printf '%s\n' "$BADGING" | grep -m1 '^native-code:' || echo 'none declared')"
             echo "- artifact (direct APK): MobileGamingStreamer-Arena-$VARIANT.apk"
             echo "- artifact (support bundle): MobileGamingStreamer-Arena-$VARIANT-bundle"
-            echo "- installation validation: static APK checks passed; emulator install runs on manual dispatch (this event: ${{ github.event_name }})"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.skip_emulator }}" = "true" ]; then
+              echo "- emulator install/render validation: skipped by skip_emulator input; this does not skip release-build gates"
+            elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "- emulator install/render validation: scheduled as a required independent job"
+            else
+              echo "- emulator install/render validation: not run for this event"
+            fi
             echo "- limitations: no public release is published; physical-device install on the S25 Ultra remains pending explicit permission"
             if [ "$VARIANT" = "debug" ]; then
               echo "- note: the debug variant uses the .debug application id and installs as a separate app, not as an update"
@@ -507,11 +515,12 @@ jobs:
   install-verify:
     name: Install and launch verification (emulator)
     needs: release-build
-    if: inputs.apk_only != true && github.event_name == 'workflow_dispatch'
+    if: inputs.apk_only != true && github.event_name == 'workflow_dispatch' && inputs.skip_emulator != true
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # Emulator capture and pixel evidence are required for an overall green run.
-    # A successful APK build alone must not mask a failed instrumentation job.
+    # Emulator capture and pixel evidence remain required by default on manual
+    # dispatch. The explicit skip input gates only this independent job; it does
+    # not alter release-build or release-verification requirements.
     steps:
       - name: Check out verification script
         uses: actions/checkout@v4
@@ -554,11 +563,19 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          adb_limited() {
+            seconds="$1"
+            shift
+            timeout --signal=TERM --kill-after=5s "${seconds}s" adb "$@"
+          }
           sdkmanager --install "system-images;android-34;default;x86_64"
           echo "no" | avdmanager create avd -n verify-avd -k "system-images;android-34;default;x86_64" -d pixel_6 --force
+          : > emulator-log.txt
           emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emulator-log.txt 2>&1 &
           EMU_PID=$!
-          adb start-server
+          cleanup_emulator() { kill "$EMU_PID" 2>/dev/null || true; }
+          trap cleanup_emulator EXIT
+          adb_limited 15 start-server || echo "::warning::adb start-server did not complete immediately"
           dump_log() { tail -8 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done; }
           SEEN_DEVICE=""
           for i in $(seq 1 90); do
@@ -567,7 +584,7 @@ jobs:
               dump_log
               exit 1
             fi
-            if adb devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
+            if adb_limited 8 devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
             sleep 2
           done
           if [ -z "$SEEN_DEVICE" ]; then
@@ -583,7 +600,7 @@ jobs:
               dump_log
               exit 1
             fi
-            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            BOOT_COMPLETED="$(adb_limited 15 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$BOOT_COMPLETED" = "1" ]; then BOOTED=yes; break; fi
             sleep 3
           done
@@ -594,11 +611,11 @@ jobs:
             kill $EMU_PID 2>/dev/null || true
             exit 1
           fi
-          sh scripts/emulator_install_verify.sh
-          RC=$?
-          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh; RC=$?; fi
-          kill $EMU_PID 2>/dev/null || true
-          exit $RC
+          RC=0
+          sh scripts/emulator_install_verify.sh || RC=$?
+          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh || RC=$?; fi
+          kill "$EMU_PID" 2>/dev/null || true
+          exit "$RC"
 
       - name: Annotate compositor evidence separately from install notices
         if: always()
@@ -610,8 +627,17 @@ jobs:
         with:
           name: emulator-screenshots-${{ inputs.variant || 'release' }}
           path: emulator-shots/*.png
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 30
+
+      - name: Upload emulator boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-diagnostics-${{ inputs.variant || 'release' }}
+          path: emulator-log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload real compositor pixel evidence
         if: always()
@@ -646,32 +672,11 @@ jobs:
         run: |
           set -o pipefail
           gradle :scene-engine:compileDebugKotlin :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :scene-engine:compileDebugAndroidTestKotlin --no-daemon 2>&1 | tee scene-compile.log
-      - name: Pre-cache Robolectric android-all jar (SDK 34)
-        run: |
-          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
-          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
-          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
-          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
-          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
-          # tests never fetch it at runtime. Idempotent: skipped if already cached.
-          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          mkdir -p "$M2"
-          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          for ext in jar pom; do
-            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
-              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
-                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
-            fi
-          done
-          ls -la "$M2"
+      - name: Pre-cache Robolectric android-all jars (SDK 34 and 35)
+        run: python3 scripts/precache_robolectric_sdks.py
 
-      - name: Execute application and reference tests
-        run: |
-          set -o pipefail
-          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee scene-tests.log
-          python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest
-          python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest
-          python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest
+      - name: Execute all Gradle JVM and module tests
+        run: bash tools/jvm-harness/run.sh
       - name: Expose verification failures through annotations
         if: always()
         run: |
@@ -679,7 +684,7 @@ jobs:
           python3 scripts/emit_test_failure_annotations.py scene-engine/build/test-results/testDebugUnitTest 10
           python3 - <<'PYCODE'
           from pathlib import Path
-          for name in ['scene-compile.log', 'scene-tests.log']:
+          for name in ['scene-compile.log', 'tools/jvm-harness/out/broad-gradle/gradle-test.log']:
               p = Path(name)
               if p.exists():
                   lines = [x for x in p.read_text(errors='replace').splitlines() if x.startswith('e: ') or 'What went wrong' in x or 'Execution failed for task' in x]
@@ -715,11 +720,13 @@ jobs:
           name: scene-verification
           path: |
             scene-compile.log
-            scene-tests.log
+            tools/jvm-harness/out/broad-gradle/
             app/build/test-results/**/*.xml
             scene-engine/build/test-results/**/*.xml
+            rtmp-transport/build/test-results/**/*.xml
             app/build/reports/lint-results-debug.*
             scene-engine/build/reports/lint-results-debug.*
+            rtmp-transport/build/reports/lint-results-debug.*
             app/build/outputs/roborazzi/*.png
             app/build/outputs/roborazzi/SOURCE.txt
           if-no-files-found: warn

@@ -1,11 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 /**
- * L1 quota ledger (YouTube Data API units). Pure logic with a
- * deterministic day key: the provider asks before spending and
- * records after success — overspend is impossible by construction,
- * and a day rollover resets the spend. Time is a parameter, so tests
- * drive it deterministically.
+ * L1 local quota ledger (YouTube Data API unit estimates). Pure logic
+ * with a deterministic day key: the provider reserves before transport
+ * I/O and keeps failed or ambiguous attempts charged conservatively, so
+ * it never knowingly sends without a persisted local reservation. A day
+ * rollover resets the local estimate. Time is a parameter for deterministic tests.
  *
  * Day boundary: Google resets the default per-project pool at midnight
  * PACIFIC (America/Los_Angeles, DST-aware), so the day key is the
@@ -27,10 +27,10 @@ data class ChatQuotaLedger(
 ) {
     /** Spend [cost] at [wallMs] against [dayCap]: granted → new ledger, else null. */
     fun trySpend(wallMs: Long, cost: Int, dayCap: Int): ChatQuotaLedger? {
-        if (cost <= 0 || dayCap <= 0) return null
+        if (cost <= 0 || dayCap <= 0 || spentUnits < 0) return null
         val bucket = dayKey(wallMs)
         val spent = if (bucket != dayBucket) 0 else spentUnits
-        if (spent + cost > dayCap) return null
+        if (spent.toLong() + cost.toLong() > dayCap.toLong()) return null
         return copy(dayBucket = bucket, spentUnits = spent + cost)
     }
 

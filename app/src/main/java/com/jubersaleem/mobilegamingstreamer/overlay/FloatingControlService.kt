@@ -24,7 +24,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -63,6 +62,9 @@ class FloatingControlService : Service() {
         if (windows.allowed()) {
             refreshDashboardForDisplay()
             fitPanelToDisplay()
+            // Rotation or display-size change must re-clamp every overlay
+            // window, not just the compact dashboard and panel.
+            chatCards?.fitToDisplay()
             handler.removeCallbacks(themeRefresh)
             handler.post(themeRefresh)
         }
@@ -82,10 +84,11 @@ class FloatingControlService : Service() {
     private var bubble: ImageView? = null
     private var panel: View? = null
     private val tabContainers = linkedMapOf<String, LinearLayout>()
-    private val tabButtons = linkedMapOf<String, Button>()
-    private var activeTab = "STREAM"
+    private val tabButtons = linkedMapOf<String, LinearLayout>()
+    private val tabIcons = linkedMapOf<String, OverlayIconView>()
+    private var tabBody: ScrollView? = null
+    private var activeTab = FloatingDeckTabs.defaultTab().title
     private var floatingAudioPanel: FloatingAudioPanel? = null
-    private var mergedPanel = false
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
     private var chatCards: OverlayChatCardsController? = null
@@ -121,7 +124,8 @@ class FloatingControlService : Service() {
             renderFooter()
             renderAsi()
             handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
-                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained ||
+                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.optionalWorkOff))
         }
     }
     private var statusReceiverRegistered = false
@@ -144,9 +148,25 @@ class FloatingControlService : Service() {
     private val stopConfirm = StopConfirmation()
     /** True only after the user confirms a stop. Cleared when the broadcast ends. */
     private var stopRequested = false
-    // N5/N6 dashboard truth (every status publish carries these).
+    /** A STOP command must never leave the button disabled forever. */
+    private val stopCompletionTimeout = Runnable {
+        if (!stopRequested || (!broadcastActive && !broadcastStarting)) return@Runnable
+        stopRequested = false
+        broadcastMessage = "Stop did not complete — tap Stop again"
+        // Unscoped retry: a stale attempt extra must not discard the user's STOP.
+        RtmpBroadcastService.requestStop(this)
+        renderBroadcastState()
+    }
+    // N5/N6 dashboard truth (bounded row codec plus its safe text projection).
     private var outputsLine = ""
+    private var outputsCodec: String? = null
     private var outputRows: ArcDestinationListView? = null
+    private var orientationLabel: TextView? = null
+    private var captureInterruptionCard: LinearLayout? = null
+    private var captureInterruptionText: TextView? = null
+    private var capturePhase = "NOT_STARTED"
+    private var captureSource: String? = null
+    private var outputOrientations = ""
     private var requestedBitrate = 0
     private var appliedBitrate = 0
     private var measuredBitrate = 0L
@@ -246,6 +266,12 @@ class FloatingControlService : Service() {
                     currentActive = broadcastActive || directLiveConfirmed,
                     broadcastOwnsCapture = broadcastOwnsCapture)) return
             if (com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(observedOwner, currentOwner)) {
+                if (lastAcceptedStatusOwner != null && lastAcceptedStatusOwner != currentOwner) {
+                    // A new status owner means a new broadcast session: old
+                    // chat must not survive into it.
+                    chatController?.resetForNewSession()
+                    chatCards?.resetForNewSession()
+                }
                 lastAcceptedStatusOwner = currentOwner
             }
             displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
@@ -253,8 +279,25 @@ class FloatingControlService : Service() {
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
-            if (!broadcastActive && !broadcastStarting) stopRequested = false
-            outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            if (!broadcastActive && !broadcastStarting) {
+                stopRequested = false
+                handler.removeCallbacks(stopCompletionTimeout)
+                // A previous session's chat must not remain visible after
+                // the broadcast ends; the next start begins with a clean tail.
+                chatController?.resetForNewSession()
+                chatCards?.resetForNewSession()
+            }
+            outputsCodec = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_CODEC) ?: outputsCodec
+            outputsLine = com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                outputsCodec,
+                intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            )
+            capturePhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_STATE) ?: capturePhase
+            captureSource = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_SOURCE)
+            outputOrientations = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUT_ORIENTATIONS)
+                ?: outputOrientations
+            renderCaptureInterruption()
+            renderOrientationLine()
             requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
             appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
             measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
@@ -319,19 +362,15 @@ class FloatingControlService : Service() {
     private val themeRefresh = Runnable {
         if (!windows.allowed()) return@Runnable
         // Do not recolour all TextViews: error/live/mute semantics must survive.
-        panel?.background = panelSurfaceBackground()
-        connectionLabel?.setTextColor(clayPalette.muted.toArgb())
-        metricTitle?.setTextColor(clayPalette.text.toArgb())
+        connectionLabel?.setTextColor(hudMuted)
+        metricTitle?.setTextColor(hudText)
         outputRows?.applyTheme(clayPalette)
         chatController?.applyTheme(clayPalette)
         chatCards?.applyTheme(clayPalette)
         listOf(speakerSwitch, streamAudioSwitch, micSwitch).forEach { it?.applyTheme(clayPalette) }
         renderBroadcastState()
-        bubble?.background = themedOverlaySurface().apply { cornerRadius = dp(100).toFloat() }
-        if (compact != null) rebuildDashboard()
         applyPanelLayout()
         renderDashboard()
-        compact?.background = themedOverlaySurface()
     }
     private val themeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key?.startsWith("theme_") == true) {
@@ -414,7 +453,13 @@ class FloatingControlService : Service() {
             setImageResource(R.drawable.ic_mgs_clay_mark)
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = themedOverlaySurface().apply { cornerRadius = dp(100).toFloat() }
+            background = FloatingGlassDrawable(
+                fillColor = 0x960C0E14.toInt(),
+                rimLight = clayPalette.highlight.copy(alpha = 0.7f).toArgb(),
+                rimShade = clayPalette.clayEdge.copy(alpha = 0.4f).toArgb(),
+                density = resources.displayMetrics.density,
+                cornerDp = 24f
+            )
             alpha = 1f
             contentDescription = "Open Mobile Gaming Streamer controls"
         }
@@ -640,109 +685,236 @@ class FloatingControlService : Service() {
         }
     }
 
+    /**
+     * Compact 3-tab command deck: ONE translucent card, a pinned header, a
+     * fixed segmented tab bar, ONE scrolling body, and a pinned STOP + Settings
+     * action bar. No merged long page and no horizontally scrolling tab strip.
+     */
     private fun createPanel(type: Int, flags: Int) {
         if (panel != null || !windows.allowed()) return
-        val content = LinearLayout(this).apply {
+        val density = resources.displayMetrics.density
+        val hudFill = (HUD_CARD_ALPHA shl 24) or 0x0C0E14
+        val rimLight = clayPalette.highlight.copy(alpha = 0.65f).toArgb()
+        val rimShade = clayPalette.clayEdge.copy(alpha = 0.40f).toArgb()
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(10))
+            background = FloatingGlassDrawable(hudFill, rimLight, rimShade, density, 22f)
+            elevation = 0f
+            clipToOutline = true
         }
 
-        // Header: real launcher icon, app title and destination, collapse, hide.
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(ImageView(this).apply {
-            setImageDrawable(packageManager.getApplicationIcon(applicationInfo))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
+        // Pinned header: status pulse, compact state and icon actions.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(3), dp(4), dp(3))
+            minimumHeight = dp(FloatingDeckTabs.HEADER_HEIGHT_DP)
+        }
+        header.addView(OverlayIconView(this, OverlayIcon.LIVE_DOT, 0xFF6BE7C8.toInt(), 12f),
+            LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(2) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
-            text = "Mobile Gaming Streamer"
-            setTextColor(clayPalette.text.toArgb())
-            textSize = 13f
+            text = "STUDIO HUD"
+            setTextColor(hudText)
+            textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        destinationLabel = TextView(this).apply {
-            text = FloatingMetrics.UNAVAILABLE
-            setTextColor(clayPalette.muted.toArgb())
+        statusLabel = TextView(this).apply {
+            text = "○ IDLE"
+            setTextColor(hudMuted)
             textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        titles.addView(destinationLabel)
-        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(clayOverlayButton("—", 14f).apply {
-            contentDescription = "Minimize floating controls"
-            setOnClickListener { collapseCard() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(clayOverlayButton("×", 14f).apply {
-            contentDescription = "Hide floating controls"
-            setOnClickListener { dismissBubbleByDrag() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        content.addView(header)
+        }.also { titles.addView(it) }
+        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        header.addView(overlayIconButton(OverlayIcon.CHEVRON_DOWN, hudText, 0x1EFFFFFF, rimLight, rimShade,
+            "Minimize floating controls", sizeDp = 40f).apply { setOnClickListener { collapseCard() } })
+        header.addView(overlayIconButton(OverlayIcon.CLOSE, hudText, 0x1EFFFFFF, rimLight, rimShade,
+            "Hide floating controls", sizeDp = 40f).apply { setOnClickListener { dismissBubbleByDrag() } })
+        root.addView(header)
+        lastStatusLabelText = null
+        lastStatusLabelColor = null
 
-        // Status: the state word and the service's own message.
-        val status = TextView(this).apply {
-            text = "○ IDLE"
-            setTextColor(clayPalette.muted.toArgb())
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setPadding(0, dp(4), 0, dp(5))
+        // Capture-interruption banner: visible only while an outage is active.
+        val interruptionCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(clayPalette.warningSoft.toArgb())
+                cornerRadius = dp(14).toFloat()
+            }
+            visibility = View.GONE
+            addView(TextView(this@FloatingControlService).apply {
+                text = "⚠ SCREEN CAPTURE ENDED"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(clayPalette.warningDeep.toArgb())
+            })
+            val explanation = TextView(this@FloatingControlService).apply {
+                textSize = 10f
+                setTextColor(hudText)
+                setPadding(0, dp(2), 0, dp(6))
+            }
+            captureInterruptionText = explanation
+            addView(explanation)
+            addView(clayOverlayButton("RECONNECT CAPTURE", 10f, compact = true).apply {
+                contentDescription = "Reconnect Android screen capture for this live broadcast"
+                setOnClickListener {
+                    val launch = Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(EXTRA_OPEN_PAGE, "STREAM")
+                        .putExtra(EXTRA_AUTO_RECONNECT_CAPTURE, true)
+                    startActivity(launch)
+                }
+            }, LinearLayout.LayoutParams(-1, dp(36)))
         }
-        statusLabel = status
-        content.addView(status)
+        captureInterruptionCard = interruptionCard
+        root.addView(interruptionCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
 
-        // Separate STREAM / ASI / CHAT / AUDIO / SETUP surfaces,
-        // with a persisted merged layout for users who prefer one scroll card.
-        mergedPanel = bubblePrefs.getBoolean("floating_merged_panel", false)
+        // Fixed 3-tab segmented switch. Tabs never scroll horizontally.
         tabContainers.clear()
         tabButtons.clear()
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("STREAM", "ASI", "CHAT", "AUDIO", "SETUP").forEach { name ->
-            val button = clayOverlayButton(name, 10f).apply {
-                setOnClickListener { activeTab = name; applyPanelLayout() }
-            }
-            tabButtons[name] = button
-            tabs.addView(button, LinearLayout.LayoutParams(dp(76), dp(48)))
+        tabIcons.clear()
+        val tabStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minimumHeight = dp(FloatingDeckTabs.TAB_HEIGHT_DP)
         }
-        content.addView(HorizontalScrollView(this@FloatingControlService).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tabs)
-        })
-        content.addView(clayOverlayButton("", 10f).apply {
-            fun refreshLabel() { text = if (mergedPanel) "LAYOUT: MERGED · tap for separate tabs" else "⋯  Layout options · separate tabs" }
-            refreshLabel()
-            setOnClickListener {
-                mergedPanel = !mergedPanel
-                bubblePrefs.edit().putBoolean("floating_merged_panel", mergedPanel).apply()
-                refreshLabel()
-                applyPanelLayout()
+        val tabIconFor = mapOf(
+            FloatingDeckTabs.Tab.CONTROL.title to OverlayIcon.CONTROL,
+            FloatingDeckTabs.Tab.AUDIO.title to OverlayIcon.AUDIO,
+            FloatingDeckTabs.Tab.CHAT.title to OverlayIcon.CHAT
+        )
+        FloatingDeckTabs.ORDER.forEach { tab ->
+            val icon = OverlayIconView(this, tabIconFor.getValue(tab.title), hudMuted, 16f)
+            val label = TextView(this).apply {
+                text = tab.title
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(hudMuted)
+                maxLines = 1
             }
-        })
-        val streamSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val setupSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val asiSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val chatContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tabContainers["STREAM"] = streamSection
-        tabContainers["ASI"] = asiSection
-        tabContainers["CHAT"] = chatContainer
-        val audioSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tabContainers["AUDIO"] = audioSection
-        tabContainers["SETUP"] = setupSection
-        content.addView(streamSection)
-        content.addView(asiSection)
-        content.addView(chatContainer)
-        content.addView(audioSection)
-        content.addView(setupSection)
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                contentDescription = tab.contentDescription
+                setOnClickListener { activeTab = tab.title; applyPanelLayout() }
+                addView(icon)
+                addView(label, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+            }
+            tabIcons[tab.title] = icon
+            tabButtons[tab.title] = button
+            tabStrip.addView(button, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                if (tab != FloatingDeckTabs.ORDER.first()) marginStart = dp(6)
+            })
+        }
+        root.addView(tabStrip)
 
-        asiSection.addView(sectionLabel("ADAPTIVE STREAMING INTELLIGENCE"))
-        asiDetails = TextView(this).apply {
+        // One scrollable body: on tab switch its single child is replaced.
+        val controlSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(6), dp(10), dp(10))
+        }
+        val audioSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        val chatContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        tabContainers[FloatingDeckTabs.Tab.CONTROL.title] = controlSection
+        tabContainers["AUDIO"] = audioSection
+        tabContainers[FloatingDeckTabs.Tab.CHAT.title] = chatContainer
+        val body = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(controlSection)
+        }
+        tabBody = body
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // CONTROL: identity strip, 2x2 stats, vitals, destinations, bitrate, ASI.
+        val identity = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        metricTitle = TextView(this).apply {
+            contentDescription = "TITLE"
             textSize = 12f
-            setTextColor(clayPalette.text.toArgb())
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(hudText)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }.also { identity.addView(it) }
+        destinationLabel = TextView(this).apply {
+            text = FloatingMetrics.UNAVAILABLE
+            textSize = 10f
+            setTextColor(hudText)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }.also { identity.addView(it) }
+        connectionLabel = TextView(this).apply {
+            text = "—"
+            textSize = 9f
+            setTextColor(hudMuted)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, dp(4))
+        }.also { identity.addView(it) }
+        controlSection.addView(identity)
+
+        val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricWatching = addMetricTile(statsRow, "WATCHING")
+        metricViews = addMetricTile(statsRow, "VIEWS")
+        controlSection.addView(statsRow)
+        val statsRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricMessages = addMetricTile(statsRow2, "MESSAGES")
+        metricDuration = addMetricTile(statsRow2, "DURATION")
+        controlSection.addView(statsRow2)
+
+        val vitalsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricResolution = addMetricTile(vitalsRow, "PREPARED").apply { contentDescription = "RESOLUTION" }
+        metricFps = addMetricTile(vitalsRow, "CODEC FPS")
+        metricBitrate = addMetricTile(vitalsRow, "BITRATE")
+        controlSection.addView(vitalsRow)
+
+        orientationLabel = TextView(this).apply {
+            textSize = 9f
+            setTextColor(hudMuted)
+            visibility = View.GONE
+        }.also { controlSection.addView(it) }
+        outputRows = ArcDestinationListView(this).also {
+            controlSection.addView(it)
+            it.applyTheme(clayPalette)
+            it.render(outputsCodec, outputsLine)
+        }
+
+        controlSection.addView(sectionLabel("VIDEO BITRATE"))
+        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(4000, 8000, 12000, 16000).forEach { kbps ->
+            bitrateRow.addView(clayOverlayButton("${kbps / 1000}M", 10f, compact = true).apply {
+                contentDescription = "Request ${kbps} kilobits per second video"
+                setOnClickListener {
+                    val attempt = displayedAttempt
+                    if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank()) {
+                        RtmpBroadcastService.requestBitrateForAttempt(this@FloatingControlService, kbps * 1000, attempt)
+                        statusLabel?.text = "Requested ${kbps / 1000} Mbps; awaiting service"
+                    } else statusLabel?.text = "Session unavailable; open the app"
+                }
+            }, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                if (bitrateRow.childCount > 0) marginStart = dp(4)
+            })
+        }
+        controlSection.addView(bitrateRow)
+
+        controlSection.addView(sectionLabel("ADAPTIVE STREAMING"))
+        asiDetails = TextView(this).apply {
+            textSize = 10f
+            setTextColor(hudText)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             text = "ASI observations unavailable"
-        }.also { asiSection.addView(it) }
-        asiAutoButton = clayOverlayButton("Automatic bitrate unavailable", 11f).apply {
+        }.also { controlSection.addView(it) }
+        asiAutoButton = clayOverlayButton("Automatic bitrate unavailable", 10f, compact = true).apply {
             contentDescription = "Toggle automatic bitrate for the displayed streaming session"
             setOnClickListener {
                 val session = displayedAsiSession ?: return@setOnClickListener
@@ -752,85 +924,48 @@ class FloatingControlService : Service() {
                 isEnabled = false
                 text = "Automatic bitrate change requested"
             }
-        }.also { asiSection.addView(it, LinearLayout.LayoutParams(-1, dp(48))) }
-        asiSection.addView(clayOverlayButton("OPEN ASI CONTROL CENTER", 11f).apply {
+        }.also { controlSection.addView(it, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(4) }) }
+        controlSection.addView(clayOverlayButton("ASI CONTROL CENTER", 10f, compact = true).apply {
             setOnClickListener { openAppPage(com.jubersaleem.mobilegamingstreamer.SettingsRoutes.ASI_CONTROL) }
-        }, LinearLayout.LayoutParams(-1, dp(48)))
+        }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+
+        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quickRow.addView(clayOverlayButton("REFRESH STATS", 10f, compact = true).apply {
+            contentDescription = "Refresh YouTube statistics now"
+            setOnClickListener {
+                text = "REFRESHING…"
+                isEnabled = false
+                RtmpBroadcastService.requestManualStatsPoll(this@FloatingControlService)
+                handler.postDelayed({ text = "REFRESH STATS"; isEnabled = true; renderFooter() }, 1_500L)
+            }
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        quickRow.addView(clayOverlayButton("RECHECK YOUTUBE LIVE", 10f, compact = true).apply {
+            contentDescription = "Recheck YouTube Live broadcast state"
+            setOnClickListener { RtmpBroadcastService.requestYouTubeRecheck(this@FloatingControlService) }
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        controlSection.addView(quickRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         renderAsi()
 
-        val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
-        val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val resolutionRow = LinearLayout(this)
-        metricResolution = addMetricTile(resolutionRow, "PREPARED").apply { contentDescription = "RESOLUTION" }
-        metricFps = addMetricTile(resolutionRow, "CODEC FPS").apply { contentDescription = "FPS" }
-        vitals.addView(resolutionRow)
-        val bitrateInfo = LinearLayout(this)
-        metricBitrate = addMetricTile(bitrateInfo, "BITRATE")
-        vitals.addView(bitrateInfo)
-        connectionLabel = TextView(this).apply { text="—";textSize=11f;setTextColor(clayPalette.muted.toArgb());setPadding(dp(5),dp(6),dp(4),dp(6)) }
-        vitals.addView(connectionLabel)
-        overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
-        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6)) }
-        destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
-        destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
-        outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsLine) }
-        metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(clayPalette.text.toArgb());maxLines=2}
-        destinations.addView(metricTitle)
-        destinations.addView(clayOverlayButton("RECHECK YOUTUBE LIVE",11f).apply {
-            contentDescription = "Retry YouTube LIVE verification once; does not restart encoders"
-            setOnClickListener { RtmpBroadcastService.requestYouTubeRecheck(this@FloatingControlService) }
-        })
-        destinations.addView(clayOverlayButton("＋  Manage destinations",11f).apply {setOnClickListener{openAppPage("STREAM")}})
-        overview.addView(destinations,LinearLayout.LayoutParams(0,-2,0.6f))
-        streamSection.addView(overview)
-        val statsRow=LinearLayout(this)
-        metricWatching = addMetricTile(statsRow,"WATCHING")
-        metricViews = addMetricTile(statsRow,"VIEWS")
-        metricMessages = addMetricTile(statsRow,"MESSAGES")
-        metricDuration = addMetricTile(statsRow,"DURATION")
-        streamSection.addView(statsRow)
-
-        // Video bitrate requests (real requests to the encoder, not indicators).
-        setupSection.addView(sectionLabel("VIDEO BITRATE REQUEST"))
-        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
-            val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
-                contentDescription = "Request ${kbps} kilobits per second video"
-                setPadding(dp(1), 0, dp(1), 0)
-                setOnClickListener {
-                    val attempt = displayedAttempt
-                    if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank()) {
-                        RtmpBroadcastService.requestBitrateForAttempt(this@FloatingControlService, kbps * 1000, attempt)
-                        status.text = "Requested ${kbps} kbps video; awaiting service"
-                    } else status.text = "Session unavailable; open the app"
-                }
-            }
-            bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        setupSection.addView(bitrateRow)
-
-        // Controls: three pill switches, each with its real ON/OFF state.
+        // AUDIO: compact icon-driven rows, mixing detail and honest footer.
         audioSection.addView(sectionLabel("AUDIO ROUTING"))
-        floatingAudioPanel = FloatingAudioPanel(this, clayPalette.text.toArgb(), clayPalette.muted.toArgb())
+        floatingAudioPanel = FloatingAudioPanel(this, hudText, hudMuted)
         val speakerSw = pillSwitch().apply {
             contentDescription = "Local speaker"
             onCheckedChange = { _ -> toggleSpeakerMute() }
         }
         speakerSwitch = speakerSw
-        audioSection.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        audioSection.addView(toggleRow("Local speaker", OverlayIcon.SPEAKER, speakerSw))
         val streamSw = pillSwitch().apply {
             contentDescription = "Stream audio"
             onCheckedChange = { on ->
                 val attempt = displayedAttempt
                 if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank())
                     RtmpBroadcastService.requestStreamAudioMutedForAttempt(this@FloatingControlService, !on, attempt)
-                // Do not show a requested mute as applied until the service reports it.
                 renderStreamAudioState()
             }
         }
         streamAudioSwitch = streamSw
-        audioSection.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
-        // N6 independent mic mute (mic leg only; game keeps flowing).
+        audioSection.addView(toggleRow("Stream audio", OverlayIcon.AUDIO, streamSw))
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
             onCheckedChange = { on ->
@@ -841,38 +976,42 @@ class FloatingControlService : Service() {
             }
         }
         micSwitch = micSw
-        audioSection.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+        audioSection.addView(toggleRow("Microphone", OverlayIcon.MIC, micSw))
         audioSection.addView(floatingAudioPanel)
+        footerLabel = TextView(this).apply {
+            setTextColor(hudMuted)
+            textSize = 9f
+            maxLines = 5
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(8), 0, 0)
+        }.also {
+            lastFooterText = null
+            audioSection.addView(it)
+        }
 
-        // Actions: Chat reveals the chat section below; Settings opens the app's
-        // Settings page. Both are real navigation, not decoration.
-        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actionRow.addView(clayOverlayButton("REFRESH STATS", 11f).apply {
-            contentDescription = "Refresh YouTube statistics now"
-            setOnClickListener {
-                text = "REFRESHING…"
-                isEnabled = false
-                RtmpBroadcastService.requestManualStatsPoll(this@FloatingControlService)
-                handler.postDelayed({
-                    text = "REFRESH STATS"
-                    isEnabled = true
-                    renderFooter()
-                }, 1_500L)
-            }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
-        actionRow.addView(clayOverlayButton("CHAT", 11f).apply {
-            contentDescription = "Show live chat"
-            setOnClickListener { revealChatSection() }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
-        actionRow.addView(clayOverlayButton("SETTINGS", 11f).apply {
-            contentDescription = "Open Settings in the app"
-            setOnClickListener { openAppPage(PAGE_SETTINGS) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        setupSection.addView(actionRow)
+        // CHAT: single chat surface, focused only while this tab is visible.
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this), clayPalette)
+        chatController = controller
+        val chatSection = controller.buildSection()
+        chatSectionView = chatSection
+        chatContainer.addView(chatSection)
 
-        // Stop: two taps while live or starting (see StopConfirmation).
-        val stop = clayOverlayButton("", 12f).apply {
-            setTextColor(clayPalette.onPrimary.toArgb())
+        // Pinned action bar: STOP stays in thumb reach on EVERY tab.
+        val actionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            minimumHeight = dp(FloatingDeckTabs.ACTION_BAR_HEIGHT_DP)
+        }
+        val stop = clayOverlayButton("", 11f).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            background = FloatingGlassDrawable(
+                0xCC9B1C30.toInt(),
+                0xFFFF8FA3.toInt(),
+                0x80000000.toInt(),
+                density,
+                14f
+            )
             setOnClickListener {
                 if (broadcastActive || broadcastStarting) {
                     val attempt = displayedAttempt
@@ -883,7 +1022,6 @@ class FloatingControlService : Service() {
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (!stopConfirm.onTap(now, attempt)) {
-                        // First tap: arm, show the confirm label, and clear it when the window closes.
                         renderBroadcastState()
                         handler.postDelayed({ renderBroadcastState() }, StopConfirmation.WINDOW_MS + 50L)
                         return@setOnClickListener
@@ -893,54 +1031,40 @@ class FloatingControlService : Service() {
                     broadcastActive -> {
                         isEnabled = false
                         stopRequested = true
+                        handler.removeCallbacks(stopCompletionTimeout)
+                        handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "STOPPING…"
-                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
+                        val attempt = displayedAttempt
+                        if (attempt != null) RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, attempt)
+                        else RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
                     broadcastStarting -> {
                         isEnabled = false
                         stopRequested = true
+                        handler.removeCallbacks(stopCompletionTimeout)
+                        handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "CANCELLING…"
-                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
+                        val attempt = displayedAttempt
+                        if (attempt != null) RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, attempt)
+                        else RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
                     else -> openAppPage(null)
                 }
             }
         }
         stopButton = stop
-        streamSection.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+        actionBar.addView(stop, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) })
+        actionBar.addView(overlayIconButton(OverlayIcon.SETTINGS, hudText, 0x1EFFFFFF, rimLight, rimShade,
+            "Open Settings in the app", sizeDp = 44f).apply { setOnClickListener { openAppPage(PAGE_SETTINGS) } })
+        root.addView(actionBar)
 
-        // L4b native chat (account linking + live messages + send), below the controls.
-        val controller = OverlayChatController(this, ChatManagerHolder.get(this), clayPalette)
-        chatController = controller
-        val chatSection = controller.buildSection()
-        chatSectionView = chatSection
-        // Breathing room between the Stop control and the chat element.
-        chatContainer.addView(chatSection, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12) })
-        val footer = TextView(this).apply {
-            setTextColor(clayPalette.disabled.toArgb())
-            textSize = 9f
-            typeface = Typeface.MONOSPACE
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        footerLabel = footer
-        setupSection.addView(footer)
         applyPanelLayout()
 
-        // The chat section makes the panel taller than one screen on
-        // small devices — scroll instead of clipping controls away.
-        val root = ScrollView(this).apply {
-            background = panelSurfaceBackground()
-            elevation = 0f
-            clipToOutline = true
-            addView(content)
-        }
-
-        val lp = WindowManager.LayoutParams(minOf(dp(560), screenWidthPx() - dp(16)), minOf(dp(420), screenHeightPx() - dp(32)), type, panelWindowFlags(flags), PixelFormat.TRANSLUCENT).apply {
-            // TOP|START, matching the bubble: stored x/y are left/top
-            // offsets, so the drag clamp means what it says.
+        val lp = WindowManager.LayoutParams(
+            minOf(dp(FloatingDeckTabs.MAX_WIDTH_DP), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48))),
+            minOf(dp(FloatingDeckTabs.MAX_HEIGHT_DP), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48))),
+            type, panelWindowFlags(flags), PixelFormat.TRANSLUCENT
+        ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = minOf(dp(100), (screenHeightPx() - height).coerceAtLeast(0))
@@ -956,30 +1080,31 @@ class FloatingControlService : Service() {
     /** A small section label inside the card (not a card of its own). */
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(clayPalette.muted.toArgb())
-        textSize = 10f
+        setTextColor(hudMuted)
+        textSize = 9f
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(2), dp(6), 0, dp(4))
+        setPadding(dp(2), dp(6), 0, dp(2))
     }
 
-    /** One metric cell: caption above the value. Returns the value view. */
+    /** One compact translucent metric tile: caption above an opaque value. */
     private fun addMetricTile(row: LinearLayout, caption: String): TextView {
         val cell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            background = themedOverlaySurface()
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            background = FloatingGlassDrawable(0x1AFFFFFF, clayPalette.highlight.copy(alpha = 0.45f).toArgb(),
+                clayPalette.clayEdge.copy(alpha = 0.30f).toArgb(), resources.displayMetrics.density, 12f)
         }
         cell.addView(TextView(this).apply {
             text = caption
-            setTextColor(clayPalette.muted.toArgb())
-            textSize = 9f
+            setTextColor(hudMuted)
+            textSize = 8f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         })
         val value = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
-            setTextColor(clayPalette.text.toArgb())
-            textSize = 15f
+            setTextColor(hudText)
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1011,7 +1136,7 @@ class FloatingControlService : Service() {
     /** Only the visible chat panel needs window focus for its EditText/IME.
      * A hidden panel must not retain focus while the game or system UI is active. */
     private fun panelWindowFlags(base: Int): Int =
-        if (activeTab == "CHAT" && panel?.visibility == View.VISIBLE) {
+        if (activeTab == FloatingDeckTabs.Tab.CHAT.title && panel?.visibility == View.VISIBLE) {
             (base and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         } else {
             base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -1025,22 +1150,39 @@ class FloatingControlService : Service() {
                 panel?.let { updateOverlay(it, params) }
             }
         }
-        if (mergedPanel || activeTab == "AUDIO") floatingAudioPanel?.refresh()
-        tabContainers.forEach { (name, view) ->
-            view.visibility = if (mergedPanel || name == activeTab) View.VISIBLE else View.GONE
+        // Swap the ONE scrolling body's child; header, tabs and STOP stay pinned.
+        tabBody?.let { body ->
+            val selected = tabContainers[activeTab] ?: return@let
+            if (body.getChildAt(0) !== selected) {
+                body.removeAllViews()
+                body.addView(selected)
+                body.scrollTo(0, 0)
+            }
         }
+        if (activeTab == FloatingDeckTabs.Tab.AUDIO.title) floatingAudioPanel?.refresh()
+        val activeRim = clayPalette.highlight.copy(alpha = 0.75f).toArgb()
+        val quietRim = clayPalette.clayEdge.copy(alpha = 0.30f).toArgb()
         tabButtons.forEach { (name, button) ->
-            button.alpha = 1f
-            button.background = themedOverlaySurface(active = name == activeTab)
-            button.setTextColor(if(name == activeTab) clayPalette.text.toArgb() else clayPalette.muted.toArgb())
+            val selected = name == activeTab
+            button.background = FloatingGlassDrawable(
+                if (selected) 0x38FFFFFF else 0x00000000,
+                if (selected) activeRim else quietRim,
+                quietRim,
+                resources.displayMetrics.density,
+                12f
+            )
+            val color = if (selected) hudText else hudMuted
+            tabIcons[name]?.setColor(color)
+            button.findViewById<TextView>(android.R.id.text1)?.setTextColor(color)
+            button.getChildAt(1)?.let { (it as? TextView)?.setTextColor(color) }
         }
     }
 
     private fun fitPanelToDisplay() {
         val root = panel ?: return
         val lp = panelParams ?: return
-        lp.width = minOf(dp(560), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48)))
-        lp.height = minOf(dp(420), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48)))
+        lp.width = minOf(dp(FloatingDeckTabs.MAX_WIDTH_DP), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48)))
+        lp.height = minOf(dp(FloatingDeckTabs.MAX_HEIGHT_DP), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48)))
         val position = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), lp.width, lp.height)
         lp.x = position.left
         lp.y = position.top
@@ -1048,11 +1190,9 @@ class FloatingControlService : Service() {
     }
 
     private fun revealChatSection() {
-        activeTab = "CHAT"
+        activeTab = FloatingDeckTabs.Tab.CHAT.title
         applyPanelLayout()
-        val scroll = panel as? ScrollView ?: return
-        val section = chatSectionView ?: return
-        scroll.smoothScrollTo(0, section.top)
+        tabBody?.smoothScrollTo(0, 0)
     }
 
     /**
@@ -1101,7 +1241,8 @@ class FloatingControlService : Service() {
         val metrics = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
         val view = buildDashboard(metrics)
         prime(view)
-        val root = view.root.apply { background = themedOverlaySurface() }
+        // LiveDashboardView already paints the one smoked-glass capsule; do not stack a second surface.
+        val root = view.root
         // Content-sized: the window is the measured row, capped at the screen.
         val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
         val height = metrics.heightPx
@@ -1176,7 +1317,8 @@ class FloatingControlService : Service() {
             if (!OverlayRefreshPolicy.shouldRefresh(compact != null, compact?.visibility == View.VISIBLE)) return
             renderDashboard()
             handler.postDelayed(this, OverlayRefreshPolicy.intervalMs(
-                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained))
+                com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained ||
+                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.optionalWorkOff))
         }
     }
 
@@ -1316,9 +1458,19 @@ class FloatingControlService : Service() {
         com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.value,
         com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.currentSessionId())
 
+    /** Last rendered ASI state, by value. Updates are skipped while it is
+     * identical — the formatter still runs (cheap, pure), only the view
+     * assignments and button state churn are avoided. */
+    private var lastAsiValue: FloatingAsiModel.View? = null
+    private var lastStatusLabelText: String? = null
+    private var lastStatusLabelColor: Int? = null
+    private var lastFooterText: String? = null
+
     private fun renderAsi() {
         val value = floatingAsi()
         displayedAsiSession = value.sessionId
+        if (value == lastAsiValue) return
+        lastAsiValue = value
         asiDetails?.text = value.detail
         asiAutoButton?.apply {
             isEnabled = value.canToggle
@@ -1351,7 +1503,7 @@ class FloatingControlService : Service() {
                 streaming = broadcastActive || broadcastStarting,
                 floatingStatus = floatingStatusFor(
                     classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
-                    broadcastActive, broadcastMessage, stopRequested
+                    broadcastActive, broadcastMessage, stopRequested, capturePhase
                 ).gatedByLifecycle(directPhase, directLiveConfirmed)
                     // P0: activity-side Direct phases (prepare/auth/
                     // provision/consent, and failures there) must be
@@ -1449,6 +1601,9 @@ class FloatingControlService : Service() {
     /** Layer-2 cards ask before showing (the open panel already holds the log). */
     fun isPanelVisible(): Boolean = panel?.visibility == View.VISIBLE
 
+    /** The overlay is hidden by the user (bubble stays; chat and cards stay quiet). */
+    fun isUserHidden(): Boolean = dashUserHidden
+
     /** Layer-2 card tap: raise the full Stream Controls panel. */
     fun openPanelFromCards() {
         try {
@@ -1465,6 +1620,9 @@ class FloatingControlService : Service() {
         applyPanelLayout()
         bubble?.visibility = View.VISIBLE
         bubble?.alpha = 1f
+        // The user dismissed the overlay entirely: no chat, no ticks, no rebuilds.
+        chatController?.stop()
+        chatCards?.stop()
         scheduleDim()
     }
 
@@ -1477,6 +1635,9 @@ class FloatingControlService : Service() {
         refreshDashboardForDisplay()
         renderDashboard()
         compact?.visibility = View.VISIBLE
+        // The chat panel lives in the panel; hidden panel = stopped chat tick.
+        chatController?.stop()
+        chatCards?.start()
         handler.removeCallbacks(pillTicker)
         if (compact != null) handler.post(pillTicker)
     }
@@ -1505,11 +1666,15 @@ class FloatingControlService : Service() {
         compact?.visibility = View.GONE
         bubble?.visibility = View.GONE
         refreshBroadcastState()
+        renderCaptureInterruption()
+        renderOrientationLine()
         renderSpeakerState()
         renderSession()
         renderFooter()
         panel?.let { showPopup(it) }
         applyPanelLayout()
+        chatController?.start()
+        chatCards?.start()
         handler.removeCallbacks(sessionTicker)
         handler.post(sessionTicker)
     }
@@ -1567,6 +1732,8 @@ class FloatingControlService : Service() {
         stopButton = null; asiDetails = null; asiAutoButton = null; displayedAsiSession = null
         speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
+        captureInterruptionCard = null; captureInterruptionText = null; orientationLabel = null
+        captureSource = null; outputOrientations = ""
         liveDashboardView = null
         clearMetricViews()
     }
@@ -1611,7 +1778,22 @@ class FloatingControlService : Service() {
         }
         broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
         // N5/N6: last-known dashboard truth while the overlay recreates.
-        outputsLine = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
+        outputsCodec = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_CODEC, null) else null
+        outputsLine = if (ownerCurrent) {
+            com.jubersaleem.mobilegamingstreamer.capture.OutputStatusCodec.displayLine(
+                outputsCodec, prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
+            )
+        } else ""
+        // Periodic refresh must read the persisted capture truth too; otherwise
+        // the interruption card and DEGRADED chip go stale after the status
+        // broadcast that announced the stop.
+        if (ownerCurrent) {
+            capturePhase = prefs.getString(RtmpBroadcastService.KEY_CAPTURE_STATE, capturePhase) ?: capturePhase
+            captureSource = prefs.getString(RtmpBroadcastService.KEY_CAPTURE_SOURCE, null)
+            outputOrientations = prefs.getString(RtmpBroadcastService.KEY_OUTPUT_ORIENTATIONS, "").orEmpty()
+        }
+        renderCaptureInterruption()
+        renderOrientationLine()
         requestedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0) else 0
         appliedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0) else 0
         measuredBitrate = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L) else 0L
@@ -1652,9 +1834,32 @@ class FloatingControlService : Service() {
         renderSession()
     }
 
+    /** Show the honest capture-stop explanation and reconnect action only while interrupted. */
+    private fun renderCaptureInterruption() {
+        val phase = runCatching {
+            com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.valueOf(capturePhase)
+        }.getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.CapturePhase.NOT_STARTED)
+        val interrupted = broadcastActive &&
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy.isInterrupted(phase)
+        val card = captureInterruptionCard ?: return
+        card.visibility = if (interrupted) View.VISIBLE else View.GONE
+        if (interrupted) {
+            captureInterruptionText?.text =
+                com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+                    .captureInterruptionExplanation(phase, captureSource)
+        }
+    }
+
+    /** Per-output requested/codec-verified orientation, so mixed canvas choices are visible. */
+    private fun renderOrientationLine() {
+        val label = orientationLabel ?: return
+        label.text = outputOrientations
+        label.visibility = if (outputOrientations.isBlank()) View.GONE else View.VISIBLE
+    }
+
     private fun renderBroadcastState() {
         val kind = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting)
-        val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
+        val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested, capturePhase)
             .gatedByLifecycle(directPhase, directLiveConfirmed)
             .withDirectPhase(directPhase)
         val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime(), displayedAttempt)
@@ -1664,7 +1869,7 @@ class FloatingControlService : Service() {
             directPhaseDetail.isNotBlank() &&
             (status == FloatingStatus.STARTING || status == FloatingStatus.ERROR)
         ) directPhaseDetail else broadcastMessage
-        statusLabel?.text = when (status) {
+        val statusText = when (status) {
             FloatingStatus.LIVE -> "● LIVE  •  $message"
             FloatingStatus.DEGRADED -> "⚠ DEGRADED  •  $message"
             FloatingStatus.PARTIAL -> "◐ PARTLY LIVE  •  $message"
@@ -1674,15 +1879,19 @@ class FloatingControlService : Service() {
             FloatingStatus.ERROR -> "⚠ ERROR  •  $message"
             FloatingStatus.IDLE -> "○ IDLE  •  $message"
         }
-        statusLabel?.setTextColor(
-            when (status) {
-                FloatingStatus.LIVE -> clayPalette.secondary.toArgb()
-                FloatingStatus.PARTIAL, FloatingStatus.DEGRADED -> clayPalette.warning.toArgb()
-                FloatingStatus.ERROR -> clayPalette.danger.toArgb()
-                FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> clayPalette.warning.toArgb()
-                FloatingStatus.IDLE -> clayPalette.muted.toArgb()
-            }
-        )
+        val statusColor = when (status) {
+            FloatingStatus.LIVE -> hudText
+            FloatingStatus.PARTIAL, FloatingStatus.DEGRADED -> 0xFFFFCF70.toInt()
+            FloatingStatus.ERROR -> 0xFFFF7B8A.toInt()
+            FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> 0xFFFFCF70.toInt()
+            FloatingStatus.IDLE -> hudMuted
+        }
+        if (statusText != lastStatusLabelText || statusColor != lastStatusLabelColor) {
+            statusLabel?.text = statusText
+            statusLabel?.setTextColor(statusColor)
+            lastStatusLabelText = statusText
+            lastStatusLabelColor = statusColor
+        }
         stopButton?.apply {
             isEnabled = status != FloatingStatus.STOPPING
             text = when {
@@ -1694,12 +1903,15 @@ class FloatingControlService : Service() {
                 status == FloatingStatus.ERROR -> "↻  RETRY / OPEN SETUP"
                 else -> "↗  OPEN BROADCAST SETUP"
             }
-            background = overlayButtonBackground(
-                if (status == FloatingStatus.LIVE || status == FloatingStatus.PARTIAL ||
-                    status == FloatingStatus.STARTING ||
-                    status == FloatingStatus.RECONNECTING || status == FloatingStatus.STOPPING ||
-                    status == FloatingStatus.ERROR
-                ) clayPalette.danger.toArgb() else clayPalette.accent.toArgb()
+            val destructive = status == FloatingStatus.LIVE || status == FloatingStatus.PARTIAL ||
+                status == FloatingStatus.STARTING || status == FloatingStatus.RECONNECTING ||
+                status == FloatingStatus.STOPPING || status == FloatingStatus.ERROR
+            background = FloatingGlassDrawable(
+                if (destructive) 0xCC9B1C30.toInt() else 0x26FFFFFF,
+                0xFFFF8FA3.toInt(),
+                0x80000000.toInt(),
+                resources.displayMetrics.density,
+                14f
             )
             setTextColor(clayPalette.onPrimary.toArgb())
         }
@@ -1742,7 +1954,6 @@ class FloatingControlService : Service() {
     private fun renderStreamAudioState() {
         streamAudioSwitch?.setChecked(FloatingToggles.streamAudioSwitchOn(streamAudioMuted))
         renderFooter()
-        renderFooter()
     }
 
     /**
@@ -1782,7 +1993,7 @@ class FloatingControlService : Service() {
                     if (statsAt > 0L) "\nStats read ${(now - statsAt).coerceAtLeast(0L) / 1000L}s ago" else "\nStats: no successful reading yet"
             }
         destinationLabel?.text = outputsLine.ifBlank { FloatingMetrics.UNAVAILABLE }
-        outputRows?.render(outputsLine)
+        outputRows?.render(outputsCodec, outputsLine)
     }
 
     /** Drops the card's metric references when the card is torn down. */
@@ -1803,12 +2014,12 @@ class FloatingControlService : Service() {
         val audio = if (streamAudioMuted) "STREAM AUDIO OFF" else "STREAM AUDIO ON"
         val mic = if (micMuted) "MIC OFF" else "MIC ON"
         val base = "$audio • $mic • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
-        // Quota-optimization task: the honest session counter + stats age
-        // (actual requests × documented costs; never an invented bill).
-        // Stale stats show their age; unavailable stays "—", never zero.
+        // Quota-optimization task: local reservations × documented cost
+        // estimates. Ambiguous attempts stay reserved; this is not a
+        // Google project-usage receipt. Stale stats show their age.
         val lines = mutableListOf(base)
         if (ytQuotaUnits > 0) {
-            lines.add("YouTube API: $ytQuotaUnits units this session ($ytQuotaRequests requests)")
+            lines.add("YouTube stats estimate: ~$ytQuotaUnits units ($ytQuotaRequests polls)")
         }
         if (ytDailyUnits > 0) {
             // Device-reported ESTIMATE across the coordinated persisted
@@ -1821,7 +2032,10 @@ class FloatingControlService : Service() {
             val ageSec = (System.currentTimeMillis() - statsAt) / 1000L
             lines.add("Stats updated ${ageSec}s ago" + if (ageSec > 90L) " (stale)" else "")
         }
-        footerLabel?.text = lines.joinToString("\n")
+        val text = lines.joinToString("\n")
+        if (text == lastFooterText) return
+        lastFooterText = text
+        footerLabel?.text = text
     }
 
     private fun toggleSpeakerMute() {
@@ -1865,39 +2079,37 @@ class FloatingControlService : Service() {
      */
     private val clayPalette: MgsPalette
         get() = OverlayTheme.palette(bubblePrefs, dashboardIsDark())
+    /** Opaque light ink on the smoked translucent HUD glass (AA on any frame). */
+    private val hudText = 0xFFFFFFFF.toInt()
+    private val hudMuted = 0xFFD7DEEB.toInt()
 
-    /**
-     * Dark graphite panel that stays readable over gameplay. The fills mirror
-     * the clay tokens from the design-tokens doc; text tints are the
-     * lightened variants that hold contrast on the dark surface.
-     */
-    private fun panelSurfaceBackground(): GradientDrawable = themedOverlaySurface()
-    private fun themedOverlaySurface(active: Boolean = false, destructive: Boolean = false): GradientDrawable =
-        OverlayStudioDrawable(clayPalette, resources.displayMetrics.density, active, destructive)
-    private fun overlayButtonBackground(color: Int): GradientDrawable = themedOverlaySurface(
-        destructive = color == clayPalette.danger.toArgb(),
-        active = color == clayPalette.accent.toArgb())
-
-    /** Dark clay platform button used by the overlay controls. */
+    /** Translucent HUD surface for chips and tiles; never an opaque box. */
+    private fun panelSurfaceBackground(): FloatingGlassDrawable = FloatingGlassDrawable(
+        0x1AFFFFFF,
+        clayPalette.highlight.copy(alpha = 0.45f).toArgb(),
+        clayPalette.clayEdge.copy(alpha = 0.30f).toArgb(),
+        resources.displayMetrics.density,
+        12f
+    )
     /** An iOS-style pill switch in the current theme's clay colours. */
     private fun pillSwitch(): PillSwitchView = PillSwitchView(
         this,
         onColor = clayPalette.primary.toArgb(),
         offColor = clayPalette.inset.toArgb(),
         knobOnColor = clayPalette.onPrimary.toArgb(),
-        knobOffColor = clayPalette.text.toArgb(),
+        knobOffColor = hudText,
         rimColor = clayPalette.disabled.toArgb(),
         widthPx = dp(52),
         heightPx = dp(30)
     )
 
-    /** A label with a one-line description on the left and a switch on the right. */
-    private fun toggleRow(title: String, detail: String, sw: PillSwitchView): LinearLayout {
+    /** Compact icon-driven switch row: whole row is the 46dp touch target. */
+    private fun toggleRow(title: String, icon: OverlayIcon, sw: PillSwitchView): LinearLayout {
         val stateText = TextView(this).apply {
-            setTextColor(clayPalette.text.toArgb())
-            textSize = 10f
+            setTextColor(hudMuted)
+            textSize = 9f
             typeface = Typeface.DEFAULT_BOLD
-            minWidth = dp(30)
+            minWidth = dp(28)
             gravity = Gravity.END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -1906,42 +2118,37 @@ class FloatingControlService : Service() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
+            minimumHeight = dp(46)
             setPadding(dp(2), dp(4), 0, dp(4))
-            // The whole row is the touch target; the switch still reports its own state.
+            background = panelSurfaceBackground()
             isClickable = true
             setOnClickListener { sw.performClick() }
         }
-        row.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(this@FloatingControlService).apply {
-                text = title
-                setTextColor(clayPalette.text.toArgb())
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            addView(TextView(this@FloatingControlService).apply {
-                text = detail
-                setTextColor(clayPalette.muted.toArgb())
-                textSize = 10f
-            })
+        row.addView(OverlayIconView(this, icon, hudText, 18f),
+            LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(4) })
+        row.addView(TextView(this@FloatingControlService).apply {
+            text = title
+            setTextColor(hudText)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(stateText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        row.addView(stateText, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         row.addView(sw, LinearLayout.LayoutParams(dp(52), dp(30)))
         return row
     }
 
-    private fun clayOverlayButton(label: String, textSize: Float = 11f): Button =
+    /** Translucent glass chip; [compact] gives dense preset rows 36dp height. */
+    private fun clayOverlayButton(label: String, textSize: Float = 11f, compact: Boolean = false): Button =
         Button(this).apply {
             text = label
             this.textSize = textSize
             stateListAnimator = null
             typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
-            setTextColor(clayPalette.text.toArgb())
+            setTextColor(hudText)
             backgroundTintList = null
-            background = themedOverlaySurface()
-            minimumHeight = dp(48)
+            background = panelSurfaceBackground()
+            minimumHeight = dp(if (compact) 36 else 44)
             setPadding(dp(8), 0, dp(8), 0)
         }
 
@@ -1969,6 +2176,9 @@ class FloatingControlService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Bounded STOPPING… state before re-enabling the button and retrying. */
+        const val STOP_COMPLETION_TIMEOUT_MS = 6_000L
+
         /** Persisted pill position, in left/top screen pixels. */
         const val KEY_BUBBLE_LEFT = "bubble_left"
         const val KEY_BUBBLE_TOP = "bubble_top"
@@ -1980,6 +2190,8 @@ class FloatingControlService : Service() {
 
         /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
         const val EXTRA_OPEN_PAGE = "com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE"
+        /** Floating HUD action: ask Android for fresh screen-capture consent for the live broadcast. */
+        const val EXTRA_AUTO_RECONNECT_CAPTURE = "auto_reconnect_capture"
         const val PAGE_SETTINGS = "SETTINGS"
 
         /**

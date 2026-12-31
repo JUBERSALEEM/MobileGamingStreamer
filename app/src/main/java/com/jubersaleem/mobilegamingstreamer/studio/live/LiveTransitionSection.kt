@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
 import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayOptionGroup
+import com.jubersaleem.mobilegamingstreamer.ClayPigment
 import com.jubersaleem.mobilegamingstreamer.ClaySectionLabel
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
@@ -101,7 +102,7 @@ fun LiveTransitionSection(
     ) {
         onChange(SceneTransition.of(type, durationMs, easing) ?: transition)
     }
-    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner), pigment = ClayPigment.forCard(0)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
