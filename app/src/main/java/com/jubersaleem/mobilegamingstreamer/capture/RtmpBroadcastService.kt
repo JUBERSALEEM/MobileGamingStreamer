@@ -2068,8 +2068,8 @@ class RtmpBroadcastService : Service() {
         try {
             val prefs = getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE)
             applyVisualQuality(
-                intent.getStringExtra(EXTRA_VISUAL_MODE) ?: prefs.getString(VisualQualityPolicy.KEY_MODE, null),
-                intent.getStringExtra(EXTRA_VISUAL_CUSTOM) ?: prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
+                prefs.getString(VisualQualityPolicy.KEY_MODE, null),
+                prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
             )
         } catch (_: Exception) {
         }
