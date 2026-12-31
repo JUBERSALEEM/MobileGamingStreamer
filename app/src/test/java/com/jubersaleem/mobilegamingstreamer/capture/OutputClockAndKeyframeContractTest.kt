@@ -24,6 +24,38 @@ class OutputClockAndKeyframeContractTest {
         repeat(100) { assertFalse(clock.take(epoch + 10L * period + 1L, true)) }
     }
 
+    @Test fun refusedSubmissionAndRateChangeNeverBurstOrCollapsePts() {
+        val epoch = 1_000_000_000L
+        val clock = OutputFrameClock(60)
+        val period = OutputFramePacing.periodNsFor(60)
+        val accepted = mutableListOf<Long>()
+        for (i in 0 until 60) {
+            val now = epoch + i * period
+            if (i == 20) clock.setFps(45)
+            if (i == 40) clock.setFps(60)
+            if (!clock.take(now, true)) continue
+            val before = clock.lastPts()
+            val pts = clock.presentationNs(epoch)
+            if (i % 3 == 2) {
+                // Refused encoder submission: restore PTS floor and un-consume
+                // the period, but NEVER rewind nextDueNs into an immediate burst.
+                clock.rollbackPresentation(before)
+                clock.restorePending()
+            } else {
+                accepted += pts
+            }
+        }
+        assertTrue(accepted.size >= 20)
+        val period45 = OutputFramePacing.periodNsFor(45)
+        for (i in 1 until accepted.size) {
+            val gap = accepted[i] - accepted[i - 1]
+            assertTrue("PTS gap at $i must be one ideal period, not a collapse or burst: $gap",
+                gap >= period - 1_000L && (gap == period || gap == period45))
+        }
+        // No sub-microsecond collapse anywhere, even across both rate changes.
+        assertTrue(accepted.zipWithNext().all { (a, b) -> b - a >= period - 1_000L })
+    }
+
     @Test fun rateAdaptationNeverPerturbsAHealthySibling() {
         val epoch = 1_000_000_000L
         val adapted = OutputFrameClock(60)

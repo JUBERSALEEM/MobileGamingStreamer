@@ -136,7 +136,7 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         engine = src("DualOutputEngine.kt")
         self.assertIn("val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L", engine)
         self.assertIn("fun presentationNs(epochNs: Long): Long", clock)
-        self.assertIn("val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L)", clock)
+        self.assertIn("val elapsedPeriods = (periodsSinceOrigin - lastPresentedPeriods).coerceAtLeast(1L)", clock)
         self.assertIn("pipeline.presentation.submit(ptsNs, capturedAtNs)", engine)
         self.assertIn("outputClocks[pipeline.id]?.restorePending()", engine)
         scene = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt").read_text()
@@ -154,11 +154,11 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()", pipeline)
         self.assertIn("lastKeyframeRequestError = error.javaClass.simpleName", pipeline)
         self.assertIn("keyframeWithheldMs=${pipeline.output.keyframeWithheldMs(", src("DualOutputEngine.kt"))
-        # No speculative edits to backlog or ABR thresholds before device evidence;
-        # soft shedding only protects the IDR reference chain.
+        # Encoded delta frames must never be shed below the hard watermark:
+        # dropping encoded output breaks the decoder reference chain until IDR.
         self.assertIn("const val AUDIO_PACKETS_PER_SECOND = 47", src("VideoBacklogPolicy.kt"))
-        self.assertIn("if (!isKeyframe && cadence % 4 == 0)", src("VideoBacklogPolicy.kt"))
-        self.assertIn("fun softSheddingNeverDropsAKeyframe()",
+        self.assertNotIn("cadence % 4", src("VideoBacklogPolicy.kt"))
+        self.assertIn("fun encodedDeltaFramesAreNeverShedBelowTheHardMark()",
                       (ROOT / "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/VideoBacklogPolicyTest.kt")
                       .read_text(encoding="utf-8"))
         self.assertIn("val downTicks: Int = 3", src("SustainableAbrPolicy.kt"))

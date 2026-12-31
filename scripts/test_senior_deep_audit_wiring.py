@@ -12,12 +12,13 @@ class SeniorDeepAuditWiring(unittest.TestCase):
         clock = (CAP / 'OutputFrameClock.kt').read_text(encoding='utf-8')
         for token in (
             'private var periodsSinceOrigin = 0L',
-            'val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L) +\n            periodsSinceOrigin * periodNs',
+            'val elapsedPeriods = (periodsSinceOrigin - lastPresentedPeriods).coerceAtLeast(1L)',
+            'val pts = FramePacing.nextPresentationNs(lastPtsNs + elapsedPeriods * periodNs, lastPtsNs)',
             'internal fun lastPts(): Long = lastPtsNs',
             'internal fun rollbackPresentation(previousPtsNs: Long)',
             'nextDueNs = if (lastPresentNs > 0L) lastPresentNs + period else 0L',
             'originNs = if (lastPresentNs > 0L) lastPresentNs else 0L',
-            'periodsSinceOrigin = (presentedDueNs - originNs + periodNs / 2) / periodNs',
+            'periodsSinceOrigin = (presentedDueNs - originNs) / periodNs + 1L',
         ):
             self.assertIn(token, clock)
         engine = (CAP / 'DualOutputEngine.kt').read_text(encoding='utf-8')
@@ -47,6 +48,9 @@ class SeniorDeepAuditWiring(unittest.TestCase):
         pipeline = (CAP / 'OutputPipeline.kt').read_text(encoding='utf-8')
         self.assertIn('if (keyframeRetry.expired(nowDrainMs)) {', pipeline)
         self.assertIn('Log.w(TAG, "[$id] keyframe withhold deadline exceeded', pipeline)
+        # Bounded withhold pauses draining; it must not kill a healthy codec generation.
+        self.assertNotIn('reportDrainDeath("keyframe withhold deadline exceeded"', pipeline)
+        self.assertIn('if (withholdExpired) break', pipeline)
 
     def test_output_orientation_contract_rejects_rotated_pixels(self):
         contract = (CAP / 'OutputOrientationContract.kt').read_text(encoding='utf-8')

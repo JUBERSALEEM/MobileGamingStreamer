@@ -37,8 +37,9 @@ class PortraitCaptureSizeWiring(unittest.TestCase):
         self.assertIn("captureSizeSettler.flush(android.os.SystemClock.elapsedRealtime())", engine)
         self.assertIn("captureSizeSettler.reset(sourceWidth, sourceHeight, android.os.SystemClock.elapsedRealtime())", engine)
         self.assertIn("display.setSurface(null)", engine)
-        self.assertIn("texture.setDefaultBufferSize(size.width, size.height)", engine)
+        self.assertIn("texture.setDefaultBufferSize(width, height)", engine)
         self.assertIn("capture.resize(size.width, size.height, densityDpi)", engine)
+        self.assertIn("capture.setSurface(checkNotNull(captureSurface))", engine)
 
     def test_shared_scene_source_settles_content_resize(self):
         src = read("scene/ReferenceSceneSource.kt")
@@ -73,11 +74,11 @@ class PortraitCaptureSizeWiring(unittest.TestCase):
         # live outputs at once; the destructive rebind is only the bounded
         # freshness-deadline fallback in resizeRecovery.attempt.
         self.assertNotIn("setSurface(null)", code)
-        self.assertIn("captureReadiness.resizing(captureArrivals.get())", segment)
-        self.assertIn("texture.setDefaultBufferSize(size.width, size.height)", segment)
         self.assertIn("capture.resize(size.width, size.height, densityDpi)", segment)
-        self.assertIn("captureGeneration.incrementAndGet()", segment)
-        self.assertIn('captureEvent("resize_applied_in_place")', segment)
+        self.assertIn("replaceCaptureSurface(size.width, size.height, publishFence = false)", segment)
+        self.assertIn("capture.setSurface(checkNotNull(captureSurface))", segment)
+        self.assertIn("publishCaptureFence(texture)", segment)
+        self.assertIn('captureEvent("resize_applied_atomic_swap")', segment)
 
     def test_main_activity_survives_orientation_change_without_splash(self):
         manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")

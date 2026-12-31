@@ -1044,6 +1044,7 @@ internal class OutputPipeline(
                 Probe.record(Probe.Stage.ENCODER_DRAIN_WAIT, drainAt, lane = diagnosticLane)
                 when {
                     index >= 0 -> {
+                        var withholdExpired = false
                         withFrameLease(release = { active.releaseOutputBuffer(index, false) }) {
                             if (codec !== active || activeGeneration != currentEncoderGeneration()) return@withFrameLease
                             val buffer = active.getOutputBuffer(index)
@@ -1071,10 +1072,16 @@ internal class OutputPipeline(
                                         encoderOutputCounter.record(info.size, info.presentationTimeUs)
                                         frameLineage.encoded(info.presentationTimeUs, activeGeneration)
                                     }
-                                    if (current) fanout(activeGeneration) { member -> member.acceptEncoded(buffer.duplicate(), info, activeGeneration) }
+                                    if (current) fanout(activeGeneration) { member ->
+                                        if (member.acceptEncoded(buffer.duplicate(), info, activeGeneration)) withholdExpired = true
+                                    }
                                 }
                             }
                         }
+                        // Bounded keyframe withhold: stop draining encoded output
+                        // without killing the healthy codec generation. The
+                        // existing socket-progress watchdog owns terminal failure.
+                        if (withholdExpired) break
                     }
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         // Some devices deliver SPS/PPS in the format
@@ -1206,8 +1213,9 @@ internal class OutputPipeline(
     /** Drain-thread only: report the bounded keyframe deadline once per withhold. */
     private var keyframeDeadlineReported = false
     private var seenTransportGeneration = INITIAL_GENERATION
-    private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo, encoderGen: Long) {
-        if (encoderGen != currentEncoderGeneration()) return
+    /** Returns true when the bounded keyframe withhold deadline expired and the drain loop must stop. */
+    private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo, encoderGen: Long): Boolean {
+        if (encoderGen != currentEncoderGeneration()) return false
         val current = generation
         if (current != seenTransportGeneration) {
             seenTransportGeneration = current; mediaReported = false
@@ -1235,18 +1243,16 @@ internal class OutputPipeline(
             // avoids an unbounded freeze if the codec misses the first request.
             if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()
             if (keyframeRetry.expired(nowDrainMs)) {
-                // Honest terminal evidence: never silently send a delta into a
-                // fresh transport (which would corrupt the receiver's reference
-                // chain) and never loop forever on a codec that ignores
-                // PARAMETER_KEY_REQUEST_SYNC_FRAME. This is the bounded drain
-                // failure that surfaces as DRAIN_ERROR and lets the engine
-                // recover via its normal generation fence.
+                // Honest bounded withhold: never send a delta into a fresh
+                // transport (which would corrupt the receiver's reference chain)
+                // and never restart a healthy codec generation just because a
+                // sync-frame request was slow. Stop draining and let the
+                // existing socket-progress watchdog decide terminal recovery.
                 if (!keyframeDeadlineReported) {
                     keyframeDeadlineReported = true
-                    val sourceCodec = codec ?: return
-                    Log.w(TAG, "[$id] keyframe withhold deadline exceeded (${keyframeRetry.awaitingDurationMs(nowDrainMs)} ms)")
-                    reportDrainDeath("keyframe withhold deadline exceeded", sourceCodec, encoderGeneration)
+                    Log.w(TAG, "[$id] keyframe withhold deadline exceeded (${keyframeRetry.awaitingDurationMs(nowDrainMs)} ms); drain paused pending IDR or watchdog")
                 }
+                return true
             }
         } else {
             val client = synchronized(transportLock) {
@@ -1271,7 +1277,7 @@ internal class OutputPipeline(
                 }
                 if (!sentSpsPps) {
                     Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-                    return
+                    return false
                 }
                 when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
                     VideoBacklogPolicy.Action.SEND -> {
@@ -1297,7 +1303,7 @@ internal class OutputPipeline(
                             if (submitted == EncoderFrameAdmission.Result.NON_MONOTONIC) {
                                 beginKeyframeWait(nowDrainMs)
                             }
-                            return
+                            return false
                         }
                         Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
                     }
@@ -1317,6 +1323,7 @@ internal class OutputPipeline(
                 }
             }
         }
+        return false
     }
 
     private fun copyOf(buffer: ByteBuffer): ByteArray {

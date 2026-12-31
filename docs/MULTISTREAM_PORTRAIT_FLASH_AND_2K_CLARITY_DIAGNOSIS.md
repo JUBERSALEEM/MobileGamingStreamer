@@ -212,3 +212,19 @@ remain PENDING. In-app Stream Diagnostics recording (CAPTURE_STAGE events
 `resize_begin`, `resize_applied_in_place`, `resize_surface_rebind`,
 `frame_deadline`, `producer_timestamp_stalled`) is the authoritative way to
 confirm which path fires on the phone.
+
+## 6. Stuck / fast-forward / broken-pixel regression audit (v0.5.94)
+
+Five production defects were found by auditing the cumulative branch diff
+against base `ee51f7f`, each mapping to one of the reported symptoms:
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| Broken pixels / macroblocks | `VideoBacklogPolicy` soft-shedding dropped encoded delta frames at transport, breaking the decoder reference chain until the next IDR | Remove soft delta shedding; only hard-watermark keyframe-gated withholding |
+| Fast-forward bursts | `OutputFrameClock.rollbackPresentation` rewound `nextDueNs`/`presentedDueNs`, making the retry immediately due | Roll back only `lastPtsNs` and `periodsSinceOrigin`; keep scheduling on the ideal grid |
+| Stuck / glitch at rate changes | `setFps` re-anchored ideal origin without aligning PTS floor, producing a ~1 us step | Incremental `lastPtsNs + elapsedPeriods * periodNs` with `lastPresentedPeriods` |
+| Stuck / reconnect replay | 8 s keyframe withhold called `reportDrainDeath`, killing a healthy codec generation | Pause drain loop; leave terminal recovery to socket-progress watchdog |
+| Broken pixels / stuck capture | In-place `SurfaceTexture` resize kept stale wrong-size buffers in the existing queue | Atomic documented API-34+ swap to a fresh-sized `SurfaceTexture`/`Surface` with fence published after `setSurface`, no `setSurface(null)` |
+
+Status: source-level fixes with Python timing simulation and static guards;
+device/receiver proof remains PENDING.

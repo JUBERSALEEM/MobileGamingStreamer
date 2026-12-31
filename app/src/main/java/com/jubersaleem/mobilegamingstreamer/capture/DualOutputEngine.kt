@@ -2479,7 +2479,17 @@ internal class DualOutputEngine(
     /** GL owner only, after detaching the old display. Releasing the old
      * SurfaceTexture abandons its BufferQueue, so an old delayed notification
      * cannot be mistaken for a frame from a newly authorized producer. */
-    private fun replaceCaptureSurface(width: Int, height: Int) {
+    /** Publish the new consumer fence and arrival boundary AFTER the producer
+     * has accepted the replacement Surface, so no pre-swap callback can be
+     * mistaken for a fresh post-resize frame. */
+    private fun publishCaptureFence(texture: SurfaceTexture) {
+        synchronized(frameAvailableLock) {
+            captureConsumerFence.replace(texture)
+            captureReadiness.resizing(captureArrivals.get())
+            frameAvailable = false
+        }
+    }
+    private fun replaceCaptureSurface(width: Int, height: Int, publishFence: Boolean = true): SurfaceTexture {
         // Every new SurfaceTexture/queue is a new capture producer epoch, even
         // when dimensions are unchanged (reattach or recovery rebind).
         captureGeneration.incrementAndGet()
@@ -2508,10 +2518,9 @@ internal class DualOutputEngine(
             }
         }, android.os.Handler(events.looper))
         captureSurface = Surface(texture)
-        synchronized(frameAvailableLock) {
-            surfaceTexture = texture
-            captureConsumerFence.replace(texture)
-        }
+        synchronized(frameAvailableLock) { surfaceTexture = texture }
+        if (publishFence) publishCaptureFence(texture)
+        return texture
     }
 
     /** Retains output codecs, destinations and audio encoder; native work is
@@ -2772,8 +2781,9 @@ internal class DualOutputEngine(
                         // BufferQueue. A new consumer on the same GL texture has
                         // no old queued buffers or accepted old notifications.
                         display.setSurface(null)
-                        replaceCaptureSurface(sourceWidth, sourceHeight)
+                        val texture = replaceCaptureSurface(sourceWidth, sourceHeight, publishFence = false)
                         display.setSurface(checkNotNull(captureSurface))
+                        publishCaptureFence(texture)
                         true
                     }
                 }
@@ -2929,32 +2939,25 @@ internal class DualOutputEngine(
             return false
         }
         val capture = virtualDisplay ?: return false
-        // Detaching with setSurface(null) guarantees a producer blackout: the
-        // phone's capture indicator blinks and every live output receives a
-        // blank gap. When a real content-size/orientation change arrives minutes
-        // into a portrait session, that appears as sudden "splashing" on BOTH
-        // the phone and the stream. Resize the already-attached producer IN
-        // PLACE instead: update the SurfaceTexture buffer size and resize the
-        // SAME VirtualDisplay without ever detaching its Surface.
-        //
-        // Pre-resize buffers are still fenced: captureReadiness records the
-        // arrival boundary BEFORE resize, pending/pre-resize callbacks are
-        // drained without presentation, and the freshness deadline still
-        // triggers the bounded destructive resizeRecovery fallback if the old
-        // BufferQueue stalls (so a genuinely blocked producer can still be
-        // abandoned and recovered).
+        // Android 34+ documented content-resize pattern: resize the
+        // VirtualDisplay and atomically swap in a NEW SurfaceTexture/Surface
+        // sized to the exact new bounds WITHOUT an intervening setSurface(null).
+        // Nulling first guarantees a producer blackout (phone capture indicator
+        // blink + blank gap in every live output), while resizing the OLD
+        // SurfaceTexture in place risks presenting stale wrong-size buffers
+        // from its existing BufferQueue (broken pixels / stuck capture). A fresh
+        // queue has zero stale buffers; publish its consumer fence and arrival
+        // boundary only AFTER setSurface so pre-swap callbacks are drained but
+        // never presented. If the producer still fails to deliver a fresh frame,
+        // the existing freshness-deadline resizeRecovery path remains bounded.
         hasLatchedFrame = false
         synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
         captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
         try {
-            val texture = surfaceTexture ?: error("capture SurfaceTexture unavailable")
-            synchronized(frameAvailableLock) {
-                captureReadiness.resizing(captureArrivals.get())
-                frameAvailable = false
-            }
-            texture.setDefaultBufferSize(size.width, size.height)
             capture.resize(size.width, size.height, densityDpi)
-            captureGeneration.incrementAndGet()
+            val texture = replaceCaptureSurface(size.width, size.height, publishFence = false)
+            capture.setSurface(checkNotNull(captureSurface))
+            publishCaptureFence(texture)
             sourceWidth = size.width
             sourceHeight = size.height
         } catch (error: Exception) {
@@ -2964,7 +2967,7 @@ internal class DualOutputEngine(
             return false
         }
         captureSizeSettler.reset(size.width, size.height, android.os.SystemClock.elapsedRealtime())
-        captureEvent("resize_applied_in_place")
+        captureEvent("resize_applied_atomic_swap")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
                 pipeline.placement = (OutputTransform.resolveFor(

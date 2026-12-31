@@ -72,38 +72,20 @@ class VideoBacklogPolicyTest {
     }
 
     @Test
-    fun softBacklogShedsFramesWithoutForcingAKeyframeOrHardFreeze() {
+    fun encodedDeltaFramesAreNeverShedBelowTheHardMark() {
+        // Dropping an encoded delta (not at encoder input) breaks the receiver's
+        // reference chain for every later P/B frame until the next IDR, which
+        // shows as broken pixels / macroblock garbage on the stream.
         val p = policy()
         val soft = (high * 3) / 4
-        val results = (1..12).map { p.onVideoFrame(soft, isKeyframe = false) }
-        assertEquals(3, results.count { it == Action.DROP })
-        assertFalse(p.dropping)
-        assertEquals(3L, p.droppedFrames)
-        // No DROP_AND_REQUEST_KEYFRAME: reference chain remains intact.
-        assertFalse(results.contains(Action.DROP_AND_REQUEST_KEYFRAME))
-    }
-
-    @Test
-    fun softSheddingNeverDropsAKeyframe() {
-        val p = policy()
-        val soft = (high * 3) / 4
-        // Every fourth frame lands on the drop cadence; an IDR must still pass.
-        for (i in 1..16) {
-            val isKeyframe = i % 4 == 0
-            assertEquals("frame $i", Action.SEND, p.onVideoFrame(soft, isKeyframe = isKeyframe))
+        repeat(200) { i ->
+            assertEquals("frame $i at soft watermark", Action.SEND,
+                p.onVideoFrame(soft, isKeyframe = i % 60 == 0))
+            assertEquals("frame $i just below hard watermark", Action.SEND,
+                p.onVideoFrame(high - 1, isKeyframe = false))
         }
+        assertFalse(p.dropping)
         assertEquals(0L, p.droppedFrames)
-    }
-
-    @Test
-    fun softSheddingRecoversImmediatelyWhenQueueDrains() {
-        val p = policy()
-        val soft = (high * 3) / 4
-        assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
-        assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
-        assertEquals(Action.SEND, p.onVideoFrame(soft, isKeyframe = false))
-        assertEquals(Action.DROP, p.onVideoFrame(soft, isKeyframe = false))
-        assertEquals(Action.SEND, p.onVideoFrame(soft - 1, isKeyframe = false))
     }
 
     @Test

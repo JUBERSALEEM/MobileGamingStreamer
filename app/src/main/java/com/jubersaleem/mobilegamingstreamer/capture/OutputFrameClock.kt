@@ -5,6 +5,13 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * this does not quantize 60fps to 45fps on 90Hz or 48fps on 144Hz displays.
  * Late frames advance past missed deadlines: never catch up in a hot burst.
  * Render-thread confined; each encoder has its own instance.
+ *
+ * Media timestamps advance incrementally by the exact number of ideal periods
+ * elapsed since the last COMMITTED presentation. That keeps PTS constant-rate
+ * across wake jitter, stalls, refused submissions and rate adaptation:
+ *  - no sub-microsecond PTS collapse when setFps re-anchors the ideal grid,
+ *  - no 2x PTS gap when a submission is refused and retried,
+ *  - no catch-up burst when a stalled output resyncs to real time.
  */
 internal class OutputFrameClock(fps: Int) {
     private var periodNs = OutputFramePacing.periodNsFor(fps)
@@ -19,20 +26,25 @@ internal class OutputFrameClock(fps: Int) {
     private var originNs = 0L
     /** Number of ideal periods elapsed since [originNs] at the last accepted presentation. */
     private var periodsSinceOrigin = 0L
+    /** [periodsSinceOrigin] at the last COMMITTED PTS, for incremental steps. */
+    private var lastPresentedPeriods = 0L
     /** Per-clock monotonic PTS floor, so one output's pacing never retunes another. */
-    private var lastPtsNs = -FramePacing.MIN_STEP_NS
+    private var lastPtsNs = -periodNs
 
     /** Render-owner-only state, including scheduling phase; not codec readback. */
     internal data class Snapshot(val periodNs: Long, val slackNs: Long, val nextDueNs: Long,
         val lastPresentNs: Long, val pendingFrame: Boolean, val presentedDueNs: Long = 0L,
-        val originNs: Long = 0L, val lastPtsNs: Long = -FramePacing.MIN_STEP_NS, val periodsSinceOrigin: Long = 0L)
+        val originNs: Long = 0L, val lastPtsNs: Long = -1L, val periodsSinceOrigin: Long = 0L,
+        val lastPresentedPeriods: Long = 0L)
     internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs,
-        lastPresentNs, pendingFrame, presentedDueNs, originNs, lastPtsNs, periodsSinceOrigin)
+        lastPresentNs, pendingFrame, presentedDueNs, originNs, lastPtsNs,
+        periodsSinceOrigin, lastPresentedPeriods)
     internal fun restore(state: Snapshot) {
         periodNs = state.periodNs; slackNs = state.slackNs; nextDueNs = state.nextDueNs
         lastPresentNs = state.lastPresentNs; pendingFrame = state.pendingFrame
         presentedDueNs = state.presentedDueNs; originNs = state.originNs; lastPtsNs = state.lastPtsNs
         periodsSinceOrigin = state.periodsSinceOrigin
+        lastPresentedPeriods = state.lastPresentedPeriods
     }
     /** Ideal presentation deadline for constant-rate media timestamps, never wake jitter. */
     fun lastPresentedDueNs(): Long = presentedDueNs
@@ -49,33 +61,27 @@ internal class OutputFrameClock(fps: Int) {
      * codec group start on the same grid and therefore still emit identical PTS.
      */
     fun presentationNs(epochNs: Long): Long {
-        if (presentedDueNs <= 0L || originNs <= 0L) return 0L
-        // Constant-rate PTS from this output's own ideal deadline. Each output
-        // advances by exactly one period per accepted presentation, so a 45 Hz
-        // or 30 Hz sibling never perturbs the grid and a post-stall resync
-        // cannot emit a catch-up burst of timestamps.
-        val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L) +
-            periodsSinceOrigin * periodNs
-        val pts = FramePacing.nextPresentationNs(idealNs.coerceAtLeast(0L), lastPtsNs)
+        if (presentedDueNs <= 0L || originNs <= 0L || epochNs <= 0L) return 0L
+        val elapsedPeriods = (periodsSinceOrigin - lastPresentedPeriods).coerceAtLeast(1L)
+        val pts = FramePacing.nextPresentationNs(lastPtsNs + elapsedPeriods * periodNs, lastPtsNs)
         lastPtsNs = pts
+        lastPresentedPeriods = periodsSinceOrigin
         return pts
     }
     /** Last committed PTS, for rolling back a presentation the encoder refused. */
     internal fun lastPts(): Long = lastPtsNs
     /**
-     * A refused submission did not commit its media frame: roll back the PTS
-     * floor AND the ideal period/deadline consumed by [take], so the retry
-     * presents on the exact missed period instead of skipping a 2x PTS gap.
-     * Scheduling state (nextDueNs/lastPresentNs) must stay at the post-take
-     * state so the retry remains due on the very next tick.
+     * A refused submission did not commit its media frame: restore the PTS floor
+     * and un-consume the ideal period that would have been committed, WITHOUT
+     * rewinding [nextDueNs]/[presentedDueNs]. Rewinding the schedule made the
+     * retry immediately due and produced back-to-back fast-forward bursts;
+     * leaving scheduling at the post-take state makes the retry wait for its
+     * next ideal deadline while still emitting the missed period's PTS (no 2x
+     * gap and no burst).
      */
     internal fun rollbackPresentation(previousPtsNs: Long) {
         lastPtsNs = previousPtsNs
-        if (periodsSinceOrigin > 0L) {
-            periodsSinceOrigin--
-            presentedDueNs -= periodNs
-            nextDueNs = presentedDueNs + periodNs
-        }
+        if (periodsSinceOrigin > lastPresentedPeriods) periodsSinceOrigin--
     }
     /** A refused handoff did not consume the pending producer frame; retry next due tick. */
     fun restorePending() { pendingFrame = true }
@@ -87,9 +93,12 @@ internal class OutputFrameClock(fps: Int) {
         nextDueNs = if (lastPresentNs > 0L) lastPresentNs + period else 0L
         // Anchor this clock's grid at the rate change so its PTS sequence stays
         // constant-rate at the NEW period. Healthy siblings keep their own
-        // origin and period, never perturbed by adaptation.
+        // origin and period, never perturbed by adaptation. Incremental PTS
+        // takes the first post-change step of exactly one NEW period, never a
+        // sub-microsecond collapse against the old PTS floor.
         originNs = if (lastPresentNs > 0L) lastPresentNs else 0L
         periodsSinceOrigin = 0L
+        lastPresentedPeriods = 0L
         presentedDueNs = originNs
     }
 
@@ -117,7 +126,7 @@ internal class OutputFrameClock(fps: Int) {
             // subsequent presentations remain constant-rate from this anchor.
             presentedDueNs = maxOf(nowNs, originNs)
             nextDueNs = nowNs + periodNs
-            periodsSinceOrigin = (presentedDueNs - originNs + periodNs / 2) / periodNs
+            periodsSinceOrigin = (presentedDueNs - originNs) / periodNs + 1L
         } else if (periodsSinceOrigin > 0L &&
             (nowNs - presentedDueNs) >= 4L * periodNs) {
             // Recover from a multi-period wake stall in ONE resync step instead
@@ -125,7 +134,7 @@ internal class OutputFrameClock(fps: Int) {
             // (which would encode a fast-motion catch-up burst on every output).
             presentedDueNs = nowNs
             nextDueNs = nowNs + periodNs
-            periodsSinceOrigin = (presentedDueNs - originNs + periodNs / 2) / periodNs
+            periodsSinceOrigin = (presentedDueNs - originNs) / periodNs + 1L
         } else {
             presentedDueNs = nextDueNs
             periodsSinceOrigin++

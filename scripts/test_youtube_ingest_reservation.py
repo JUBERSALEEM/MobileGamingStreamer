@@ -68,8 +68,8 @@ class ReservationWiring(unittest.TestCase):
         self.assertNotIn('System.nanoTime()',presentation)
         self.assertIn('val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L', presentation)
         clock=(ROOT/'capture/OutputFrameClock.kt').read_text()
-        self.assertIn('val idealNs = SessionMediaClock.videoPresentationNs(originNs, epochNs, -1L)', clock)
-        self.assertIn('FramePacing.nextPresentationNs(idealNs.coerceAtLeast(0L), lastPtsNs)', clock)
+        self.assertIn('val elapsedPeriods = (periodsSinceOrigin - lastPresentedPeriods).coerceAtLeast(1L)', clock)
+        self.assertIn('FramePacing.nextPresentationNs(lastPtsNs + elapsedPeriods * periodNs, lastPtsNs)', clock)
     def test_orientation_checked_against_real_encoder_not_only_profile(self):
         pipeline=(ROOT/'capture/OutputPipeline.kt').read_text()
         self.assertIn('setInteger(MediaFormat.KEY_ROTATION, 0)',pipeline)
