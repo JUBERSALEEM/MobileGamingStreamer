@@ -1,3 +1,14 @@
+## 0.5.92-dev
+- Bump versionName from 0.5.91 to 0.5.92 and versionCode from 102 to 103 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Deep senior audit fixes (on top of 0.5.91):
+  - Multi-stream portrait/inset jitter no longer destructively rebinds the VirtualDisplay/SurfaceTexture; `CaptureSizePolicy.requiresSurfaceRebind` ignores same-orientation <=8% per-axis drift while real orientation flips or large bounds still rebind once, and `MainActivity` declares full `configChanges`.
+  - Refused encoder submission now rolls back the uncommitted ideal PTS period (`OutputFrameClock.rollbackPresentation` + `lastPts()`), preserving constant-rate PTS gaps instead of skipping a 2x period in dual-output sessions.
+  - `OutputFrameClock` uses `periodsSinceOrigin` with single-step stall resync and phase-preserving `setFps`, so adapted 45 Hz or 30 Hz siblings never perturb a healthy 60 Hz sibling's timestamp grid.
+  - UV-span-correct shader clarity radius (`PixelClarity.texelStep(outputPixels, uvSpan)`) restores true 2K/1440p sharpness in portrait letterboxing where only part of the UV range is drawn; single-pass 0.45 / 1.5 px / smooth 0.06 limiter and 1440p 25 Mbps unchanged.
+  - Bounded 8-second keyframe withhold deadline with `DRAIN_ERROR` recovery prevents an indefinite black stream when an IDR submission cannot drain.
+  - Sustained multi-stream heat advisory survives a single dropped sample within the 15 s evidence fence; encoded-admission explanations now report `deviceHeatPressure` and `multiStreamAggregatePressure` honestly.
+- Local checks: 510 Python tests with 0 assertion failures (10 known JVM-wrapper/shallow-history errors), 1027 Kotlin files with 0 duplicate imports. Physical-device and receiver proof remains PENDING.
+
 ## 0.5.91-dev
 - Bump versionName from 0.5.90 to 0.5.91 and versionCode from 101 to 102 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
 - Deep multi-stream/dual-stream quality and continuity root-cause fixes:
