@@ -22,7 +22,9 @@ class MultiStreamThermalOptimizationWiring(unittest.TestCase):
         self.assertIn("private val multiStreamThermalPressure = MultiStreamThermalPressure()", coordinator)
         self.assertIn("multiStreamThermalPressure.update(now, samples,\n            deviceThermalPressure, deviceHeatPressure)", coordinator)
         self.assertIn("PerOutputThermalPolicy.Signal(it.id, it.pixelsPerSecond, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess)", coordinator)
-        self.assertIn("EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess,\n                encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED)", coordinator)
+        self.assertIn("EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess,\n                encoderBelowBand = encoderDeficitEvidence(it.indications, it.localEvidence))", coordinator)
+        self.assertIn("Indication.PRESENTATION_DEFICIT in indications", coordinator)
+        self.assertIn("Indication.ENCODER_OUTPUT_DEFICIT in indications", coordinator)
         self.assertIn("}, deviceHeat = deviceHeatPressure)", coordinator)
         self.assertIn("multiStreamThermalPressure.reset()", coordinator)
 

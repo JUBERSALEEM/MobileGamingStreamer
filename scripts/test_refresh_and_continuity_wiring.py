@@ -106,7 +106,11 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("Action.EMERGENCY -> thermal.encodedCapFps", coordinator)
         self.assertIn("Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)", coordinator)
         asi = src("AsiCoordinator.kt")
-        self.assertIn("encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED", asi)
+        # Demand-gated local codec evidence only: pacing handoff deficit is not
+        # an encoder overload and must never step down a healthy 60 FPS stream.
+        self.assertIn("encoderBelowBand = encoderDeficitEvidence(it.indications, it.localEvidence)", asi)
+        self.assertIn("Indication.PRESENTATION_DEFICIT in indications", asi)
+        self.assertIn("Indication.ENCODER_OUTPUT_DEFICIT in indications", asi)
         tests = ROOT / "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture"
         self.assertIn("fun provenCodecDeficitStepsDownAndRecoversInBoundedSteps()",
                       (tests / "EncodedWorkloadGovernorTest.kt").read_text(encoding="utf-8"))
@@ -114,7 +118,7 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
     def test_broadcast_stall_yield_and_dropped_idr_escalation_fix(self):
         yield_src = src("BroadcastPreviewYield.kt")
         self.assertIn("const val MAX_LAG_NS = 16_000_000L", yield_src)
-        self.assertIn("if (!allBroadcastSubmitted) return false", yield_src)
+        self.assertIn("allBroadcastSubmitted && maxOutputLagNs <= MAX_LAG_NS", yield_src)
         engine = src("DualOutputEngine.kt")
         self.assertIn("var allBroadcastSubmitted = true", engine)
         self.assertIn("allBroadcastSubmitted = false", engine)
@@ -129,7 +133,8 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("fun lastPresentedDueNs(): Long = presentedDueNs", clock)
         self.assertIn("fun restorePending()", clock)
         engine = src("DualOutputEngine.kt")
-        self.assertIn("SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)", engine)
+        self.assertIn("val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L", engine)
+        self.assertIn("fun presentationNs(epochNs: Long): Long", clock)
         self.assertIn("pipeline.presentation.submit(ptsNs, capturedAtNs)", engine)
         self.assertIn("outputClocks[pipeline.id]?.restorePending()", engine)
         scene = (ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt").read_text()

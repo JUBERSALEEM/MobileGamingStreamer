@@ -987,7 +987,9 @@ class FloatingControlService : Service() {
                         handler.removeCallbacks(stopCompletionTimeout)
                         handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "STOPPING…"
-                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
+                        val attempt = displayedAttempt
+                        if (attempt != null) RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, attempt)
+                        else RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
                     broadcastStarting -> {
                         isEnabled = false
@@ -995,7 +997,9 @@ class FloatingControlService : Service() {
                         handler.removeCallbacks(stopCompletionTimeout)
                         handler.postDelayed(stopCompletionTimeout, STOP_COMPLETION_TIMEOUT_MS)
                         text = "CANCELLING…"
-                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
+                        val attempt = displayedAttempt
+                        if (attempt != null) RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, attempt)
+                        else RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
                     else -> openAppPage(null)
                 }

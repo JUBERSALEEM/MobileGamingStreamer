@@ -14,19 +14,42 @@ internal class OutputFrameClock(fps: Int) {
     private var pendingFrame = false
     /** Ideal (jitter-free) deadline of the most recent accepted presentation. */
     private var presentedDueNs = 0L
+    /** Anchor of this clock's ideal grid; captured once at first presentation. */
+    private var originNs = 0L
+    /** Per-clock monotonic PTS floor, so one output's pacing never retunes another. */
+    private var lastPtsNs = -1L
 
     /** Render-owner-only state, including scheduling phase; not codec readback. */
     internal data class Snapshot(val periodNs: Long, val slackNs: Long, val nextDueNs: Long,
-        val lastPresentNs: Long, val pendingFrame: Boolean, val presentedDueNs: Long = 0L)
+        val lastPresentNs: Long, val pendingFrame: Boolean, val presentedDueNs: Long = 0L,
+        val originNs: Long = 0L, val lastPtsNs: Long = -1L)
     internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs,
-        lastPresentNs, pendingFrame, presentedDueNs)
+        lastPresentNs, pendingFrame, presentedDueNs, originNs, lastPtsNs)
     internal fun restore(state: Snapshot) {
         periodNs = state.periodNs; slackNs = state.slackNs; nextDueNs = state.nextDueNs
         lastPresentNs = state.lastPresentNs; pendingFrame = state.pendingFrame
-        presentedDueNs = state.presentedDueNs
+        presentedDueNs = state.presentedDueNs; originNs = state.originNs; lastPtsNs = state.lastPtsNs
     }
     /** Ideal presentation deadline for constant-rate media timestamps, never wake jitter. */
     fun lastPresentedDueNs(): Long = presentedDueNs
+
+    /**
+     * Constant-rate media timestamp for this clock's most recent presentation,
+     * relative to [epochNs] and strictly monotonic for this output alone.
+     *
+     * Multi-stream/dual-stream regression: taking `maxOf` across heterogeneous
+     * output clocks and feeding one shared `lastPtsNs` mixed different ideal
+     * grids (e.g. 60 Hz and 30 Hz, or an adapted 45 Hz sibling), producing
+     * irregular PTS steps, variable-rate H.264 timing and receiver stutter.
+     * Each output now advances on its own ideal grid; outputs that share a
+     * codec group start on the same grid and therefore still emit identical PTS.
+     */
+    fun presentationNs(epochNs: Long): Long {
+        if (presentedDueNs <= 0L || originNs <= 0L) return 0L
+        val pts = SessionMediaClock.videoPresentationNs(presentedDueNs, epochNs, lastPtsNs)
+        lastPtsNs = pts
+        return pts
+    }
     /** A refused handoff did not consume the pending producer frame; retry next due tick. */
     fun restorePending() { pendingFrame = true }
 
@@ -55,8 +78,11 @@ internal class OutputFrameClock(fps: Int) {
             if (!pendingFrame && !FramePacing.isRepeatDue(nowNs, lastPresentNs)) return false
             if (nowNs + slackNs < nextDueNs) return false
         }
+        if (originNs == 0L) originNs = nowNs
         if (nextDueNs == 0L || nowNs - nextDueNs > periodNs * 4) {
-            presentedDueNs = nowNs
+            // A long stall advances the ideal grid to real time for AV sync;
+            // subsequent presentations remain constant-rate from this anchor.
+            presentedDueNs = maxOf(nowNs, originNs)
             nextDueNs = nowNs + periodNs
         } else {
             presentedDueNs = nextDueNs

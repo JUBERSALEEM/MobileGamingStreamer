@@ -73,7 +73,9 @@ class ThermalIntegrationWiring(unittest.TestCase):
         self.assertIn("private val thermalPolicy: ThermalAdaptivePolicy", coordinator)
         self.assertIn("Action.EMERGENCY -> thermal.encodedCapFps", coordinator)
         self.assertIn("Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)", coordinator)
-        self.assertIn("encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED", asi)
+        self.assertIn("encoderBelowBand = encoderDeficitEvidence(it.indications, it.localEvidence)", asi)
+        self.assertIn("Indication.PRESENTATION_DEFICIT in indications", asi)
+        self.assertIn("Indication.ENCODER_OUTPUT_DEFICIT in indications", asi)
         for name in ("ThermalAdaptivePolicy.kt", "PerOutputThermalPolicy.kt", "ThermalWorkloadPolicy.kt"):
             text = read(CAPTURE / name)
             self.assertNotIn("Thread(", text)

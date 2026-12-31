@@ -23,9 +23,9 @@ internal object BroadcastPreviewYield {
         sessionEpochNs: Long,
         idealPtsNs: Long,
         allBroadcastSubmitted: Boolean
-    ): Boolean {
-        if (!allBroadcastSubmitted) return false
-        val lagNs = (nowNs - sessionEpochNs) - idealPtsNs
-        return lagNs <= MAX_LAG_NS
-    }
+    ): Boolean = shouldDrawPreview((nowNs - sessionEpochNs) - idealPtsNs, allBroadcastSubmitted)
+
+    /** Lag directly from each due output's ideal clock; no single shared PTS. */
+    fun shouldDrawPreview(maxOutputLagNs: Long, allBroadcastSubmitted: Boolean): Boolean =
+        allBroadcastSubmitted && maxOutputLagNs <= MAX_LAG_NS
 }

@@ -2577,7 +2577,6 @@ internal class DualOutputEngine(
         val captureCadence = CaptureCadenceTracker()
         var reportedProjection: Any? = null
         var lastRejectedCaptureEventMs = Long.MIN_VALUE
-        var lastPtsNs = 0L
         var acceptedCaptureSequence = 0L
         var acceptedProducerTimestampNs = 0L
         // Same monotonic clock as DeliveryStats, taken only after actual acquisition.
@@ -2804,11 +2803,12 @@ internal class DualOutputEngine(
             }
             if (duePipelines.isEmpty()) continue
 
-            // Constant-rate presentation time from the ideal output-clock deadline,
-            // not the jittered wake time, still strictly monotonic on one clock.
-            val idealPtsBaseNs = duePipelines.maxOf { outputClocks[it.id]?.lastPresentedDueNs() ?: nowNs }
-            val ptsNs = SessionMediaClock.videoPresentationNs(idealPtsBaseNs, sessionEpochNs, lastPtsNs)
-            lastPtsNs = ptsNs
+            // Constant-rate presentation time from EACH output's own ideal clock
+            // deadline, never the jittered wake time and never a cross-output max.
+            // Heterogeneous/adapted dual outputs (60 + 30, 45 + 30, ...) must not
+            // mix grids into one shared PTS sequence: that created irregular PTS
+            // steps, variable-rate H.264 timing and receiver stutter/macroblocks.
+            var previewLagNs = Long.MIN_VALUE
 
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
@@ -2816,6 +2816,9 @@ internal class DualOutputEngine(
             var dueIndex = 0
             while (dueIndex < duePipelines.size) {
                 val pipeline = duePipelines[dueIndex++]
+                val clock = outputClocks[pipeline.id]
+                val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L
+                previewLagNs = maxOf(previewLagNs, (nowNs - sessionEpochNs) - ptsNs)
                 workloadOffers[pipeline.id] = (workloadOffers[pipeline.id] ?: 0L) + 1
                 // Composition stays on its single owner. The codec window is NEVER
                 // current here; bounded immutable RGBA slots cross to its EGL worker.
@@ -2855,7 +2858,7 @@ internal class DualOutputEngine(
             // Optional monitor yields to live broadcast: it never spends GL/fence
             // work on the render owner when an output was refused or the owner is
             // behind its ideal presentation deadline. Display-refresh cap unchanged.
-            if (BroadcastPreviewYield.shouldDrawPreview(nowNs, sessionEpochNs, ptsNs, allBroadcastSubmitted)) {
+            if (BroadcastPreviewYield.shouldDrawPreview(previewLagNs, allBroadcastSubmitted)) {
                 nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
             } else {
                 previewSkippedForBroadcast++

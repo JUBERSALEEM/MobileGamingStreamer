@@ -716,6 +716,21 @@ internal class AsiCoordinator(
             else -> Risk.UNKNOWN
         }
     }
+    /**
+     * Only a proven local codec/presentation deficit qualifies as encoder-below-band
+     * evidence for FPS admission. A bare HANDOFF_DEFICIT is produced by the render
+     * owner intentionally withholding frames to hold the ideal 60 Hz deadline
+     * (OutputFrameClock.take returns false until due); treating that pacing
+     * accounting as encoder overload halves a healthy 60 FPS stream and triggers
+     * a 60->45->60 stop/start oscillation.
+     */
+    internal fun encoderDeficitEvidence(
+        indications: Set<RuntimeWorkloadEvidence.Indication>,
+        localEvidence: RuntimeWorkloadEvidence.State?
+    ): Boolean = localEvidence == RuntimeWorkloadEvidence.State.PRESSURED &&
+        (RuntimeWorkloadEvidence.Indication.PRESENTATION_DEFICIT in indications ||
+            RuntimeWorkloadEvidence.Indication.ENCODER_OUTPUT_DEFICIT in indications)
+
     private fun build(now: Long, groups: Map<String, GroupPlan> = prior.groups,
         preview: Int = prior.previewFps, bitrate: BitratePlan? = prior.bitrate,
         rejected: List<String> = emptyList(), reason: String,
@@ -934,7 +949,7 @@ internal class AsiCoordinator(
             // cadence as encoder overload. Static repeat frames keep demand alive.
             EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,
                 aggregatePixelsPerSecond, multiStreamSustainedExcess,
-                encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED)
+                encoderBelowBand = encoderDeficitEvidence(it.indications, it.localEvidence))
         }, deviceHeat = deviceHeatPressure)
         val plan = updateGroups(now, samples.map {
             GroupInput(it.id, it.requestedFps, if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps,
