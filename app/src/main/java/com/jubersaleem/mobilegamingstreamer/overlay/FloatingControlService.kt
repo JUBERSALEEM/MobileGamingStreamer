@@ -46,11 +46,6 @@ import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
 class FloatingControlService : Service() {
-    companion object {
-        /** Bounded STOPPING… state before re-enabling the button and retrying. */
-        const val STOP_COMPLETION_TIMEOUT_MS = 6_000L
-    }
-
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var destroying = false
@@ -2140,6 +2135,9 @@ class FloatingControlService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Bounded STOPPING… state before re-enabling the button and retrying. */
+        const val STOP_COMPLETION_TIMEOUT_MS = 6_000L
+
         /** Persisted pill position, in left/top screen pixels. */
         const val KEY_BUBBLE_LEFT = "bubble_left"
         const val KEY_BUBBLE_TOP = "bubble_top"

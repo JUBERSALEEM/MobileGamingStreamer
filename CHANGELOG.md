@@ -2,7 +2,6 @@
 - Bump versionName from 0.5.89 to 0.5.90 and versionCode from 100 to 101 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
 - Bounded STOP recovery: dual-output EGL/codec teardown that cannot prove GPU fence completion (quarantine or stalled worker) previously held the process-wide capture claim forever, leaving STOP stuck and blocking every subsequent GO LIVE with "another screen capture is running or still releasing". After a 12-second grace with no live session, the service now records the fault and restarts its own process so Android reclaims the hung native resources cleanly; a zombie `stopping` latch with no live resources no longer ignores STOP taps.
 - Floating STOP button can no longer freeze on "STOPPING…": a 6-second timeout clears the pending state, re-enables the button, and sends an unscoped STOP retry.
-- Motion burst headroom on dual-output encoding: `KEY_MAX_BIT_RATE` capped at 1.5× target (max 30 Mbps) gives VBR-fallback hardware encoders short-term bits for explosions/particles without raising sustained bandwidth; RootEncoder lineage remains pinned.
 - Local static/wiring checks pass (501 Python tests with 0 assertion failures, 9 known JVM-wrapper import errors because no local Kotlin compiler is present, 1018 Kotlin files with 0 duplicate imports). Physical-device proof of STOP recovery and receiver image quality remains PENDING.
 
 ## 0.5.89-dev

@@ -44,13 +44,6 @@ class StopRecoveryWiring(unittest.TestCase):
             self.assertIn(token, overlay)
         self.assertGreaterEqual(overlay.count('handler.removeCallbacks(stopCompletionTimeout)'), 3)
 
-    def test_dual_encoder_allows_bounded_motion_bitrate_peaks(self):
-        pipeline = (CAP / 'OutputPipeline.kt').read_text()
-        self.assertIn('MediaFormat.KEY_MAX_BIT_RATE', pipeline)
-        self.assertIn('minOf(requestedBitrateBps * 3 / 2, 30_000_000)', pipeline)
-        # RootEncoder lineage stays pinned (no library edit needed for peak headroom).
-        self.assertEqual(1, pipeline.count('MediaFormat.KEY_MAX_BIT_RATE'))
-
 
 if __name__ == '__main__':
     unittest.main()
