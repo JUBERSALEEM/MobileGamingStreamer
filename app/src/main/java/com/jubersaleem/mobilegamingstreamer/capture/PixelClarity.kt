@@ -7,9 +7,16 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * Why this exists: Android's MediaProjection VirtualDisplay mirrors the phone's
  * physical panel (often 1080p-class). Rendering that capture into a 2K/1440p
  * canvas with plain `GL_LINEAR` produces a soft bilinear upscale, so the stream
- * looks like blurry 1080p even at high bitrate. A small, halo-clamped luminance
- * unsharp mask at the OUTPUT pixel grid restores edge definition without
- * shifting colors, ringing flat UI, or changing the bitrate ceiling.
+ * looks like blurry 1080p even at high bitrate. A small, smoothly saturated
+ * luminance unsharp mask at the OUTPUT pixel grid restores edge definition
+ * without shifting colors, hard halo steps, or changing the bitrate ceiling.
+ *
+ * SINGLE-PASS CONTRACT: the compositor ([OutputGlProgram] producer draw or
+ * [DirectSceneGlRenderer] OES screen draw) applies this kernel exactly ONCE.
+ * Downstream stages — [IsolatedEncoderSurface]'s 1:1 consumer blit and
+ * [EnhancedSdrFilterRender] — must be clarity-neutral on those paths: stacking
+ * two unsharp passes doubles overshoot (up to ±0.117 luma) and turns bright,
+ * high-motion game effects into ringing macroblocks on the receiver.
  *
  * Pure Kotlin (no Android types) so the arithmetic is JVM-testable; the GPU
  * fragment shaders mirror [clampDelta] and [texelStep] exactly.
@@ -21,7 +28,7 @@ object PixelClarity {
     /** Neighbour offset in OUTPUT pixels; ~1.5 px suits both native and 2x upscale. */
     const val RADIUS_OUTPUT_PX = 1.5f
 
-    /** Symmetric halo clamp in normalized luma units. */
+    /** Symmetric halo ceiling in normalized luma units (asymptote, never hard-clipped). */
     const val LUMA_DELTA_CLAMP = 0.06f
 
     /** BT.709 luma weights shared with EnhancedSdrFilterRender. */
@@ -33,8 +40,13 @@ object PixelClarity {
     fun texelStep(outputPixels: Int): Float =
         if (outputPixels > 0) RADIUS_OUTPUT_PX / outputPixels.toFloat() else 0f
 
-    /** Halo-clamped positive or negative luma correction. */
-    fun clampDelta(delta: Float): Float = delta.coerceIn(-LUMA_DELTA_CLAMP, LUMA_DELTA_CLAMP)
+    /**
+     * Smoothly saturating halo limiter: `delta / (1 + |delta| / ceiling)`.
+     * Small corrections pass through essentially unchanged; extreme edges
+     * approach ±[LUMA_DELTA_CLAMP] asymptotically instead of flat-topping,
+     * avoiding hard halo steps that inflate H.264 DCT coefficients.
+     */
+    fun clampDelta(delta: Float): Float = delta / (1f + kotlin.math.abs(delta) / LUMA_DELTA_CLAMP)
 
     /**
      * Pure luma unsharp correction for one pixel, matching the GLSL in
@@ -46,6 +58,8 @@ object PixelClarity {
         return clampDelta((centerLuma - average) * strength)
     }
 
-    /** Effective sharpness floor for the optional SDR filter's live installation. */
+    /** Sharpness floor for legacy SceneCompositorGL fallback (no compositor clarity).
+     * DirectSceneGlRenderer / OutputGlProgram paths apply the kernel once in the
+     * compositor and must pass 0f to any downstream grade filter. */
     fun sharpnessFloor(requested: Float): Float = maxOf(requested, UNSHARP_STRENGTH)
 }

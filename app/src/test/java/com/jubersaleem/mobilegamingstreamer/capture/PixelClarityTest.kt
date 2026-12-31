@@ -23,16 +23,20 @@ class PixelClarityTest {
     }
 
     @Test
-    fun edgesAreSharpenedWithHaloClamp() {
+    fun edgesAreSharpenedWithSmoothHaloSaturation() {
         val darkNeighbors = floatArrayOf(0.2f, 0.2f, 0.2f, 0.2f)
+        // Raw delta = (0.9 - 0.2) * 0.45 = 0.315; smooth saturation gives
+        // 0.315 / (1 + 0.315 / 0.06) ≈ 0.0504, never a hard ±0.06 flat top.
         val brightEdge = PixelClarity.lumaCorrection(0.9f, darkNeighbors)
         assertTrue("bright edge must gain luma: $brightEdge", brightEdge > 0f)
-        assertEquals(PixelClarity.LUMA_DELTA_CLAMP, brightEdge, 1e-6f)
+        assertTrue(brightEdge < PixelClarity.LUMA_DELTA_CLAMP)
+        assertEquals(0.315f / (1f + 0.315f / PixelClarity.LUMA_DELTA_CLAMP), brightEdge, 1e-6f)
 
         val brightNeighbors = floatArrayOf(0.9f, 0.9f, 0.9f, 0.9f)
         val darkEdge = PixelClarity.lumaCorrection(0.1f, brightNeighbors)
         assertTrue("dark edge must lose luma: $darkEdge", darkEdge < 0f)
-        assertEquals(-PixelClarity.LUMA_DELTA_CLAMP, darkEdge, 1e-6f)
+        assertTrue(darkEdge > -PixelClarity.LUMA_DELTA_CLAMP)
+        assertEquals(-(0.36f / (1f + 0.36f / PixelClarity.LUMA_DELTA_CLAMP)), darkEdge, 1e-6f)
     }
 
     @Test

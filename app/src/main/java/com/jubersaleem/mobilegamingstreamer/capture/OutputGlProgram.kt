@@ -20,7 +20,12 @@ import java.nio.FloatBuffer
  * one captured frame can be sampled twice with different crops without
  * copying it — no readback, no second capture, no bitmap.
  */
-internal class OutputGlProgram(private val externalTexture: Boolean = true) {
+internal class OutputGlProgram(
+    private val externalTexture: Boolean = true,
+    /** True for the compositor draw; false for the encoder-surface 1:1 blit
+     * so the single clarity pass is never applied twice. */
+    private val applyClarity: Boolean = true
+) {
 
     private var program = 0
     private var aPosition = 0
@@ -74,7 +79,8 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
                 float l2 = dot(texture2D(sTexture, vTextureCoord - vec2(uTexel.x, 0.0)).rgb, w);
                 float l3 = dot(texture2D(sTexture, vTextureCoord + vec2(0.0, uTexel.y)).rgb, w);
                 float l4 = dot(texture2D(sTexture, vTextureCoord - vec2(0.0, uTexel.y)).rgb, w);
-                float delta = clamp((l0 - (l1 + l2 + l3 + l4) * 0.25) * uClarity, -0.06, 0.06);
+                float raw = (l0 - (l1 + l2 + l3 + l4) * 0.25) * uClarity;
+                float delta = raw / (1.0 + abs(raw) / 0.06);
                 c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
             }
             gl_FragColor = c;
@@ -145,7 +151,7 @@ internal class OutputGlProgram(private val externalTexture: Boolean = true) {
         GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, stMatrix, 0)
         GLES20.glUniform2f(uTexel, PixelClarity.texelStep(destWidth), PixelClarity.texelStep(destHeight))
         GLES20.glUniform1f(uClarity,
-            if (destWidth > 0 && destHeight > 0) PixelClarity.UNSHARP_STRENGTH else 0f)
+            if (applyClarity && destWidth > 0 && destHeight > 0) PixelClarity.UNSHARP_STRENGTH else 0f)
 
         // Clear the ENTIRE canvas first (full-output viewport), otherwise
         // letterbox bars would keep whatever the previous frame left there.

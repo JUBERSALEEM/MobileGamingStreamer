@@ -855,8 +855,9 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
 
 /**
  * Picture quality: Standard / Enhanced / Custom SDR grade selector.
- * Standard installs no filter (legacy path); Enhanced and Custom
- * drive the single GPU grade pass. Plain words only — no shader
+ * Standard installs no extra color-grade filter (the compositor's
+ * single-pass PixelClarity kernel handles crispness); Enhanced and
+ * Custom drive the single GPU grade pass. Plain words only — no shader
  * parameters are exposed.
  */
 @Composable

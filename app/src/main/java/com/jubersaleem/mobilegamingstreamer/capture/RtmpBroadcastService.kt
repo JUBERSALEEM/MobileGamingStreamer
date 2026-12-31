@@ -1242,7 +1242,7 @@ class RtmpBroadcastService : Service() {
     /**
      * Install/update/remove the single grade filter on the running
      * display. Fail-safe: any GL failure clears the chain (back to
-     * the byte-identical Standard path) and records a diagnostic —
+     * the Standard compositor-clarity-only path) and records a diagnostic —
      * enhancement must never break the stream, and the fallback is
      * always reported, never silent.
      */
@@ -1257,13 +1257,29 @@ class RtmpBroadcastService : Service() {
         try {
             val gl = active.getGlInterface()
             val graded = VisualQualityPolicy.usesFilter(mode, custom)
-            // Pixel crispness is a baseline quality property, not an optional
-            // color grade: even STANDARD installs a single halo-clamped luma
-            // unsharp pass so bilinear capture upscaling never looks blurry.
-            // An ENHANCED/CUSTOM sharpness above the floor is preserved.
+            // Single-pass clarity contract (PixelClarity): DirectSceneGlRenderer /
+            // OutputGlProgram already applied one smoothly saturated unsharp pass
+            // on the captured game pixels. Re-sharpening here doubles overshoot
+            // and turns high-motion bright effects into ringing macroblocks.
+            // ReferenceSceneSource renders through DirectSceneGlRenderer (clarity
+            // present); legacy SceneSource / ScreenSource use SceneCompositorGL
+            // without clarity, so they still need the filter floor.
+            val compositorHasClarity =
+                activeVideoSource is com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
             val settings = if (graded) VisualQualityPolicy.effective(mode, custom)
-            else VisualQualitySettings(sharpness = PixelClarity.UNSHARP_STRENGTH)
-            val applied = settings.copy(sharpness = PixelClarity.sharpnessFloor(settings.sharpness))
+            else VisualQualitySettings()
+            val applied = settings.copy(
+                sharpness = if (compositorHasClarity) 0f
+                else PixelClarity.sharpnessFloor(settings.sharpness)
+            )
+            if (!graded && applied.sharpness == 0f) {
+                // No grade and no missing clarity to supply: do not pay for a
+                // full-screen neutral GPU pass on the default STANDARD path.
+                if (visualFilterInstalled) gl.clearFilters()
+                visualFilterInstalled = false
+                recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, "Standard + compositor pixel clarity")
+                return
+            }
             val filter = visualFilter ?: EnhancedSdrFilterRender().also { visualFilter = it }
             filter.apply(applied)
             if (visualFilterInstalled) {
@@ -1272,8 +1288,7 @@ class RtmpBroadcastService : Service() {
                 gl.addFilter(filter)
             }
             visualFilterInstalled = true
-            recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED,
-                if (graded) mode.name else "Standard + pixel clarity")
+            recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, mode.name)
         } catch (error: Exception) {
             visualFilterInstalled = false
             try {
@@ -2046,6 +2061,20 @@ class RtmpBroadcastService : Service() {
         update("Use Scene studio > Take to change the programme", delivery = DELIVERY_FAILED)
     }
 
+    /** Re-evaluate the single-pass clarity contract after a live video-source swap
+     * (e.g. silent SceneSource fallback to ScreenSource) so a grade installed for
+     * the old source never double-sharpens the new compositor path. */
+    private fun refreshVisualQuality() {
+        try {
+            val prefs = getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE)
+            applyVisualQuality(
+                intent.getStringExtra(EXTRA_VISUAL_MODE) ?: prefs.getString(VisualQualityPolicy.KEY_MODE, null),
+                intent.getStringExtra(EXTRA_VISUAL_CUSTOM) ?: prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     /**
      * Library source swap with retention. On success the new source is
      * retained (the old one was released by the library); on throw the
@@ -2062,6 +2091,7 @@ class RtmpBroadcastService : Service() {
             active.changeVideoSource(replacement)
             activeVideoSource = replacement
             bindSharedAudioEvidence(active, replacement, activeAudioSource)
+            refreshVisualQuality()
             update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
         } catch (_: Exception) {
             try {
@@ -2460,6 +2490,7 @@ class RtmpBroadcastService : Service() {
             activeProjection = newProjection
             activeProjectionCallback = projectionCallback
             activeVideoSource = newVideo
+            refreshVisualQuality()
             // Projection-bound inputs remain unknown until their replacement commits.
             if (activeAudioMode == AUDIO_MODE_MIC) bindSharedAudioEvidence(active, newVideo, activeAudioSource)
             check(!newVideo.isRunning()) { "Unexpected running replacement capture source" }
@@ -3410,7 +3441,8 @@ class RtmpBroadcastService : Service() {
             activeVideoSource = videoSource
             bindSharedAudioEvidence(stream, videoSource, audioSource)
             // Enhanced SDR: apply the persisted picture mode (Standard =
-            // no filter, byte-identical legacy path). Fail-safe inside.
+            // no extra grade filter; compositor single-pass clarity only).
+            // Fail-safe inside.
             try {
                 val prefs = getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE)
                 applyVisualQuality(

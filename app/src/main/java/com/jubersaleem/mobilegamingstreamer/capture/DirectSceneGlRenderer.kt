@@ -386,7 +386,8 @@ internal class DirectSceneGlRenderer {
                     float l2 = dot(texture2D(source, uv - vec2(texel.x, 0.0)).rgb, lumaW);
                     float l3 = dot(texture2D(source, uv + vec2(0.0, texel.y)).rgb, lumaW);
                     float l4 = dot(texture2D(source, uv - vec2(0.0, texel.y)).rgb, lumaW);
-                    float delta = clamp((l0 - (l1 + l2 + l3 + l4) * 0.25) * clarity, -0.06, 0.06);
+                    float raw = (l0 - (l1 + l2 + l3 + l4) * 0.25) * clarity;
+                    float delta = raw / (1.0 + abs(raw) / 0.06);
                     c.rgb = clamp(c.rgb + delta, 0.0, 1.0);
                 }
         """.trimIndent() else ""
