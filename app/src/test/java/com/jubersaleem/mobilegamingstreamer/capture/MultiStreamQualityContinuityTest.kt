@@ -119,12 +119,12 @@ class MultiStreamQualityContinuityTest {
         for (i in 0 until 30) {
             val now = epoch + i * period
             if (!clock.take(now, true)) continue
-            val before = clock.snapshot()
+            val previous = clock.lastPts()
             val candidate = clock.presentationNs(epoch)
             // Simulate an isolated-encoder mailbox refusing the lease on every
             // third frame, then retrying on the next due tick.
             if (i % 3 == 2) {
-                clock.restore(before)
+                clock.rollbackPresentation(previous)
                 clock.restorePending()
             } else {
                 presented += candidate

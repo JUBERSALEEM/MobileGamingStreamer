@@ -21,8 +21,8 @@ class SeniorDeepAuditWiring(unittest.TestCase):
         ):
             self.assertIn(token, clock)
         engine = (CAP / 'DualOutputEngine.kt').read_text(encoding='utf-8')
-        self.assertIn('val clockBefore = clock?.snapshot()', engine)
-        self.assertIn('if (clock != null && clockBefore != null) clock.restore(clockBefore)', engine)
+        self.assertIn('val ptsBefore = clock?.lastPts() ?: -1L', engine)
+        self.assertIn('clock?.rollbackPresentation(ptsBefore)', engine)
 
     def test_sustained_heat_verdict_survives_single_dropped_sample(self):
         asi = (CAP / 'AsiCoordinator.kt').read_text(encoding='utf-8')

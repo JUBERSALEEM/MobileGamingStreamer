@@ -33,11 +33,11 @@ class MultiStreamPortraitClarityWiring(unittest.TestCase):
                       'fun presentationNs(epochNs: Long): Long'):
             self.assertIn(token, clock)
         engine = (CAP / 'DualOutputEngine.kt').read_text(encoding='utf-8')
-        for token in ('val clockBefore = clock?.snapshot()',
+        for token in ('val ptsBefore = clock?.lastPts() ?: -1L',
                       'val ptsNs = clock?.presentationNs(sessionEpochNs) ?: 0L',
-                      'if (clock != null && clockBefore != null) clock.restore(clockBefore)'):
+                      'clock?.rollbackPresentation(ptsBefore)'):
             self.assertIn(token, engine)
-        self.assertGreaterEqual(engine.count('if (clock != null && clockBefore != null) clock.restore(clockBefore)'), 2)
+        self.assertGreaterEqual(engine.count('clock?.rollbackPresentation(ptsBefore)'), 2)
 
 
 if __name__ == '__main__':

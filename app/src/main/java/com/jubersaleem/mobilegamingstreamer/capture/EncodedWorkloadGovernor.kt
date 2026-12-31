@@ -88,7 +88,9 @@ internal class EncodedWorkloadGovernor {
                     "OS=${os ?: "unavailable"}, forecastPressure=$forecast, consumerPressure=${signal.backpressured}, " +
                     "deviceHeatPressure=$deviceHeat, multiStreamAggregatePressure=${signal.multiStreamSustainedExcess}. " +
                     "Resolution/bitrate/audio unchanged."
-                else "Encoded admission target $requested FPS; $tier. Actual delivered FPS must be measured.")
+                else "Encoded admission target $requested FPS; $tier. " +
+                    "deviceHeatPressure=$deviceHeat, multiStreamAggregatePressure=${signal.multiStreamSustainedExcess}. " +
+                    "Actual delivered FPS must be measured.")
         }
     }
 }

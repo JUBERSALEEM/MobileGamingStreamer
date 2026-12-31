@@ -20,12 +20,12 @@ internal class OutputFrameClock(fps: Int) {
     /** Number of ideal periods elapsed since [originNs] at the last accepted presentation. */
     private var periodsSinceOrigin = 0L
     /** Per-clock monotonic PTS floor, so one output's pacing never retunes another. */
-    private var lastPtsNs = -1L
+    private var lastPtsNs = -FramePacing.MIN_STEP_NS
 
     /** Render-owner-only state, including scheduling phase; not codec readback. */
     internal data class Snapshot(val periodNs: Long, val slackNs: Long, val nextDueNs: Long,
         val lastPresentNs: Long, val pendingFrame: Boolean, val presentedDueNs: Long = 0L,
-        val originNs: Long = 0L, val lastPtsNs: Long = -1L, val periodsSinceOrigin: Long = 0L)
+        val originNs: Long = 0L, val lastPtsNs: Long = -FramePacing.MIN_STEP_NS, val periodsSinceOrigin: Long = 0L)
     internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs,
         lastPresentNs, pendingFrame, presentedDueNs, originNs, lastPtsNs, periodsSinceOrigin)
     internal fun restore(state: Snapshot) {
@@ -62,8 +62,21 @@ internal class OutputFrameClock(fps: Int) {
     }
     /** Last committed PTS, for rolling back a presentation the encoder refused. */
     internal fun lastPts(): Long = lastPtsNs
-    /** A refused submission must not consume a period in this output's PTS grid. */
-    internal fun rollbackPresentation(previousPtsNs: Long) { lastPtsNs = previousPtsNs }
+    /**
+     * A refused submission did not commit its media frame: roll back the PTS
+     * floor AND the ideal period/deadline consumed by [take], so the retry
+     * presents on the exact missed period instead of skipping a 2x PTS gap.
+     * Scheduling state (nextDueNs/lastPresentNs) must stay at the post-take
+     * state so the retry remains due on the very next tick.
+     */
+    internal fun rollbackPresentation(previousPtsNs: Long) {
+        lastPtsNs = previousPtsNs
+        if (periodsSinceOrigin > 0L) {
+            periodsSinceOrigin--
+            presentedDueNs -= periodNs
+            nextDueNs = presentedDueNs + periodNs
+        }
+    }
     /** A refused handoff did not consume the pending producer frame; retry next due tick. */
     fun restorePending() { pendingFrame = true }
 
