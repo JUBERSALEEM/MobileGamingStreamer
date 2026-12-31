@@ -156,7 +156,14 @@ internal class RuntimeAdaptationCoordinator(
             action = effectiveAction,
             reason = reason,
             previewCapFps = if (memory.active) minOf(thermal.previewCapFps, 30) else thermal.previewCapFps,
-            encodedCapFps = thermal.encodedCapFps,
+            // Heat-only WARNING/CONSTRAINED trims preview and optional work, not
+            // the encoded cadence: a healthy 60 FPS encoder must stay at 60 FPS.
+            // Only genuine emergency or measured encoder pressure steps it down.
+            encodedCapFps = when (effectiveAction) {
+                Action.EMERGENCY -> thermal.encodedCapFps
+                Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)
+                else -> null
+            },
             optionalWorkOff = thermal.backgroundOff || memory.previewLimited || memory.overlayLimited || memory.effectsLimited || cpuGpu.backgroundOff,
             fpsSuggested = if (effectiveAction == Action.FPS_STEP_DOWN) advisoryFps(snapshot.streaming.targetFps) else null,
             resolutionSuggested = null,

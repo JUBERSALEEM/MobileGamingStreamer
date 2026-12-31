@@ -8,7 +8,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  */
 internal class OutputFrameClock(fps: Int) {
     private var periodNs = OutputFramePacing.periodNsFor(fps)
-    private var slackNs = minOf(1_000_000L, periodNs / 10)
+    private var slackNs = jitterSlackNs(periodNs)
     private var nextDueNs = 0L
     private var lastPresentNs = 0L
     private var pendingFrame = false
@@ -33,7 +33,7 @@ internal class OutputFrameClock(fps: Int) {
     fun setFps(fps: Int) {
         val period = OutputFramePacing.periodNsFor(fps)
         if (period == periodNs) return
-        periodNs = period; slackNs = minOf(1_000_000L, period / 10)
+        periodNs = period; slackNs = jitterSlackNs(period)
         nextDueNs = if (lastPresentNs > 0) lastPresentNs + period else 0L
     }
 
@@ -65,5 +65,18 @@ internal class OutputFrameClock(fps: Int) {
         lastPresentNs = nowNs
         pendingFrame = false
         return true
+    }
+
+    companion object {
+        /**
+         * Absorb up to 6 ms of wake jitter (at most one third of the frame period)
+         * instead of skipping an ideal 60 Hz deadline. A capture frame that arrives
+         * a few milliseconds early is latched and presented on its exact ideal
+         * deadline, so media PTS steps by exactly one period every frame (no 33 ms
+         * gaps / 30 fps stutter on a 60 fps stream). Late frames still advance past
+         * missed deadlines without a catch-up burst.
+         */
+        const val MAX_JITTER_SLACK_NS = 6_000_000L
+        internal fun jitterSlackNs(periodNs: Long): Long = minOf(MAX_JITTER_SLACK_NS, periodNs / 3)
     }
 }

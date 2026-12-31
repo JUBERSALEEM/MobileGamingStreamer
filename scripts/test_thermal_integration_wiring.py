@@ -71,7 +71,9 @@ class ThermalIntegrationWiring(unittest.TestCase):
         self.assertIn("@Synchronized fun executeSharedForceRender(", asi)
         coordinator = read(CAPTURE / "RuntimeAdaptationCoordinator.kt")
         self.assertIn("private val thermalPolicy: ThermalAdaptivePolicy", coordinator)
-        self.assertIn("encodedCapFps = thermal.encodedCapFps", coordinator)
+        self.assertIn("Action.EMERGENCY -> thermal.encodedCapFps", coordinator)
+        self.assertIn("Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)", coordinator)
+        self.assertIn("encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED", asi)
         for name in ("ThermalAdaptivePolicy.kt", "PerOutputThermalPolicy.kt", "ThermalWorkloadPolicy.kt"):
             text = read(CAPTURE / name)
             self.assertNotIn("Thread(", text)
@@ -97,7 +99,7 @@ class ThermalIntegrationWiring(unittest.TestCase):
                      "sharedEncoderMembersNeverReceiveConflictingCapsUnderDevicePressure",
                      "criticalThermalAppliesFifteenImmediatelyWithoutWaitingForSustainedWindow",
                      "missingOrStaleEvidenceNeverFabricatesPressureOrRecovery",
-                     "forecastRecoveryRequiresFreshCoolEvidenceAndSustainedCooldown",
+                     "provenCodecPressureRecoversInBoundedStepsWhenOutputReturnsToBand",
                      "alternatingWarningAndHealthyEvidenceDoesNotOscillateBetweenSixtyAndThirty",
                      "retiredSessionRejectsStaleClassicAndDualCommands",
                      "actuatorFailureRollsBackPacingAndBlocksOptimisticRecovery",

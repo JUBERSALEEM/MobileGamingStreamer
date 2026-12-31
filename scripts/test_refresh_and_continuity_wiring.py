@@ -93,6 +93,24 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertLess(engine.index("BroadcastPreviewYield.shouldDrawPreview("),
                         engine.index("nativePreview.draw(sharedTextureId"))
 
+    def test_constant_sixty_fps_is_heat_proxy_gated_and_jitter_buffered(self):
+        clock = src("OutputFrameClock.kt")
+        self.assertIn("const val MAX_JITTER_SLACK_NS = 6_000_000L", clock)
+        self.assertIn("internal fun jitterSlackNs(periodNs: Long): Long = minOf(MAX_JITTER_SLACK_NS, periodNs / 3)", clock)
+        governor = src("EncodedWorkloadGovernor.kt")
+        self.assertIn("val encoderBelowBand: Boolean = false", governor)
+        self.assertIn("val codecPressure = signal.backpressured || signal.encoderBelowBand", governor)
+        self.assertIn("val pressure = codecPressure || osThermalPressure", governor)
+        self.assertIn("val coolWindowMs = if (h.thermal && os != null) 120_000L else 30_000L", governor)
+        coordinator = src("RuntimeAdaptationCoordinator.kt")
+        self.assertIn("Action.EMERGENCY -> thermal.encodedCapFps", coordinator)
+        self.assertIn("Action.FPS_STEP_DOWN -> advisoryFps(snapshot.streaming.targetFps)", coordinator)
+        asi = src("AsiCoordinator.kt")
+        self.assertIn("encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED", asi)
+        tests = ROOT / "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture"
+        self.assertIn("fun provenCodecDeficitStepsDownAndRecoversInBoundedSteps()",
+                      (tests / "EncodedWorkloadGovernorTest.kt").read_text(encoding="utf-8"))
+
     def test_broadcast_stall_yield_and_dropped_idr_escalation_fix(self):
         yield_src = src("BroadcastPreviewYield.kt")
         self.assertIn("const val MAX_LAG_NS = 16_000_000L", yield_src)

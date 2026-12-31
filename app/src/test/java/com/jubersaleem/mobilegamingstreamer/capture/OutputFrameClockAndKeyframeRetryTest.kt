@@ -22,6 +22,19 @@ class OutputFrameClockAndKeyframeRetryTest {
         }
     }
 
+    @Test fun constantSixtyFpsCadenceSurvivesThreeMillisecondCaptureJitter() {
+        val clock = OutputFrameClock(60)
+        val period = OutputFramePacing.periodNsFor(60)
+        val origin = 1_000_000_000L
+        val deadlines = mutableListOf<Long>()
+        for (i in 0 until 600) {
+            val jitter = when (i % 3) { 0 -> 3_000_000L; 1 -> -2_000_000L; else -> 0L }
+            if (clock.take(origin + i * period + jitter, true)) deadlines += clock.lastPresentedDueNs()
+        }
+        assertEquals(600, deadlines.size)
+        for (i in 1 until deadlines.size) assertEquals("constant 60 Hz step at $i", period, deadlines[i] - deadlines[i - 1])
+    }
+
     @Test fun restorePendingRetriesRefusedHandoffBeforeStaticRepeatFloor() {
         val clock = OutputFrameClock(60)
         val period = OutputFramePacing.periodNsFor(60)

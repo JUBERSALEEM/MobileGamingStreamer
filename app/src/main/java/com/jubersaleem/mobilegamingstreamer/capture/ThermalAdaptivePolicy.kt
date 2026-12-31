@@ -127,8 +127,8 @@ internal class ThermalAdaptivePolicy(
                 if (headroom != null) "constrained thermal pressure (${(headroom * 100).toInt()}% headroom): preview ${constrainedPreviewCap} FPS cap; background/effects stopped"
                 else "constrained thermal pressure: preview ${constrainedPreviewCap} FPS cap; background/effects stopped")
             Level.WARNING -> decision(Level.WARNING, false, true, constrainedPreviewCap, encodedCap,
-                if (sustainedHeat) "sustained aggregate multi-stream heat (device heat proxies): preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $encodedCap FPS; optional effects stopped"
-                else "thermal warning: preview limited to ${constrainedPreviewCap} FPS and encoded admission capped at $encodedCap FPS; optional effects stopped")
+                if (sustainedHeat) "sustained aggregate multi-stream heat (device heat proxies): preview limited to ${constrainedPreviewCap} FPS and optional effects stopped; encoded FPS preserved while measured output is healthy"
+                else "thermal warning: preview limited to ${constrainedPreviewCap} FPS and optional effects stopped; encoded FPS preserved while measured output is healthy")
             Level.NORMAL -> decision(Level.NORMAL, false, false, defaultPreviewCap, null,
                 "thermal evidence healthy; no adaptation required")
         }

@@ -24,7 +24,7 @@ class MultiStreamHeatAdvisoryTest {
         )
     )
 
-    @Test fun freshSustainedHeatEscalatesAfterSustainedWindowAndCapsEncodedAdmission() {
+    @Test fun freshSustainedHeatBoundsOptionalWorkAfterSustainedWindowWithoutLoweringHealthyEncodedFps() {
         val evidence = RuntimePerformanceEvidence(7L)
         val bridge = RuntimeAdaptationBridge(7L)
         val snapshot = evidence.snapshot(10_000L, evidence(10_000L, sustainedHeatPressure = true))
@@ -36,15 +36,15 @@ class MultiStreamHeatAdvisoryTest {
             thermalStatusAtMs = 10_000L
             sustainedHeatPressure = true
         })
-        // First 10 s sample arms sustained pressure; encoded cap bites once sustained.
+        // First 10 s sample arms sustained pressure; optional work is trimmed,
+        // encoded FPS stays at the user's 60 FPS target while proven healthy.
         assertEquals(ThermalAdaptivePolicy.Level.WARNING, decision.thermalLevel)
-        assertNotNull(decision.encodedCapFps)
-        assertTrue(decision.encodedCapFps!! <= 30)
+        assertNull(decision.encodedCapFps)
 
         val coordinator = RuntimeAdaptationCoordinator()
         val sustainedDecision = coordinator.evaluate(25_000L, snapshot)
         assertEquals(ThermalAdaptivePolicy.Level.WARNING, sustainedDecision.thermalLevel)
-        assertEquals(24, sustainedDecision.encodedCapFps)
+        assertNull(sustainedDecision.encodedCapFps)
         assertEquals(30, sustainedDecision.previewCapFps)
         assertTrue(sustainedDecision.optionalWorkOff)
     }

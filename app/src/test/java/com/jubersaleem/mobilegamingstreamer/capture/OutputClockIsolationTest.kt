@@ -9,10 +9,12 @@ class OutputClockIsolationTest {
     @Test fun earlyArrivalSurvivesUntilDeadlineWithoutAnotherCaptureNotification() {
         val clock = OutputFrameClock(60)
         assertTrue(clock.take(1_000_000_000L, true))
-        org.junit.Assert.assertFalse(clock.take(1_015_000_000L, true))
-        // 0.5.70 discarded this notification; the next poll incorrectly treated
-        // it as static content and waited for a100ms repeat or another capture.
-        assertTrue(clock.take(1_016_666_667L, false))
+        // A 3.7 ms early 60 Hz notification is inside the ~5.56 ms jitter slack:
+        // it is accepted on its exact ideal deadline instead of skipping a frame
+        // and creating a 33 ms PTS gap. 0.5.70 discarded this notification; the
+        // next poll incorrectly treated it as static content and waited 100 ms.
+        assertTrue(clock.take(1_013_000_000L, true))
+        assertEquals(1_016_666_667L, clock.lastPresentedDueNs())
         org.junit.Assert.assertFalse(clock.take(1_017_000_000L, false))
     }
     @Test fun jitteredSixtyFpsNotificationsDoNotBecomeThirtyFpsOnIdlePolls() {

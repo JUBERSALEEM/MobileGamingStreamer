@@ -198,17 +198,18 @@ class ThermalControlIntegrationTest {
             policy.update(50_000L, evidenceSnapshot(50_000L, sessionStale = true)).level)
     }
 
-    @Test fun forecastRecoveryRequiresFreshCoolEvidenceAndSustainedCooldown() {
+    @Test fun provenCodecPressureRecoversInBoundedStepsWhenOutputReturnsToBand() {
         val governor = EncodedWorkloadGovernor()
-        val signal = EncodedWorkloadGovernor.Signal("shared", 60, false)
-        assertEquals(60, governor.update(0, null, null, 0.95f, listOf(signal)).getValue("shared").fps)
-        assertEquals(30, governor.update(10_000L, null, null, 0.95f, listOf(signal)).getValue("shared").fps)
-        // Stale forecast does not restore quality.
-        assertEquals(30, governor.update(200_000L, 0, 200_000L, null, listOf(signal)).getValue("shared").fps)
-        // Fresh cool evidence starts recovery only after the 120 s cool window.
-        assertEquals(30, governor.update(210_000L, 0, 210_000L, 0.4f, listOf(signal)).getValue("shared").fps)
-        assertEquals(45, governor.update(330_000L, 0, 330_000L, 0.4f, listOf(signal)).getValue("shared").fps)
-        assertEquals(60, governor.update(450_000L, 0, 450_000L, 0.4f, listOf(signal)).getValue("shared").fps)
+        val pressured = EncodedWorkloadGovernor.Signal("shared", 60, false, encoderBelowBand = true)
+        val healthy = EncodedWorkloadGovernor.Signal("shared", 60, false)
+        assertEquals(60, governor.update(0, null, null, 0.95f, listOf(pressured)).getValue("shared").fps)
+        assertEquals(30, governor.update(10_000L, null, null, 0.95f, listOf(pressured)).getValue("shared").fps)
+        // Stale heat evidence does not restore quality on its own.
+        assertEquals(30, governor.update(200_000L, 0, 200_000L, null, listOf(healthy)).getValue("shared").fps)
+        // Proven cool evidence restores one step per 30 s (60 -> 45 -> 60), never a jump.
+        assertEquals(30, governor.update(210_000L, 0, 210_000L, 0.4f, listOf(healthy)).getValue("shared").fps)
+        assertEquals(45, governor.update(230_000L, 0, 230_000L, 0.4f, listOf(healthy)).getValue("shared").fps)
+        assertEquals(60, governor.update(260_000L, 0, 260_000L, 0.4f, listOf(healthy)).getValue("shared").fps)
     }
 
     @Test fun alternatingWarningAndHealthyEvidenceDoesNotOscillateBetweenSixtyAndThirty() {

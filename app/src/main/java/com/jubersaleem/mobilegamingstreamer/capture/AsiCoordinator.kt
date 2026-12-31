@@ -930,8 +930,11 @@ internal class AsiCoordinator(
                 aggregatePixelsPerSecond, multiStreamSustainedExcess)
         }, deviceHeat = deviceHeatPressure)
         val fps = encodedPolicy.update(now, status, statusAt, headroom, samples.map {
+            // Demand-gated local codec deficit only: never treat low static-scene
+            // cadence as encoder overload. Static repeat frames keep demand alive.
             EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,
-                aggregatePixelsPerSecond, multiStreamSustainedExcess)
+                aggregatePixelsPerSecond, multiStreamSustainedExcess,
+                encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED)
         }, deviceHeat = deviceHeatPressure)
         val plan = updateGroups(now, samples.map {
             GroupInput(it.id, it.requestedFps, if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps,

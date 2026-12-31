@@ -29,7 +29,7 @@ class MultiStreamThermalOptimizationTest {
         return asi.evaluateWorkload(now, samples, true, AudioEncodedProgress.State.LOCAL_PROGRESS)
     }
 
-    @Test fun sustainedAggregateMultiStreamPressureReducesBothHealthyGroupsWithoutBackpressure() {
+    @Test fun sustainedAggregateMultiStreamPressureBoundsSpeculativeWorkWithoutLoweringHealthySixtyFps() {
         val asi = AsiCoordinator()
         val samples = listOf(sample("a"), sample("b"))
         // Same mild OS warning + forecast on all ticks; neither stream backpressured.
@@ -37,10 +37,9 @@ class MultiStreamThermalOptimizationTest {
         val at5s = tick(asi, 5_000L, 2, 0.75f, samples)
         assertEquals(60, at5s.plan.groups.getValue("a").commandedFps)
         val at10s = tick(asi, 10_000L, 2, 0.75f, samples)
-        assertEquals(30, at10s.plan.groups.getValue("a").commandedFps)
-        assertEquals(30, at10s.plan.groups.getValue("b").commandedFps)
-        // Sustained device-wide aggregate excess bounds speculative work on every
-        // active group (a single slow consumer would only affect its own slots).
+        // Heat proxies bound optional work, not a proven-healthy 60 FPS encoder.
+        assertEquals(60, at10s.plan.groups.getValue("a").commandedFps)
+        assertEquals(60, at10s.plan.groups.getValue("b").commandedFps)
         assertEquals(1, at10s.plan.groups.getValue("a").commandedSlots)
         assertEquals(1, at10s.plan.groups.getValue("b").commandedSlots)
         assertTrue(at10s.explanations.getValue("a").contains("multiStreamAggregatePressure=true"))
@@ -76,7 +75,7 @@ class MultiStreamThermalOptimizationTest {
         assertFalse(detector.update(20_000L, light, true, true))
     }
 
-    @Test fun hotBatteryAndHighEstimatedCpuEscalateMultiStreamEncodedAdmission() {
+    @Test fun hotBatteryAndHighEstimatedCpuBoundOptionalWorkWithoutLoweringHealthySixtyFps() {
         val asi = AsiCoordinator()
         val samples = listOf(sample("a"), sample("b"))
         // OS status unavailable / cool; fresh battery proxy 45.0 C and CPU estimate 100%.
@@ -84,23 +83,22 @@ class MultiStreamThermalOptimizationTest {
         assertEquals(60, tick(asi, 0L, null, null, samples).plan.groups.getValue("a").commandedFps)
         asi.observeVitals(10_000L, batteryTempDeciC = 450, processCpuPercent = 100f)
         val pressured = tick(asi, 10_000L, null, null, samples)
-        assertEquals(30, pressured.plan.groups.getValue("a").commandedFps)
-        assertEquals(30, pressured.plan.groups.getValue("b").commandedFps)
+        assertEquals(60, pressured.plan.groups.getValue("a").commandedFps)
+        assertEquals(60, pressured.plan.groups.getValue("b").commandedFps)
+        assertEquals(1, pressured.plan.groups.getValue("a").commandedSlots)
         assertTrue(pressured.explanations.getValue("a").contains("deviceHeatPressure=true"))
     }
 
-    @Test fun deviceHeatRecoveryUsesGradualGovernorCooldown() {
+    @Test fun deviceHeatProxyNeverStepsDownEncodedCadence() {
         val governor = EncodedWorkloadGovernor()
         val signals = listOf(EncodedWorkloadGovernor.Signal("a", 60, false),
             EncodedWorkloadGovernor.Signal("b", 60, false))
         assertEquals(60, governor.update(0L, null, null, null, signals, deviceHeat = true).getValue("a").fps)
-        assertEquals(30, governor.update(10_000L, null, null, null, signals, deviceHeat = true).getValue("a").fps)
-        assertEquals(30, governor.update(20_000L, 0, 20_000L, 0.2f, signals).getValue("a").fps)
-        assertEquals(45, governor.update(140_000L, 0, 140_000L, 0.2f, signals).getValue("a").fps)
+        assertEquals(60, governor.update(10_000L, null, null, null, signals, deviceHeat = true).getValue("a").fps)
         assertEquals(60, governor.update(260_000L, 0, 260_000L, 0.2f, signals).getValue("a").fps)
     }
 
-    @Test fun smartAutoThermalWarningEncodedCapClampsBothDualGroups() {
+    @Test fun smartAutoThermalWarningTrimsOptionalWorkButPreservesSixtyFpsEncoding() {
         val coordinator = RuntimeAdaptationCoordinator()
         val now = 20_000L
         val inputs = RuntimeAdaptationBridge.Inputs().apply {
@@ -111,20 +109,14 @@ class MultiStreamThermalOptimizationTest {
             memoryLow = false; memoryAtMs = now
             availMemoryBytes = 2_000_000_000L; totalMemoryBytes = 4_000_000_000L
         }
-        // Fresh warning evidence drives ThermalAdaptivePolicy to a 30 FPS encoded cap.
+        // Fresh warning evidence trims preview/optional work, NOT a healthy 60 FPS encoder.
         val decision = RuntimeAdaptationBridge(1L, coordinator = coordinator).evaluate(now, inputs)
-        val advisoryCap = SmartAutoAdvisory.encodedCap(decision)
-        assertEquals(30, advisoryCap)
-        // Mirrors ThermalWorkloadMonitor.effectiveEncodedCap applied in DualOutputEngine.
-        fun effective(commanded: Int) = minOf(commanded, checkNotNull(advisoryCap))
-        assertEquals(30, effective(60))
-        assertEquals(30, effective(45))
-        assertEquals(15, effective(15))
+        assertNull(SmartAutoAdvisory.encodedCap(decision))
+        assertEquals(30, decision.previewCapFps)
         assertEquals(RuntimeAdaptationCoordinator.Action.OPTIONAL_WORK_OFF, decision.action)
         assertTrue(decision.thermalLevel != ThermalAdaptivePolicy.Level.NORMAL)
-        // WARNING applies the encoded cap without claiming critical emergency.
-        assertFalse(SmartAutoAdvisory.optionalWorkOff(decision))
-        assertTrue(SmartAutoAdvisory.sceneEffectsAllowed(decision))
+        assertTrue(SmartAutoAdvisory.optionalWorkOff(decision))
+        assertFalse(SmartAutoAdvisory.sceneEffectsAllowed(decision))
     }
 
     @Test fun criticalStartupEvidenceRefusesNewGpuAndCodecAllocation() {

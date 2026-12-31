@@ -22,7 +22,7 @@ class MultiStreamThermalOptimizationWiring(unittest.TestCase):
         self.assertIn("private val multiStreamThermalPressure = MultiStreamThermalPressure()", coordinator)
         self.assertIn("multiStreamThermalPressure.update(now, samples,\n            deviceThermalPressure, deviceHeatPressure)", coordinator)
         self.assertIn("PerOutputThermalPolicy.Signal(it.id, it.pixelsPerSecond, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess)", coordinator)
-        self.assertIn("EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess)", coordinator)
+        self.assertIn("EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured,\n                aggregatePixelsPerSecond, multiStreamSustainedExcess,\n                encoderBelowBand = it.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED)", coordinator)
         self.assertIn("}, deviceHeat = deviceHeatPressure)", coordinator)
         self.assertIn("multiStreamThermalPressure.reset()", coordinator)
 
@@ -36,9 +36,10 @@ class MultiStreamThermalOptimizationWiring(unittest.TestCase):
         governor = read("EncodedWorkloadGovernor.kt")
         self.assertIn("val multiStreamSustainedExcess: Boolean = false", governor)
         self.assertIn("deviceHeat: Boolean = false", governor)
-        self.assertIn("deviceHeat || signal.multiStreamSustainedExcess", governor)
+        self.assertIn("val pressure = codecPressure || osThermalPressure", governor)
         self.assertIn("multiStreamAggregatePressure=${signal.multiStreamSustainedExcess}", governor)
         self.assertIn("120_000", governor)
+        self.assertIn("val coolWindowMs = if (h.thermal && os != null) 120_000L else 30_000L", governor)
 
         mailbox = read("PerOutputThermalPolicy.kt")
         self.assertIn("val aggregateExcess = signals.any { it.multiStreamSustainedExcess }", mailbox)
