@@ -129,8 +129,13 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("if (keyframeRetry.onAwaiting(nowDrainMs)) requestKeyframe()", pipeline)
         self.assertIn("lastKeyframeRequestError = error.javaClass.simpleName", pipeline)
         self.assertIn("keyframeWithheldMs=${pipeline.output.keyframeWithheldMs(", src("DualOutputEngine.kt"))
-        # No speculative edits to backlog or ABR thresholds before device evidence.
+        # No speculative edits to backlog or ABR thresholds before device evidence;
+        # soft shedding only protects the IDR reference chain.
         self.assertIn("const val AUDIO_PACKETS_PER_SECOND = 47", src("VideoBacklogPolicy.kt"))
+        self.assertIn("if (!isKeyframe && cadence % 4 == 0)", src("VideoBacklogPolicy.kt"))
+        self.assertIn("fun softSheddingNeverDropsAKeyframe()",
+                      (ROOT / "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/VideoBacklogPolicyTest.kt")
+                      .read_text(encoding="utf-8"))
         self.assertIn("val downTicks: Int = 3", src("SustainableAbrPolicy.kt"))
 
 

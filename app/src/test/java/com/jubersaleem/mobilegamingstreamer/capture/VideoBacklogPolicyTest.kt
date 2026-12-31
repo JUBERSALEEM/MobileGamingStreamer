@@ -84,6 +84,18 @@ class VideoBacklogPolicyTest {
     }
 
     @Test
+    fun softSheddingNeverDropsAKeyframe() {
+        val p = policy()
+        val soft = (high * 3) / 4
+        // Every fourth frame lands on the drop cadence; an IDR must still pass.
+        for (i in 1..16) {
+            val isKeyframe = i % 4 == 0
+            assertEquals("frame $i", Action.SEND, p.onVideoFrame(soft, isKeyframe = isKeyframe))
+        }
+        assertEquals(0L, p.droppedFrames)
+    }
+
+    @Test
     fun softSheddingRecoversImmediatelyWhenQueueDrains() {
         val p = policy()
         val soft = (high * 3) / 4

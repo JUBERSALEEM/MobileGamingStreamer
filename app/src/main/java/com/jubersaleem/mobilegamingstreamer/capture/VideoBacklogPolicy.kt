@@ -13,9 +13,9 @@ package com.jubersaleem.mobilegamingstreamer.capture
  *
  * Behaviour:
  * - Below the soft high-water mark every frame is sent normally.
- * - At or above the soft mark, one in four video frames is shed to drain a
+ * - At or above the soft mark, one in four delta frames is shed to drain a
  *   developing backlog without a visible freeze and without breaking the
- *   reference chain (an IDR is NOT forced). Audio is never dropped.
+ *   reference chain (IDRs are never shed and no IDR is forced). Audio is never dropped.
  * - At the hard mark, video is fully withheld and the encoder is asked for a
  *   keyframe once. Sending resumes only at a keyframe AND a queue at or below
  *   the low-water mark; the gap between the marks prevents flapping.
@@ -72,7 +72,11 @@ class VideoBacklogPolicy(
                 // delta frame does not break the reference chain, so no IDR
                 // is requested and audio stays untouched.
                 cadence++
-                if (cadence % 4 == 0) {
+                // Never shed a sync frame: dropping an IDR here leaves the
+                // receiver with a broken reference chain until the next GOP
+                // (up to 4 s), showing as a frozen frame / yellow macroblock
+                // garbage followed by a sudden clear picture.
+                if (!isKeyframe && cadence % 4 == 0) {
                     droppedFrames++
                     return Action.DROP
                 }
