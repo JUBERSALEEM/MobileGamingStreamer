@@ -1214,7 +1214,11 @@ internal class OutputPipeline(
         val nowDrainMs = android.os.SystemClock.elapsedRealtime()
         Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
         val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-        if (isKeyframe) keyframeRetry.onKeyframeOrResume()
+        // The retry timer is intentionally NOT reset here: an encoded IDR can be
+        // dropped by VideoBacklogPolicy while the transport is still awaiting a
+        // sync frame. Resetting the escalation timer on that dropped IDR pauses
+        // bounded keyframe retries for another 500ms-1s and creates multi-second
+        // freeze-then-pop cycles. See onKeyframeOrResume() on SUBMITTED below.
         if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
         if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
             Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
@@ -1268,6 +1272,7 @@ internal class OutputPipeline(
                             buffer.limit(info.offset + info.size)
                             client.sendVideo(buffer, info)
                             awaitingKeyframe = false
+                            if (isKeyframe) keyframeRetry.onKeyframeOrResume()
                         }
                         if (submitted != EncoderFrameAdmission.Result.SUBMITTED) {
                             Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)

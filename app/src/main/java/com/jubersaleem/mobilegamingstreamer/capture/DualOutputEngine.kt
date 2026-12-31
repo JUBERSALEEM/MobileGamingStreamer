@@ -218,6 +218,7 @@ internal class DualOutputEngine(
     private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
     private val activeOutputClocks = ConcurrentHashMap<String, OutputFrameClock>()
     @Volatile private var lastRenderFps: Double = 0.0
+    @Volatile private var previewSkippedForBroadcast = 0L
 
     /** Explicit ADB-dumps-only snapshot. Source-level counters, never receiver proof. */
     @Synchronized fun continuityDiagnostics(): String {
@@ -237,7 +238,9 @@ internal class DualOutputEngine(
         }
         return "renderFps=${"%.1f".format(java.util.Locale.US, lastRenderFps)}," +
             "displayMaxPreviewFps=${ThermalWorkloadMonitor.displayMaxPreviewFps}," +
-            "previewFps=${ThermalWorkloadMonitor.previewFps},outputs=[${snapshot.joinToString("; ")}]"
+            "previewFps=${ThermalWorkloadMonitor.previewFps}," +
+            "previewSkippedForBroadcast=$previewSkippedForBroadcast," +
+            "outputs=[${snapshot.joinToString("; ")}]"
     }
     private fun activeGroupProfile(groupId: String): DestinationProfile =
         synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId }?.profile }
@@ -2788,10 +2791,6 @@ internal class DualOutputEngine(
                 }
                 continue
             }
-            // Phase 2: the local monitor follows its own display-refresh-aware,
-            // thermally capped clock instead of being hostage to the slowest
-            // broadcast output's submission. NativeScenePreview gates GPU work.
-            nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
             // 2b. Each output is presented at its own configured frame rate. A
             //     new capture frame that arrives sooner than an output's period
             //     is skipped for that output only; the latch above keeps the
@@ -2813,6 +2812,7 @@ internal class DualOutputEngine(
 
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
+            var allBroadcastSubmitted = true
             var dueIndex = 0
             while (dueIndex < duePipelines.size) {
                 val pipeline = duePipelines[dueIndex++]
@@ -2838,11 +2838,13 @@ internal class DualOutputEngine(
                         workloadSubmissions[pipeline.id] = (workloadSubmissions[pipeline.id] ?: 0L) + 1
                         drewAny = true
                     } else {
+                        allBroadcastSubmitted = false
                         // Refused lease / stale frame: keep producer frame pending so the
                         // next due tick retries promptly instead of falling to the repeat floor.
                         outputClocks[pipeline.id]?.restorePending()
                     }
                 } catch (error: Exception) {
+                    allBroadcastSubmitted = false
                     outputFaulted(pipeline.id, "render failed (${error.javaClass.simpleName})", EncoderFailureCategory.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 } finally {
@@ -2850,6 +2852,14 @@ internal class DualOutputEngine(
                 }
             }
             if (drewAny) frames++
+            // Optional monitor yields to live broadcast: it never spends GL/fence
+            // work on the render owner when an output was refused or the owner is
+            // behind its ideal presentation deadline. Display-refresh cap unchanged.
+            if (BroadcastPreviewYield.shouldDrawPreview(nowNs, sessionEpochNs, ptsNs, allBroadcastSubmitted)) {
+                nativePreview.draw(sharedTextureId, producerTextureTransform, sourceWidth, sourceHeight)
+            } else {
+                previewSkippedForBroadcast++
+            }
 
             val now = android.os.SystemClock.elapsedRealtime()
             val elapsed = now - windowStart

@@ -87,6 +87,24 @@ class RefreshAndContinuityWiringTest(unittest.TestCase):
         self.assertIn("if (!frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(),", preview)
         self.assertLess(preview.index("if (!frameClock.take("),
                         preview.index("NativeScenePreviewRegistry.publishCapture("))
+        # Broadcast submission owns the render owner; optional preview runs after it.
+        self.assertLess(engine.index("if (drewAny) frames++"),
+                        engine.index("BroadcastPreviewYield.shouldDrawPreview("))
+        self.assertLess(engine.index("BroadcastPreviewYield.shouldDrawPreview("),
+                        engine.index("nativePreview.draw(sharedTextureId"))
+
+    def test_broadcast_stall_yield_and_dropped_idr_escalation_fix(self):
+        yield_src = src("BroadcastPreviewYield.kt")
+        self.assertIn("const val MAX_LAG_NS = 16_000_000L", yield_src)
+        self.assertIn("if (!allBroadcastSubmitted) return false", yield_src)
+        engine = src("DualOutputEngine.kt")
+        self.assertIn("var allBroadcastSubmitted = true", engine)
+        self.assertIn("allBroadcastSubmitted = false", engine)
+        self.assertIn("previewSkippedForBroadcast++", engine)
+        self.assertIn("previewSkippedForBroadcast=$previewSkippedForBroadcast", engine)
+        pipeline = src("OutputPipeline.kt")
+        self.assertNotIn("if (isKeyframe) keyframeRetry.onKeyframeOrResume()\n        if (!suspended", pipeline)
+        self.assertIn("awaitingKeyframe = false\n                            if (isKeyframe) keyframeRetry.onKeyframeOrResume()", pipeline)
 
     def test_phase_three_ideal_deadline_pending_restore_and_capture_age(self):
         clock = src("OutputFrameClock.kt")
