@@ -66,7 +66,7 @@ class StreamScreenStructureTest {
         assertFalse("destination picker must not repeat on the Advanced page", pages.contains("StreamDestinationSection("))
         assertFalse("Manual RTMP form must not repeat on the Advanced page", pages.contains("Manual RTMP setup"))
         assertTrue("streaming mode moved here", pages.contains("onSelectStreamingMode"))
-        assertTrue("video profile stays", pages.contains("ClaySectionLabel(\"Video profile\")"))
+        assertTrue("video profile stays", pages.contains("ClaySectionLabel(\"Video profile\","))
         assertTrue("per-destination profile editor stays", pages.contains("DestinationProfileEditorCard("))
     }
 
@@ -78,7 +78,7 @@ class StreamScreenStructureTest {
         val start = pages.indexOf("fun StreamWorkspacePage(")
         assertTrue(start >= 0)
         val body = pages.substring(start, pages.indexOf("\n}\n", start))
-        val detailed = body.indexOf("ClaySectionLabel(\"Detailed video\")")
+        val detailed = body.indexOf("ClaySectionLabel(\"Detailed video\"")
         assertTrue("the detailed section must exist", detailed > 0)
         assertTrue("the basics come before the detailed section", body.indexOf("\"Resolution\"") in 0 until detailed)
         assertTrue("the frame rate is a basic", body.indexOf("\"Frame rate\"") in 0 until detailed)
@@ -118,7 +118,7 @@ class StreamScreenStructureTest {
         assertTrue(body.contains("onOpenStartupGuide"))
         assertTrue(body.contains("onConnectYouTube"))
         assertTrue(body.contains("Configuration only; encoder preparation follows consent."))
-        assertTrue(body.contains("relief = ClayRelief.Concave"))
+        assertTrue(body.contains("ClayStatusPill("))
     }
 
     @Test
@@ -126,7 +126,7 @@ class StreamScreenStructureTest {
         // Restored, not deleted: audio source (detailed section, read-only) and
         // the encoder test (Settings > Advanced). Duplicate GO LIVE stays removed.
         val pages = src("StudioPages.kt")
-        assertTrue(pages.contains("ClaySectionLabel(\"Audio source\")"))
+        assertTrue(pages.contains("ClaySectionLabel(\"Audio source\","))
         assertTrue(pages.contains("audioModeLabel(audioMode)"))
         val advanced = src("AdvancedSettingsPage.kt")
         assertTrue(advanced.contains("\"START TEST\""))

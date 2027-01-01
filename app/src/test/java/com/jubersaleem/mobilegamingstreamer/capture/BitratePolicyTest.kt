@@ -78,7 +78,7 @@ class BitratePolicyTest {
     fun stepDownNamesNearestLowerPreset() {
         val suggestion = BitratePolicy.stepDownSuggestion("1080p", 30, 10_000_000, true)
         assertTrue(suggestion!!.contains("8 Mbps"))
-        assertTrue(suggestion.contains("6 Mbps"))
+        assertTrue(suggestion.contains("profile minimum 4 Mbps"))
     }
 
     @Test

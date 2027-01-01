@@ -23,10 +23,11 @@ class EncodedWorkloadGovernorTest {
         g.update(0, 4, 0, null, listOf(signal()))
         assertEquals(15, g.update(200_000, null, null, null, listOf(signal())).getValue("a").fps)
         g.update(210_000, 0, 210_000, null, listOf(signal()))
-        assertEquals(15, g.update(229_999, 0, 229_999, null, listOf(signal())).getValue("a").fps)
-        assertEquals(30, g.update(230_000, 0, 230_000, null, listOf(signal())).getValue("a").fps)
-        assertEquals(45, g.update(260_000, 0, 260_000, null, listOf(signal())).getValue("a").fps)
-        assertEquals(60, g.update(290_000, 0, 290_000, null, listOf(signal())).getValue("a").fps)
+        // OS-confirmed thermal recovery keeps the cautious 120 s step per rung.
+        assertEquals(15, g.update(319_999, 0, 319_999, null, listOf(signal())).getValue("a").fps)
+        assertEquals(30, g.update(320_000, 0, 320_000, null, listOf(signal())).getValue("a").fps)
+        assertEquals(45, g.update(440_000, 0, 440_000, null, listOf(signal())).getValue("a").fps)
+        assertEquals(60, g.update(560_000, 0, 560_000, null, listOf(signal())).getValue("a").fps)
     }
     @Test fun provenCodecDeficitStepsDownAndRecoversInBoundedSteps() {
         val g = EncodedWorkloadGovernor()
@@ -101,7 +102,10 @@ class EncodedWorkloadGovernorTest {
         val d = g.update(10_000, null, null, 0.95f, listOf(sig)).getValue("a")
         assertEquals(30, d.fps)
         assertEquals(EncodedWorkloadGovernor.Tier.NORMAL, d.tier)
-        assertTrue(d.message.contains("forecastPressure=true"))
+        // Forecast heat remains a diagnostic/optional-work proxy, never an
+        // encoded admission constraint.
+        assertTrue(d.message.contains("Encoded admission target 30 FPS"))
+        assertFalse(d.message.contains("forecastPressure=true"))
     }
     @Test fun forecastPressureNeverDowngradesSixtyFpsOutput() {
         val g = EncodedWorkloadGovernor()

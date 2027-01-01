@@ -19,9 +19,13 @@ class CaptureResizeRegressionTest {
         assertTrue(engine.contains("captureSizes.clear()"))
         val resize = engine.substringAfter("private fun applyPendingCaptureSize(")
             .substringBefore("private fun drawPipeline(")
-        assertTrue(resize.indexOf("capture.setSurface(null)") < resize.indexOf("replaceCaptureSurface(size.width, size.height)"))
-        assertTrue(resize.indexOf("replaceCaptureSurface(size.width, size.height)") < resize.indexOf("capture.resize("))
-        assertTrue(resize.indexOf("capture.resize(") < resize.indexOf("capture.setSurface(checkNotNull(captureSurface))"))
+        // Atomic swap: no intervening setSurface(null) blanking gap; the fresh
+        // queue is installed before the producer is reattached.
+        assertFalse(resize.contains("capture.setSurface(null)"))
+        assertTrue(resize.indexOf("capture.resize(size.width, size.height, densityDpi)") <
+            resize.indexOf("replaceCaptureSurface(size.width, size.height"))
+        assertTrue(resize.indexOf("replaceCaptureSurface(size.width, size.height") <
+            resize.indexOf("capture.setSurface(checkNotNull(captureSurface))"))
         assertTrue(engine.contains("captureConsumerFence.accepts(texture)"))
         assertTrue(engine.contains("captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival))"))
         // Preserve resize-to-watchdog wiring, but assert the corrected semantics:

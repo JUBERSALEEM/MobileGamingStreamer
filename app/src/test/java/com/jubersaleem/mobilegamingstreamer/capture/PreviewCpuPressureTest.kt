@@ -31,7 +31,7 @@ class PreviewCpuPressureTest {
         val policy = PreviewCpuPressure()
         policy.observe(0, 400f, 4); policy.observe(10_000, null, 4)
         policy.observe(20_000, 400f, 4); policy.observe(30_000, 300f, null)
-        assertEquals(60, policy.previewCap())
+        assertEquals(RefreshRatePolicy.MAX_DISPLAY_FPS, policy.previewCap())
     }
     @Test fun coordinatorAppliesCpuPressureToPreviewAndPreservesItAcrossSessions() {
         val asi = AsiCoordinator()

@@ -40,10 +40,14 @@ class RefreshRatePolicyTest {
     @Test fun thermalPolicyRecoversToDisplayRefreshCeilingNotHardcodedSixty() {
         val p = ThermalWorkloadPolicy(120)
         assertEquals(120, p.update(0, 0, 0.2f).previewFps)
-        assertEquals(30, p.update(10_000, 3, null).previewFps)
-        assertEquals(15, p.update(12_000, 4, null).previewFps)
-        assertEquals(15, p.update(132_000, 0, 0.2f).previewFps)
-        assertEquals(120, p.update(133_000, 0, 0.2f).previewFps)
+        // A single warning sample only starts the pressure clock; 30 FPS needs
+        // sustained warning pressure (10 s). Critical evidence applies at once.
+        assertEquals(120, p.update(10_000, 3, null).previewFps)
+        assertEquals(30, p.update(20_000, 3, null).previewFps)
+        assertEquals(15, p.update(22_000, 4, null).previewFps)
+        // Cool evidence starts a 120 s recovery window before restoring.
+        assertEquals(15, p.update(142_000, 0, 0.2f).previewFps)
+        assertEquals(120, p.update(262_000, 0, 0.2f).previewFps)
     }
 
     @Test fun previewClockAdmitsFullDisplayRefreshRateWhenCapAllows() {
