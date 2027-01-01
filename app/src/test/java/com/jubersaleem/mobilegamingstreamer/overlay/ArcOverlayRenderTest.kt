@@ -22,9 +22,9 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w800dp-h480dp-mdpi")
 class ArcOverlayRenderTest {
-    @Test fun actualPillAndFiveTabsRenderWithoutReplacingStateOwners() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.CLAY)
-    @Test fun actualGlassPillAndFiveTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS)
-    @Test fun actualNeuPillAndFiveTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
+    @Test fun actualPillAndThreeTabsRenderWithoutReplacingStateOwners() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.CLAY)
+    @Test fun actualGlassPillAndThreeTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS)
+    @Test fun actualNeuPillAndThreeTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
 
     private fun renderMaterial(material: com.jubersaleem.mobilegamingstreamer.MgsMaterial) {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
@@ -48,7 +48,7 @@ class ArcOverlayRenderTest {
             val expectedTabs = listOf("CONTROL", "AUDIO", "CHAT")
             assertEquals(expectedTabs.toSet(), tabs.keys)
             assertEquals(expectedTabs.toSet(), sections.keys)
-            val body = field("tabBody").get(service) as LinearLayout
+            val body = field("tabBody").get(service) as android.view.ViewGroup
             for(tab in expectedTabs) {
                 tabs.getValue(tab).performClick()
                 // One scrolling body swaps its single child to the selected tab.
