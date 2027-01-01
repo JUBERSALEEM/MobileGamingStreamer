@@ -120,7 +120,10 @@ class SessionAdmissionTest {
     }
 
     @Test fun constrainedThermalAcceptsOneConservativeStreamAndUnsafeHotBatteryRefusesEverything() {
-        val single = listOf("a" to DestinationProfile(quality = "1080p", fps = 30))
+        // A 6 Mbps 720p30 stream fits the conservative pre-start ceilings
+        // (62.2M px/s, 12 Mbps total upload); 1080p30's clarity-first default
+        // already exceeds the upload ceiling once audio and margin are counted.
+        val single = listOf("a" to DestinationProfile(quality = "720p", fps = 30))
         val warm = SessionAdmission.ThermalEvidence(thermalStatus = 2, batteryTempDeciC = 440)
         assertEquals(AdmissionDecision.Verdict.ADMITTED_UNVERIFIED,
             SessionAdmission.evaluate(single, thermalEvidence = warm).verdict)

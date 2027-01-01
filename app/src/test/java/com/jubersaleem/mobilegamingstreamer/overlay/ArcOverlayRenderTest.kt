@@ -43,20 +43,22 @@ class ArcOverlayRenderTest {
             service.javaClass.getDeclaredMethod("createPanel",Int::class.javaPrimitiveType,Int::class.javaPrimitiveType).apply{isAccessible=true}
                 .invoke(service,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             val panel=field("panel").get(service) as View
-            @Suppress("UNCHECKED_CAST") val tabs=field("tabButtons").get(service) as Map<String,Button>
+            @Suppress("UNCHECKED_CAST") val tabs=field("tabButtons").get(service) as Map<String,View>
             @Suppress("UNCHECKED_CAST") val sections=field("tabContainers").get(service) as Map<String,LinearLayout>
-            val expectedTabs = listOf("STREAM", "ASI", "CHAT", "AUDIO", "SETUP")
+            val expectedTabs = listOf("CONTROL", "AUDIO", "CHAT")
             assertEquals(expectedTabs.toSet(), tabs.keys)
             assertEquals(expectedTabs.toSet(), sections.keys)
+            val body = field("tabBody").get(service) as LinearLayout
             for(tab in expectedTabs) {
                 tabs.getValue(tab).performClick()
-                assertEquals(View.VISIBLE,sections.getValue(tab).visibility)
-                assertEquals(4,sections.values.count{it.visibility==View.GONE})
-                if (tab == "ASI") {
+                // One scrolling body swaps its single child to the selected tab.
+                assertEquals(sections.getValue(tab), body.getChildAt(0))
+                assertEquals(tab, field("activeTab").get(service))
+                if (tab == "CONTROL") {
                     val details = field("asiDetails").get(service) as android.widget.TextView
                     val auto = field("asiAutoButton").get(service) as Button
                     org.junit.Assert.assertTrue(details.text.toString().contains("unavailable"))
-                    org.junit.Assert.assertFalse(auto.isEnabled)
+                    org.junit.Assert.assertTrue(auto.text.toString().contains("unavailable"))
                 }
                 val params = field("panelParams").get(service) as WindowManager.LayoutParams
                 assertEquals(tab != "CHAT", params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)

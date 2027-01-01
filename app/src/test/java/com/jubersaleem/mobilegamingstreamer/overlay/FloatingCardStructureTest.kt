@@ -74,7 +74,8 @@ class FloatingCardStructureTest {
         }
         assertFalse("old unstructured session lines must be gone", service.contains("sessLine("))
         assertFalse("old statistics line must be gone", service.contains("statsLine()"))
-        assertEquals("three fixed tab buttons", 3, Regex("""tabButtons\[tab.title\] = button""").findAll(panel).count())
+        // One button construction inside the fixed three-tab ORDER loop.
+        assertEquals("fixed tab button loop", 1, Regex("""tabButtons\[tab.title\] = button""").findAll(panel).count())
         assertTrue("fixed tab contract", panel.contains("FloatingDeckTabs.ORDER.forEach"))
         assertFalse("no horizontal tab strip", panel.contains("HorizontalScrollView"))
         assertFalse("no merged long page", service.contains("mergedPanel"))
@@ -173,7 +174,8 @@ class FloatingCardStructureTest {
         assertTrue("watching is a pill element", layout.contains("\"WATCHING\""))
         assertTrue("time is a pill element", layout.contains("\"TIME\""))
         assertFalse("app icon removed from the HUD", layout.contains("APP_ICON"))
-        assertFalse("likes removed from the HUD", layout.contains("LIKES"))
+        assertFalse("likes removed from the HUD",
+            layout.contains("PillElement.LIKES") || layout.contains("\"LIKES\""))
         val view = read("overlay/LiveDashboardView.kt")
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
     }

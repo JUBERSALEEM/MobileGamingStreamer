@@ -23,7 +23,7 @@ class FloatingDeckContractTest {
         val state = LiveDashboardState(
             streaming = true, live = true, floatingStatus = FloatingStatus.LIVE,
             watching = 1_234L, likes = 4_321L, views = 56_789L, messages = 9L,
-            liveSinceMs = 65_000L
+            liveSinceMs = 35_000L
         )
         val items = FloatingPillLayout.items(state, 100_000L)
         assertEquals(6, items.size)
