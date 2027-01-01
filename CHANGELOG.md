@@ -1,3 +1,11 @@
+## 0.5.95-dev
+- Bump versionName from 0.5.94 to 0.5.95 and versionCode from 105 to 106 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
+- Full broadcast-path audit follow-up (two concrete branch-introduced defects fixed):
+  - `OutputPipeline.drain`: removed `if (withholdExpired) break`. Breaking out of the drain loop after the 8 s bounded keyframe withhold permanently terminated the drain thread without retiring the codec generation, and `openTransport()` never starts a replacement drain — so video stayed dead forever even after a later IDR or reconnect. The drain now keeps releasing output buffers and withholding deltas pending a sync frame; bounded keyframe retries and the 20 s socket-progress watchdog are unchanged.
+  - `ReferenceSceneSource.Session.tick`: check `CaptureSizePolicy.requiresSurfaceRebind()` before clearing `hasFrame`. Same-orientation inset jitter previously invalidated a live frame, entered the destructive recovery rebind path, and could fail the 4 s `NO_FRESH_FRAME` deadline against the old startup timestamp.
+  - Updated two stale unit-test expectations to current intentional contracts (`PreviewCpuPressureTest` display-refresh-aware preview cap, `OutputFrameClockAndKeyframeRetryTest` 1 s escalation cadence) and added static guards for both fixes.
+- CI `verify_only` compile passed; full JVM test run blocked by Robolectric jar pre-cache network hang (run canceled). Static guards, Python suite and duplicate-import check pass. Device/receiver proof remains PENDING.
+
 ## 0.5.94-dev
 - Bump versionName from 0.5.93 to 0.5.94 and versionCode from 104 to 105 in lockstep across `app/build.gradle.kts`, `StudioStatus.kt` (`MgsVersionName`), `README.md`, `scripts/verify_play_signing.py` and `scripts/test_ci_toolchain_consistency.py`.
 - Deep root-cause fixes for "video stuck / fast-forward / broken pixels" regressions:

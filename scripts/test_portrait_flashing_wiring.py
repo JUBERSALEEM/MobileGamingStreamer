@@ -62,6 +62,12 @@ class PortraitCaptureSizeWiring(unittest.TestCase):
         self.assertIn("CaptureSizePolicy.requiresSurfaceRebind(", engine)
         self.assertIn("CaptureSizePolicy.requiresSurfaceRebind(", src)
         self.assertIn('captureEvent("resize_ignored_inset_jitter"', engine)
+        # Inset jitter must not invalidate the live scene frame or start a false
+        # 4 s fresh-frame deadline against the old startup timestamp.
+        jitter = src.split("if (size.differsFrom(captureWidth, captureHeight)) {", 1)[1].split(
+            "return\n", 1)[0]
+        self.assertNotIn("hasFrame = false", "\n".join(
+            line for line in jitter.splitlines() if not line.lstrip().startswith("//")))
         self.assertIn("const val MAX_AXIS_DRIFT = 0.08f", policy)
         self.assertIn("if (currentLandscape != nextLandscape) return true", policy)
 

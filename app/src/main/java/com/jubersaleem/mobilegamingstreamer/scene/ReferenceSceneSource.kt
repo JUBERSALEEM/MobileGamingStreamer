@@ -239,14 +239,18 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         // particular opening a window must not discard the
                         // currently valid frame or start a false deadline.
                         if (size.differsFrom(captureWidth, captureHeight)) {
-                            hasFrame = false
                             if (!com.jubersaleem.mobilegamingstreamer.capture.CaptureSizePolicy.requiresSurfaceRebind(
                                     captureWidth, captureHeight, size.width, size.height)) {
                                 // Same-orientation system-inset jitter: do NOT
-                                // detach the VirtualDisplay or reset capture
-                                // freshness; the attached producer stays live.
+                                // detach the VirtualDisplay, invalidate the live
+                                // frame, or reset capture freshness. Clearing
+                                // hasFrame here would trigger an unnecessary
+                                // destructive recovery rebind and could fail the
+                                // 4 s fresh-frame deadline against the old start
+                                // timestamp. The attached producer stays live.
                                 return
                             }
+                            hasFrame = false
                             captureSequence = 0L
                             lastProducerTimestampNs = -1L
                             lastCaptureAcquiredAtMs = -1L

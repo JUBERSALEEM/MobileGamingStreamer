@@ -48,9 +48,13 @@ class SeniorDeepAuditWiring(unittest.TestCase):
         pipeline = (CAP / 'OutputPipeline.kt').read_text(encoding='utf-8')
         self.assertIn('if (keyframeRetry.expired(nowDrainMs)) {', pipeline)
         self.assertIn('Log.w(TAG, "[$id] keyframe withhold deadline exceeded', pipeline)
-        # Bounded withhold pauses draining; it must not kill a healthy codec generation.
+        # Bounded withhold keeps draining (and dropping deltas) so a later IDR
+        # can recover; breaking the drain loop permanently kills video because
+        # openTransport never starts a replacement drain thread.
         self.assertNotIn('reportDrainDeath("keyframe withhold deadline exceeded"', pipeline)
-        self.assertIn('if (withholdExpired) break', pipeline)
+        self.assertNotIn('if (withholdExpired) break', pipeline)
+        self.assertNotIn('var withholdExpired = false', pipeline)
+        self.assertIn('drain continuing, deltas withheld pending IDR or watchdog', pipeline)
 
     def test_output_orientation_contract_rejects_rotated_pixels(self):
         contract = (CAP / 'OutputOrientationContract.kt').read_text(encoding='utf-8')

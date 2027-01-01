@@ -11,7 +11,9 @@ class PreviewCpuPressureTest {
         for (t in 30_000L..80_000L step 10_000L) policy.observe(t, 100f, 4)
         assertEquals(30, policy.previewCap())
         policy.observe(90_000L, 100f, 4)
-        assertEquals(60, policy.previewCap())
+        // Recovery restores the display-refresh-aware optional preview ceiling,
+        // not a hardcoded 60 FPS cap.
+        assertEquals(RefreshRatePolicy.MAX_DISPLAY_FPS, policy.previewCap())
     }
 
     @Test fun staleMissingAndConflictingSamplesCannotInventRecovery() {

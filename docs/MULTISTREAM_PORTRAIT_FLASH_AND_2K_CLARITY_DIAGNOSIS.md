@@ -228,3 +228,63 @@ against base `ee51f7f`, each mapping to one of the reported symptoms:
 
 Status: source-level fixes with Python timing simulation and static guards;
 device/receiver proof remains PENDING.
+
+## 7. Full broadcast-path audit (v0.5.94 follow-up)
+
+A full source-level audit of the live dual-output path (`DualOutputEngine`,
+`OutputPipeline`, `ReferenceSceneSource`, `OutputFrameClock`,
+`VideoBacklogPolicy`, `KeyframeRetryPolicy`, `OutputFrameMailbox`,
+`IsolatedEncoderSurface`, `RtmpBroadcastService`, `AsiCoordinator`,
+`RtmpSender`/`SenderVideoOwnership`) found two further concrete defects
+introduced by the branch itself. Both are fixed here; no working contracts
+were changed.
+
+### 7.1 Permanent video death after bounded keyframe withhold (CRITICAL)
+v0.5.94 replaced `reportDrainDeath("keyframe withhold deadline exceeded")`
+with `if (withholdExpired) break` inside `OutputPipeline.drain()`. Breaking
+out of `while (running.get() && codec === active)` terminated the drain
+worker normally while leaving `running = true`, `codec !== null`, and the
+failure record empty. `openTransport()` creates a new `RtmpClient` but never
+starts a replacement drain thread, so after an 8 s keyframe withhold (any
+reconnect or transport backlog where the codec does not emit an IDR quickly)
+video was permanently dead for that codec generation; the socket-progress
+watchdog could only reconnect a transport with no drain to feed it.
+
+**Fix (`OutputPipeline.kt`):** `acceptEncoded` no longer returns a
+`withholdExpired` flag and `drain()` never breaks on withhold expiry. The
+drain loop keeps releasing output buffers, withholding encoded deltas
+(never sending a delta into a fresh receiver reference chain), continuing
+bounded sync-frame requests, and logging the deadline once per episode. A
+later IDR is sent immediately through the existing `VideoBacklogPolicy`
+keyframe gate, and the 20 s socket-progress watchdog remains the terminal
+recovery authority. Static guard updated in
+`scripts/test_senior_deep_audit_wiring.py`.
+
+### 7.2 Scene-source inset jitter invalidated a live frame (HIGH)
+`ReferenceSceneSource.Session.tick` set `hasFrame = false` before calling
+`CaptureSizePolicy.requiresSurfaceRebind()` and returned on the ignored
+same-orientation inset-jitter branch. The producer was still live, but the
+source now had no valid frame, entered the destructive `resizeRecovery`
+rebind path, and could fail the 4 s `NO_FRESH_FRAME` deadline against the
+old `startedMs` — causing a capture restart/flash on inset settling.
+
+**Fix (`ReferenceSceneSource.kt`):** check `requiresSurfaceRebind()` first;
+only clear `hasFrame` and enter resize/freshness recovery when a real
+surface rebind is required. `DualOutputEngine.applyPendingCaptureSize()`
+already had this order. Static guard added in
+`scripts/test_portrait_flashing_wiring.py`.
+
+### 7.3 Verified non-defects (explicitly NOT touched)
+- `activeOutputClocks[groupId]` in `DualOutputEngine` profile switches:
+  `activeOutputClocks` stores one clock per leader pipeline; child members
+  of a shared encoder group do not enter `pipelines` or the render clocks.
+  Key is correct.
+- `OutputFrameClock` stall resync PTS jump: intentional one-step real-time
+  resync so video catches up with the independently flowing AAC clock.
+- `CaptureFrameHealth` producer timestamp high-water across resize:
+  intentionally rejects stale pre-resize buffers; changing it would break
+  the documented post-resize arrival contract without device evidence.
+- `EncoderFrameAdmission` / `SenderVideoOwnership` monotonic PTS floor:
+  shared session clock is monotonic across codec generations.
+
+Status: source-level audit and fixes; device/receiver proof remains PENDING.

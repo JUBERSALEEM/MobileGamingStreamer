@@ -56,13 +56,16 @@ class OutputFrameClockAndKeyframeRetryTest {
         assertTrue(retry.onAwaiting(1_500L))
         // Still under escalation threshold: 500 ms cadence
         assertFalse(retry.onAwaiting(1_700L))
-        assertTrue(retry.onAwaiting(2_000L))      // escalation threshold reached
-        assertFalse(retry.onAwaiting(2_500L))     // now 1 s cadence
-        assertTrue(retry.onAwaiting(3_000L))
+        // Once the escalation threshold is reached, the 1 s cadence starts from
+        // the last 1.5 s request: the 2.0 s tick is throttled, 2.5 s fires.
+        assertFalse(retry.onAwaiting(2_000L))
+        assertTrue(retry.onAwaiting(2_500L))
+        assertFalse(retry.onAwaiting(3_000L))
+        assertTrue(retry.onAwaiting(3_500L))
         assertEquals(6L, retry.requestCount)
-        assertEquals(3_000L, retry.awaitingDurationMs(3_000L))
+        assertEquals(3_500L, retry.awaitingDurationMs(3_500L))
         retry.onKeyframeOrResume()
         assertEquals(0L, retry.requestCount)
-        assertEquals(0L, retry.awaitingDurationMs(3_000L))
+        assertEquals(0L, retry.awaitingDurationMs(3_500L))
     }
 }
